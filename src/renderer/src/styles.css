@@ -1,0 +1,249 @@
+:root {
+  --surface-container-high: #e1e9f0;
+  --surface: #f7f9fc;
+  --surface-low: #f0f4f8;
+  --surface-lowest: #ffffff;
+  --on-surface: #29343a;
+  --on-surface-variant: #566168;
+  --outline-variant: #a8b3bb;
+  --error: rgba(159, 64, 61, 0.4);
+  --yellow: rgba(197, 214, 240, 0.4);
+  --green: rgba(207, 212, 229, 0.4);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  background: var(--surface);
+  color: var(--on-surface);
+  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+}
+
+.app-shell {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.browser-hint {
+  width: 100%;
+  height: 100%;
+  display: grid;
+  place-content: center;
+  gap: 8px;
+  text-align: center;
+}
+
+.browser-hint code {
+  justify-self: center;
+  background: #e1e9f0;
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.topbar {
+  height: 44px;
+  min-height: 44px;
+  background: var(--surface-container-high);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 12px 0 16px;
+  border-bottom: 1px solid rgba(168, 179, 187, 0.25);
+}
+
+.topbar.is-mac {
+  padding-left: 88px;
+}
+
+.traffic-lights-group {
+  margin-right: 4px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.traffic-light {
+  width: 12px;
+  height: 12px;
+  border: none;
+  border-radius: 999px;
+  cursor: pointer;
+  transition: filter 160ms ease, transform 160ms ease;
+}
+
+.traffic-lights-group:hover .traffic-light {
+  filter: brightness(1.18);
+}
+
+.traffic-light:active {
+  transform: scale(0.95);
+}
+
+.traffic-light.red {
+  background: var(--error);
+}
+
+.traffic-light.yellow {
+  background: var(--yellow);
+}
+
+.traffic-light.green {
+  background: var(--green);
+}
+
+.tabs {
+  display: flex;
+  align-items: flex-end;
+  height: 100%;
+  gap: 2px;
+}
+
+.tab {
+  height: 34px;
+  margin-top: 10px;
+  padding: 0 10px;
+  min-width: 90px;
+  max-width: 200px;
+  border-radius: 10px 10px 0 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.tab-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+
+.tab-inactive {
+  color: var(--on-surface-variant);
+}
+
+.tab-inactive:hover {
+  background: rgba(247, 249, 252, 0.45);
+}
+
+.tab-active {
+  background: var(--surface);
+  color: var(--on-surface);
+  font-weight: 600;
+  position: relative;
+}
+
+.tab-active::before,
+.tab-active::after {
+  content: '';
+  position: absolute;
+  bottom: 0;
+  width: 10px;
+  height: 10px;
+}
+
+.tab-active::before {
+  left: -10px;
+  background: radial-gradient(circle at 0 0, transparent 10px, var(--surface) 10px);
+}
+
+.tab-active::after {
+  right: -10px;
+  background: radial-gradient(circle at 100% 0, transparent 10px, var(--surface) 10px);
+}
+
+.tab-close {
+  border: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--on-surface-variant);
+  cursor: pointer;
+}
+
+.tab-close:hover {
+  background: rgba(168, 179, 187, 0.2);
+}
+
+.add-tab,
+.pin-btn,
+.more-btn {
+  border: none;
+  border-radius: 8px;
+  height: 28px;
+  padding: 0 10px;
+  background: transparent;
+  color: var(--on-surface-variant);
+  cursor: pointer;
+}
+
+.add-tab:hover,
+.pin-btn:hover,
+.more-btn:hover {
+  background: rgba(247, 249, 252, 0.6);
+}
+
+.pin-btn.active {
+  background: #dde2f3;
+  color: #393f4c;
+}
+
+.topbar-drag-space {
+  flex: 1;
+  min-width: 40px;
+  height: 100%;
+}
+
+.top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.workspace {
+  flex: 1;
+  display: grid;
+  grid-template-columns: 260px 1fr 320px;
+  gap: 0;
+  min-height: 0;
+}
+
+.panel {
+  padding: 16px;
+  overflow: auto;
+}
+
+.left {
+  background: var(--surface-low);
+}
+
+.center {
+  background: var(--surface);
+}
+
+.right {
+  background: var(--surface-lowest);
+  border-left: 1px solid rgba(168, 179, 187, 0.2);
+}
+
+.drag {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+
+.no-drag,
+.no-drag * {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}

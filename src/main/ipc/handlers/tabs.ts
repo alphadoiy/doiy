@@ -1,0 +1,27 @@
+import type { IpcMain } from 'electron'
+import { IPC_CHANNELS } from '../channels'
+import { fail, ok } from '../response'
+import { activateTab, closeTab, createTab } from '../../services/tabs/TabService'
+
+export function registerTabHandlers(ipcMain: IpcMain): void {
+  ipcMain.handle(IPC_CHANNELS.tabsNew, () => ok(createTab()))
+
+  ipcMain.handle(IPC_CHANNELS.tabsActivate, (_event, payload?: { tabId?: string }) => {
+    if (typeof payload?.tabId !== 'string') {
+      return fail('INVALID_PAYLOAD', 'Payload.tabId must be a string.')
+    }
+    activateTab(payload.tabId)
+    return ok({ tabId: payload.tabId })
+  })
+
+  ipcMain.handle(IPC_CHANNELS.tabsClose, (_event, payload?: { tabId?: string }) => {
+    if (typeof payload?.tabId !== 'string') {
+      return fail('INVALID_PAYLOAD', 'Payload.tabId must be a string.')
+    }
+    if (payload.tabId === 'tab-home') {
+      return fail('TAB_PROTECTED', 'tab-home cannot be closed.')
+    }
+    closeTab(payload.tabId)
+    return ok({ tabId: payload.tabId })
+  })
+}
