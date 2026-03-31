@@ -20,7 +20,10 @@ export function createMainWindow(app: App, options: CreateMainWindowOptions): Br
     frame: isMac,
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
     ...(isMac ? { trafficLightPosition: { x: 16, y: 14 } } : {}),
-    backgroundColor: '#e1e9f0',
+    transparent: isMac,
+    vibrancy: isMac ? 'under-window' as const : undefined,
+    visualEffectState: 'active' as const,
+    backgroundColor: isMac ? '#00000000' : '#f5f3f0',
     webPreferences: {
       preload: options.preloadPath,
       contextIsolation: true,

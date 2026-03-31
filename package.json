@@ -12,6 +12,11 @@
     "start": "electron-vite preview"
   },
   "dependencies": {
+    "@lexical/react": "^0.42.0",
+    "@radix-ui/react-tooltip": "^1.2.8",
+    "framer-motion": "^12.23.12",
+    "lexical": "^0.42.0",
+    "lucide-react": "^0.542.0",
     "react": "^19.1.1",
     "react-dom": "^19.1.1"
   },
@@ -24,5 +29,11 @@
     "rimraf": "^6.0.1",
     "typescript": "^5.9.2",
     "vite": "^6.0.0"
+  },
+  "pnpm": {
+    "onlyBuiltDependencies": [
+      "electron",
+      "esbuild"
+    ]
   }
 }
