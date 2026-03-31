@@ -1,8 +1,9 @@
 import { motion } from "framer-motion";
-import { Home, Library, NotebookPen, Settings2 } from "lucide-react";
+import { Home, Library, NotebookPen, Plus, Settings2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 import HomePage from "./components/home/HomePage";
+import KnowledgePage from "./components/knowledge/KnowledgePage";
 
 type Tab = {
   id: string;
@@ -254,7 +255,7 @@ export default function App() {
       <div className="w-full h-full flex flex-col">
         {/* pr-3 is shared; only left padding differs between Mac and non-Mac */}
         <header
-          className={`h-[38px] min-h-[38px] flex items-center gap-[10px] pr-3 no-drag ${isMac ? "pl-[88px]" : "pl-4"}`}
+          className={`h-11 min-h-11 flex items-center gap-[10px] pr-3 no-drag ${isMac ? "pl-[88px]" : "pl-4"}`}
           role="banner"
           aria-label="Top Workspace Bar"
         >
@@ -283,11 +284,11 @@ export default function App() {
 
           <div className="flex items-center h-full gap-1 no-drag">
             {tabs.map((tab) => (
-              <div
+              <motion.div
                 key={tab.id}
-                className={`tab h-7 px-3 min-w-[100px] max-w-[200px] rounded-md flex items-center gap-1.5 cursor-pointer select-none relative transition-[background] duration-[140ms] group ${
+                className={`tab h-9 px-3 min-w-[100px] max-w-[200px] rounded-md flex items-center gap-2 cursor-pointer select-none relative group transition-colors duration-[140ms] ${
                   tab.active
-                    ? "tab-active bg-[var(--hover-bg-strong)] text-[var(--on-surface)] font-medium"
+                    ? "tab-active text-[var(--on-surface)] font-medium"
                     : "tab-inactive text-[var(--on-surface-variant)] hover:bg-[var(--hover-bg)]"
                 }`}
                 onClick={() => activateTab(tab.id)}
@@ -297,45 +298,57 @@ export default function App() {
                 }}
                 role="button"
                 tabIndex={0}
+                whileTap={{ scale: 0.98 }}
               >
-                {tab.id === "tab-home" && (
-                  <Home
-                    size={13}
-                    strokeWidth={1.8}
-                    className="shrink-0 opacity-75"
+                {tab.active && (
+                  <motion.div
+                    layoutId="activeTabBg"
+                    className="absolute inset-0 bg-[var(--hover-bg-strong)] rounded-md z-0"
+                    initial={false}
+                    transition={{ type: "spring", stiffness: 500, damping: 35 }}
                   />
                 )}
-                <span className="whitespace-nowrap overflow-hidden text-ellipsis text-xs leading-none">
+                {tab.id === "tab-home" && (
+                  <Home
+                    size={15}
+                    strokeWidth={1.8}
+                    className="shrink-0 opacity-75 relative z-10"
+                  />
+                )}
+                <span className="whitespace-nowrap overflow-hidden text-ellipsis text-[13px] leading-none relative z-10 flex-1">
                   {tab.title}
                 </span>
                 {tab.id !== "tab-home" && (
-                  <button
-                    className="border-0 w-4 h-4 rounded p-0 bg-transparent text-[var(--on-surface-variant)] cursor-pointer text-[11px] inline-flex items-center justify-center opacity-0 transition-[opacity,background] duration-[120ms] group-hover:opacity-100 hover:bg-[var(--hover-bg-strong)] no-drag"
+                  <motion.button
+                    className="border-0 w-5 h-5 rounded p-0 bg-transparent text-[var(--on-surface-variant)] cursor-pointer inline-flex items-center justify-center opacity-0 transition-[opacity,background] duration-[120ms] group-hover:opacity-100 hover:bg-[var(--hover-bg-strong)] no-drag shrink-0 relative z-10"
                     aria-label={`Close ${tab.title}`}
                     onClick={(e) => {
                       e.stopPropagation();
                       void closeTab(tab.id);
                     }}
+                    whileHover={{ scale: 1.15 }}
+                    whileTap={{ scale: 0.85 }}
                   >
-                    ×
-                  </button>
+                    <X size={14} strokeWidth={2.5} />
+                  </motion.button>
                 )}
-              </div>
+              </motion.div>
             ))}
-            <button
-              className="border-0 rounded-md h-7 px-[10px] bg-transparent text-[var(--on-surface-variant)] cursor-pointer text-[13px] hover:bg-[var(--hover-bg)] no-drag"
+            <motion.button
+              className="border-0 rounded-md h-9 px-2 bg-transparent text-[var(--on-surface-variant)] cursor-pointer hover:bg-[var(--hover-bg)] no-drag inline-flex items-center justify-center transition-colors duration-[140ms]"
               onClick={addTab}
               aria-label="New tab"
+              whileTap={{ scale: 0.95 }}
             >
-              +
-            </button>
+              <Plus size={18} strokeWidth={1.8} />
+            </motion.button>
           </div>
 
           <div className="flex-1 min-w-[40px] h-full drag" />
 
           <div className="flex items-center gap-1.5 no-drag">
             <button
-              className={`border-0 rounded-md h-7 px-[10px] cursor-pointer text-[13px] ${
+              className={`border-0 rounded-md h-9 px-[10px] cursor-pointer text-[13px] ${
                 isPinned
                   ? "bg-[var(--hover-bg-strong)] text-[var(--on-surface)]"
                   : "bg-transparent text-[var(--on-surface-variant)] hover:bg-[var(--hover-bg)]"
@@ -345,7 +358,7 @@ export default function App() {
               {isPinned ? "Pinned" : "Pin"}
             </button>
             <button
-              className="border-0 rounded-md h-7 px-[10px] bg-transparent text-[var(--on-surface-variant)] cursor-pointer text-[13px] hover:bg-[var(--hover-bg)]"
+              className="border-0 rounded-md h-9 px-[10px] bg-transparent text-[var(--on-surface-variant)] cursor-pointer text-[13px] hover:bg-[var(--hover-bg)]"
               aria-label="More options"
             >
               ⋯
@@ -354,11 +367,7 @@ export default function App() {
         </header>
 
         <main
-          className={`flex-1 grid min-h-0 ${
-            activeTabId === "tab-home"
-              ? "grid-cols-[auto_minmax(0,1fr)]"
-              : "grid-cols-[auto_minmax(0,1fr)_320px]"
-          }`}
+          className="flex-1 grid min-h-0 grid-cols-[auto_minmax(0,1fr)]"
         >
           <aside
             className="flex flex-col overflow-hidden shrink-0 py-2 px-1.5 items-center"
@@ -377,30 +386,22 @@ export default function App() {
             </nav>
           </aside>
 
-          <section
-            className={`overflow-auto min-w-0 ${
-              activeTabId === "tab-home" ? "p-0" : "p-4"
-            }`}
-          >
+          <section className="overflow-hidden min-w-0">
             {activeTabId === "tab-home" ? (
               <HomePage />
+            ) : activeSidebarItem === "knowledge" ? (
+              <KnowledgePage />
             ) : (
-              <>
+              <div className="p-4">
                 <div className="text-[13px] font-semibold text-[var(--on-surface)] mb-3">
                   {activeSidebarLabel}
                 </div>
                 <div className="text-[var(--on-surface-variant)]">
                   Active Tab: {activeTab?.title}
                 </div>
-              </>
+              </div>
             )}
           </section>
-
-          {activeTabId !== "tab-home" && (
-            <aside className="p-4 overflow-auto min-w-0 bg-[var(--right-bg)] border-l border-[var(--right-border)]">
-              Preview
-            </aside>
-          )}
         </main>
       </div>
     </Tooltip.Provider>

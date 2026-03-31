@@ -63,8 +63,8 @@ body,
     content: "";
     position: absolute;
     left: -2px;
-    top: 6px;
-    bottom: 6px;
+    top: 8px;
+    bottom: 8px;
     width: 1px;
     background: var(--outline-variant);
     opacity: 0.35;
