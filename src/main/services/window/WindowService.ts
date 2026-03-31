@@ -1,3 +1,4 @@
+import path from 'node:path'
 import { BrowserWindow, type App } from 'electron'
 import { loadPrefs } from '../preferences/PreferenceService'
 import { getMainWindow, setMainWindow } from './WindowState'
@@ -17,6 +18,7 @@ export function createMainWindow(app: App, options: CreateMainWindowOptions): Br
     height: 860,
     minWidth: 960,
     minHeight: 620,
+    icon: path.join(__dirname, '../../resources/icon.png'),
     frame: isMac,
     titleBarStyle: isMac ? 'hiddenInset' : 'hidden',
     ...(isMac ? { trafficLightPosition: { x: 16, y: 14 } } : {}),

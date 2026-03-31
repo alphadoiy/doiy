@@ -38,6 +38,7 @@ interface WorkbenchApi {
   newTab: () => Promise<IpcResponse<TabResult>>
   activateTab: (tabId: string) => Promise<IpcResponse<TabResult>>
   closeTab: (tabId: string) => Promise<IpcResponse<TabResult>>
+  showTabContextMenu: (tabId: string, isHome: boolean) => Promise<IpcResponse<{ action: string | null }>>
 }
 
 declare global {

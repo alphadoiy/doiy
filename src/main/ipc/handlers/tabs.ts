@@ -1,5 +1,5 @@
-import type { IpcMain } from 'electron'
-import { IPC_CHANNELS } from '../channels'
+import { type IpcMain, Menu, BrowserWindow } from 'electron'
+import { IPC_CHANNELS, type TabContextMenuAction } from '../channels'
 import { fail, ok } from '../response'
 import { activateTab, closeTab, createTab } from '../../services/tabs/TabService'
 
@@ -23,5 +23,45 @@ export function registerTabHandlers(ipcMain: IpcMain): void {
     }
     closeTab(payload.tabId)
     return ok({ tabId: payload.tabId })
+  })
+
+  ipcMain.handle(IPC_CHANNELS.tabsContextMenu, (event, payload?: { tabId?: string; isHome?: boolean }) => {
+    const win = BrowserWindow.fromWebContents(event.sender)
+    if (!win) return ok({ action: null })
+
+    const isHome = payload?.isHome ?? false
+
+    return new Promise((resolve) => {
+      let action: TabContextMenuAction = null
+
+      const template: Electron.MenuItemConstructorOptions[] = [
+        {
+          label: '重新加载',
+          click: () => { action = 'reload' }
+        },
+        { type: 'separator' },
+        {
+          label: '关闭标签页',
+          enabled: !isHome,
+          click: () => { action = 'close' }
+        },
+        {
+          label: '关闭其他标签页',
+          click: () => { action = 'close-others' }
+        },
+        {
+          label: '关闭右侧标签页',
+          click: () => { action = 'close-right' }
+        }
+      ]
+
+      const menu = Menu.buildFromTemplate(template)
+      menu.popup({
+        window: win,
+        callback: () => {
+          resolve(ok({ action }))
+        }
+      })
+    })
   })
 }

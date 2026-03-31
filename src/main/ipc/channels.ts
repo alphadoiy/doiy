@@ -4,7 +4,10 @@ export const IPC_CHANNELS = {
   windowControl: 'window:control',
   tabsNew: 'tabs:new',
   tabsActivate: 'tabs:activate',
-  tabsClose: 'tabs:close'
+  tabsClose: 'tabs:close',
+  tabsContextMenu: 'tabs:context-menu'
 } as const
 
 export type WindowControlAction = 'minimize' | 'maximize_or_restore' | 'close'
+
+export type TabContextMenuAction = 'reload' | 'close' | 'close-others' | 'close-right' | null

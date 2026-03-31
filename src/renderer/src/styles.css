@@ -1,350 +1,89 @@
-@import url('https://fonts.googleapis.com/css2?family=Caveat+Brush&family=Inter:wght@300;400;500;600;700;800&display=swap');
+@import "tailwindcss";
+
+/* ── Design Tokens ── */
 
 :root {
-  --surface-container-high: transparent;
-  --surface: transparent;
-  --surface-low: transparent;
-  --surface-lowest: rgba(255, 255, 255, 0.75);
-  --on-surface: #1a1a1a;
-  --on-surface-variant: #6b6560;
-  --outline-variant: #a8a29e;
-  --sidebar-border: rgba(0, 0, 0, 0.08);
-  --error: rgba(180, 70, 60, 0.4);
-  --yellow: rgba(220, 190, 120, 0.4);
-  --green: rgba(120, 180, 120, 0.4);
+    --on-surface: #1a1a1a;
+    --on-surface-variant: #6b6560;
+    --outline-variant: #a8a29e;
+    --hover-bg: rgba(0, 0, 0, 0.05);
+    --hover-bg-strong: rgba(0, 0, 0, 0.08);
+    --error: rgba(180, 70, 60, 0.4);
+    --yellow: rgba(220, 190, 120, 0.4);
+    --green: rgba(120, 180, 120, 0.4);
+    --right-bg: rgba(255, 255, 255, 0.25);
+    --right-border: rgba(0, 0, 0, 0.06);
 }
 
-* {
-  box-sizing: border-box;
+@media (prefers-color-scheme: dark) {
+    :root {
+        --on-surface: #e8e4e0;
+        --on-surface-variant: #a8a29e;
+        --outline-variant: #78716c;
+        --hover-bg: rgba(255, 255, 255, 0.08);
+        --hover-bg-strong: rgba(255, 255, 255, 0.12);
+        --right-bg: rgba(255, 255, 255, 0.04);
+        --right-border: rgba(255, 255, 255, 0.06);
+    }
 }
+
+/* ── Baseline ── */
 
 html,
 body,
 #root {
-  width: 100%;
-  height: 100%;
-  margin: 0;
-  background: transparent;
-  color: var(--on-surface);
-  font-family: Inter, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    width: 100%;
+    height: 100%;
+    background: transparent;
+    color: var(--on-surface);
+    font-family:
+        Inter,
+        -apple-system,
+        BlinkMacSystemFont,
+        "Segoe UI",
+        sans-serif;
 }
 
-.app-shell {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-}
-
-.browser-hint {
-  width: 100%;
-  height: 100%;
-  display: grid;
-  place-content: center;
-  gap: 8px;
-  text-align: center;
-}
-
-.browser-hint code {
-  justify-self: center;
-  background: rgba(0, 0, 0, 0.06);
-  border-radius: 8px;
-  padding: 6px 10px;
-}
-
-/* ── Top Bar ── */
-
-.topbar {
-  height: 44px;
-  min-height: 44px;
-  background: transparent;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 0 12px 0 16px;
-  border-bottom: none;
-}
-
-.topbar.is-mac {
-  padding-left: 88px;
-}
-
-.traffic-lights-group {
-  margin-right: 4px;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-
-.traffic-light {
-  width: 12px;
-  height: 12px;
-  border: none;
-  border-radius: 999px;
-  cursor: pointer;
-  transition: filter 160ms ease, transform 160ms ease;
-}
-
-.traffic-lights-group:hover .traffic-light {
-  filter: brightness(1.18);
-}
-
-.traffic-light:active {
-  transform: scale(0.95);
-}
-
-.traffic-light.red {
-  background: var(--error);
-}
-
-.traffic-light.yellow {
-  background: var(--yellow);
-}
-
-.traffic-light.green {
-  background: var(--green);
-}
-
-/* ── Tabs ── */
-
-.tabs {
-  display: flex;
-  align-items: flex-end;
-  height: 100%;
-  gap: 2px;
-}
-
-.tab {
-  height: 34px;
-  margin-top: 10px;
-  padding: 0 10px;
-  min-width: 90px;
-  max-width: 200px;
-  border-radius: 10px 10px 0 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  user-select: none;
-}
-
-.tab-title {
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  font-size: 12px;
-}
-
-.tab-inactive {
-  color: var(--on-surface-variant);
-}
-
-.tab-inactive:hover {
-  background: rgba(0, 0, 0, 0.04);
-}
-
-.tab-active {
-  background: rgba(255, 255, 255, 0.35);
-  color: var(--on-surface);
-  font-weight: 600;
-  position: relative;
-}
-
-.tab-close {
-  border: none;
-  width: 18px;
-  height: 18px;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--on-surface-variant);
-  cursor: pointer;
-}
-
-.tab-close:hover {
-  background: rgba(0, 0, 0, 0.08);
-}
-
-.add-tab,
-.pin-btn,
-.more-btn {
-  border: none;
-  border-radius: 8px;
-  height: 28px;
-  padding: 0 10px;
-  background: transparent;
-  color: var(--on-surface-variant);
-  cursor: pointer;
-}
-
-.add-tab:hover,
-.pin-btn:hover,
-.more-btn:hover {
-  background: rgba(0, 0, 0, 0.05);
-}
-
-.pin-btn.active {
-  background: rgba(0, 0, 0, 0.08);
-  color: var(--on-surface);
-}
-
-.topbar-drag-space {
-  flex: 1;
-  min-width: 40px;
-  height: 100%;
-}
-
-.top-actions {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-/* ── Workspace Grid ── */
-
-.workspace {
-  flex: 1;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) 320px;
-  gap: 0;
-  min-height: 0;
-}
-
-.workspace-home {
-  grid-template-columns: auto minmax(0, 1fr);
-}
-
-/* ── Panels ── */
-
-.panel {
-  padding: 16px;
-  overflow: auto;
-  min-width: 0;
-}
-
-/* ── Sidebar (icon-only) ── */
-
-.left {
-  background: transparent;
-  border-right: none;
-  display: flex;
-  flex-direction: column;
-  overflow: hidden;
-  flex-shrink: 0;
-  padding: 8px 6px;
-  align-items: center;
-}
-
-.sidebar-nav {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  min-height: 0;
-  width: 100%;
-}
-
-.sidebar-group {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 2px;
-  width: 100%;
-}
-
-.sidebar-group-bottom {
-  margin-top: auto;
-  padding-top: 8px;
-  border-top: none;
-  width: 100%;
-}
-
-.sidebar-item {
-  width: 40px;
-  height: 40px;
-  border: none;
-  border-radius: 10px;
-  padding: 0;
-  background: transparent;
-  color: var(--on-surface-variant);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  overflow: hidden;
-}
-
-.sidebar-item:focus-visible {
-  outline: none;
-  background: rgba(0, 0, 0, 0.06);
-}
-
-/* ── Center & Right Panels ── */
-
-.center {
-  background: transparent;
-}
-
-.center-home {
-  padding: 0;
-}
-
-.content-header {
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--on-surface);
-  margin-bottom: 12px;
-}
-
-.content-body {
-  color: var(--on-surface-variant);
-}
-
-.right {
-  background: rgba(255, 255, 255, 0.25);
-  border-left: 1px solid rgba(0, 0, 0, 0.06);
-}
-
-/* ── Drag Regions ── */
+/* ── Webkit Drag Regions (no Tailwind utility) ── */
 
 .drag {
-  -webkit-app-region: drag;
-  app-region: drag;
+    -webkit-app-region: drag;
+    app-region: drag;
 }
 
 .no-drag,
 .no-drag * {
-  -webkit-app-region: no-drag;
-  app-region: no-drag;
+    -webkit-app-region: no-drag;
+    app-region: no-drag;
 }
 
-/* ── Tooltip (Radix) ── */
+/* ── Tab Separator (adjacent sibling + pseudo-element) ── */
 
-.tooltip-content {
-  background: rgba(30, 30, 30, 0.9);
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
-  color: #fff;
-  font-size: 12px;
-  line-height: 1;
-  padding: 6px 10px;
-  border-radius: 6px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
-  animation: tooltip-in 120ms ease-out;
-  user-select: none;
+.tab + .tab::before {
+    content: "";
+    position: absolute;
+    left: -2px;
+    top: 6px;
+    bottom: 6px;
+    width: 1px;
+    background: var(--outline-variant);
+    opacity: 0.35;
 }
 
-.tooltip-arrow {
-  fill: rgba(30, 30, 30, 0.9);
+.tab-active + .tab::before,
+.tab + .tab-active::before {
+    opacity: 0;
 }
+
+/* ── Tooltip Animation ── */
 
 @keyframes tooltip-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
+    from {
+        opacity: 0;
+        transform: scale(0.96);
+    }
+    to {
+        opacity: 1;
+        transform: scale(1);
+    }
 }

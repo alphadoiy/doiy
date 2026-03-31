@@ -25,7 +25,9 @@ const api = {
   activateTab: (tabId: string): Promise<IpcResponse<TabResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.tabsActivate, { tabId }),
   closeTab: (tabId: string): Promise<IpcResponse<TabResult>> =>
-    ipcRenderer.invoke(IPC_CHANNELS.tabsClose, { tabId })
+    ipcRenderer.invoke(IPC_CHANNELS.tabsClose, { tabId }),
+  showTabContextMenu: (tabId: string, isHome: boolean): Promise<IpcResponse<{ action: string | null }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.tabsContextMenu, { tabId, isHome })
 }
 
 contextBridge.exposeInMainWorld('workbench', api)

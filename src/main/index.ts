@@ -19,6 +19,10 @@ function getWindowBootstrapOptions() {
 }
 
 app.whenReady().then(() => {
+  if (process.platform === 'darwin' && app.dock) {
+    app.dock.setIcon(path.join(__dirname, '../../resources/icon.png'))
+  }
+
   createMainWindow(app, getWindowBootstrapOptions())
   registerIpc(ipcMain, app)
 

@@ -1,8 +1,8 @@
-import { motion } from 'framer-motion';
-import { Library, NotebookPen, Settings2 } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
-import * as Tooltip from '@radix-ui/react-tooltip';
-import HomePage from './components/home/HomePage';
+import { motion } from "framer-motion";
+import { Home, Library, NotebookPen, Settings2 } from "lucide-react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import * as Tooltip from "@radix-ui/react-tooltip";
+import HomePage from "./components/home/HomePage";
 
 type Tab = {
   id: string;
@@ -10,7 +10,7 @@ type Tab = {
   active?: boolean;
 };
 
-type SidebarItemId = 'knowledge' | 'notes' | 'settings';
+type SidebarItemId = "knowledge" | "notes" | "settings";
 
 type SidebarItem = {
   id: SidebarItemId;
@@ -18,71 +18,126 @@ type SidebarItem = {
   icon: typeof Library;
 };
 
-type WindowControlAction = 'minimize' | 'maximize_or_restore' | 'close';
+type WindowControlAction = "minimize" | "maximize_or_restore" | "close";
 
 const initialTabs: Tab[] = [
-  { id: 'tab-home', title: '首页', active: true },
-  { id: 'tab-doc', title: 'Iframe 通信方案' }
+  { id: "tab-home", title: "首页", active: true },
+  { id: "tab-doc", title: "Iframe 通信方案" },
 ];
 
 const primarySidebarItems: SidebarItem[] = [
-  { id: 'knowledge', label: '知识库', icon: Library },
-  { id: 'notes', label: '笔记', icon: NotebookPen }
+  { id: "knowledge", label: "知识库", icon: Library },
+  { id: "notes", label: "笔记", icon: NotebookPen },
 ];
 
-const secondarySidebarItems: SidebarItem[] = [{ id: 'settings', label: '设置', icon: Settings2 }];
+const secondarySidebarItems: SidebarItem[] = [
+  { id: "settings", label: "设置", icon: Settings2 },
+];
+
+// Pre-computed flat list used for label lookup
+const allSidebarItems = [...primarySidebarItems, ...secondarySidebarItems];
 
 const SIDEBAR_WIDTH = 52;
+
+// Shared base className for the three traffic-light buttons
+const TRAFFIC_LIGHT_CLS =
+  "w-3 h-3 border-0 rounded-full cursor-pointer transition-[filter,transform] duration-[160ms] group-hover/lights:brightness-[1.18] active:scale-95 no-drag";
 
 export default function App() {
   const [isPinned, setIsPinned] = useState(false);
   const [isMac, setIsMac] = useState(false);
   const [tabs, setTabs] = useState<Tab[]>(initialTabs);
   const [isElectronEnv, setIsElectronEnv] = useState(true);
-  const [activeSidebarItem, setActiveSidebarItem] = useState<SidebarItemId>('knowledge');
-  const activeTabId = useMemo(() => tabs.find((t) => t.active)?.id ?? tabs[0]?.id, [tabs]);
+  const [activeSidebarItem, setActiveSidebarItem] =
+    useState<SidebarItemId>("knowledge");
+  const [isDark, setIsDark] = useState(
+    () => window.matchMedia("(prefers-color-scheme: dark)").matches,
+  );
+
+  // Single memo that gives both the active tab object and its id
+  const activeTab = useMemo(
+    () => tabs.find((t) => t.active) ?? tabs[0],
+    [tabs],
+  );
+  const activeTabId = activeTab?.id;
+
+  useEffect(() => {
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const handler = (e: MediaQueryListEvent) => setIsDark(e.matches);
+    mq.addEventListener("change", handler);
+    return () => mq.removeEventListener("change", handler);
+  }, []);
 
   const activeSidebarLabel = useMemo(() => {
-    const item = [...primarySidebarItems, ...secondarySidebarItems].find((entry) => entry.id === activeSidebarItem);
-    return item?.label ?? '知识库';
+    return (
+      allSidebarItems.find((item) => item.id === activeSidebarItem)?.label ??
+      "知识库"
+    );
   }, [activeSidebarItem]);
 
-  const renderSidebarItem = (item: SidebarItem) => {
-    const Icon = item.icon;
-    const isActive = activeSidebarItem === item.id;
+  const sidebarColors = useMemo(
+    () => ({
+      hoverBg: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(0, 0, 0, 0.05)",
+      activeBg: isDark ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.07)",
+      activeHoverBg: isDark
+        ? "rgba(255, 255, 255, 0.18)"
+        : "rgba(0, 0, 0, 0.08)",
+      activeColor: isDark ? "#e8e4e0" : "#1a1a1a",
+      inactiveColor: isDark ? "#a8a29e" : "#6b6560",
+      transparent: "rgba(0, 0, 0, 0)",
+    }),
+    [isDark],
+  );
 
-    return (
-      <Tooltip.Root key={item.id} delayDuration={300}>
-        <Tooltip.Trigger asChild>
-          <motion.button
-            type="button"
-            className={`sidebar-item ${isActive ? 'active' : ''}`}
-            aria-current={isActive ? 'page' : undefined}
-            aria-label={item.label}
-            onClick={() => setActiveSidebarItem(item.id)}
-            whileHover={{
-              backgroundColor: isActive ? 'rgba(0, 0, 0, 0.08)' : 'rgba(0, 0, 0, 0.05)',
-              color: '#1a1a1a'
-            }}
-            whileTap={{ scale: 0.92 }}
-            animate={{
-              backgroundColor: isActive ? 'rgba(0, 0, 0, 0.07)' : 'rgba(0, 0, 0, 0)',
-              color: isActive ? '#1a1a1a' : '#6b6560'
-            }}
-            transition={{ type: 'spring', stiffness: 500, damping: 30 }}
-          >
-            <Icon size={22} strokeWidth={1.6} />
-          </motion.button>
-        </Tooltip.Trigger>
-        <Tooltip.Portal>
-          <Tooltip.Content className="tooltip-content" side="right" sideOffset={8}>
-            {item.label}
-            <Tooltip.Arrow className="tooltip-arrow" />
-          </Tooltip.Content>
-        </Tooltip.Portal>
-      </Tooltip.Root>
-    );
-  };
+  const renderSidebarItem = useCallback(
+    (item: SidebarItem) => {
+      const Icon = item.icon;
+      const isActive = activeSidebarItem === item.id;
+
+      return (
+        <Tooltip.Root key={item.id} delayDuration={300}>
+          <Tooltip.Trigger asChild>
+            <motion.button
+              type="button"
+              className="w-10 h-10 border-0 rounded-[10px] p-0 bg-transparent inline-flex items-center justify-center cursor-pointer overflow-hidden focus-visible:outline-none"
+              aria-current={isActive ? "page" : undefined}
+              aria-label={item.label}
+              onClick={() => setActiveSidebarItem(item.id)}
+              whileHover={{
+                backgroundColor: isActive
+                  ? sidebarColors.activeHoverBg
+                  : sidebarColors.hoverBg,
+                color: sidebarColors.activeColor,
+              }}
+              whileTap={{ scale: 0.92 }}
+              animate={{
+                backgroundColor: isActive
+                  ? sidebarColors.activeBg
+                  : sidebarColors.transparent,
+                color: isActive
+                  ? sidebarColors.activeColor
+                  : sidebarColors.inactiveColor,
+              }}
+              transition={{ type: "spring", stiffness: 500, damping: 30 }}
+            >
+              <Icon size={22} strokeWidth={1.6} />
+            </motion.button>
+          </Tooltip.Trigger>
+          <Tooltip.Portal>
+            <Tooltip.Content
+              className="bg-[rgba(30,30,30,0.9)] backdrop-blur-sm text-white text-xs leading-none px-[10px] py-1.5 rounded-md shadow-[0_4px_12px_rgba(0,0,0,0.15)] [animation:tooltip-in_120ms_ease-out] select-none dark:bg-[rgba(240,240,240,0.92)] dark:text-[#1a1a1a]"
+              side="right"
+              sideOffset={8}
+            >
+              {item.label}
+              <Tooltip.Arrow className="fill-[rgba(30,30,30,0.9)] dark:fill-[rgba(240,240,240,0.92)]" />
+            </Tooltip.Content>
+          </Tooltip.Portal>
+        </Tooltip.Root>
+      );
+    },
+    [activeSidebarItem, sidebarColors],
+  );
 
   useEffect(() => {
     if (!window.workbench) {
@@ -92,20 +147,21 @@ export default function App() {
 
     window.workbench.getWindowState().then((result) => {
       if (!result.ok) {
-        console.error('getWindowState failed:', result.error);
+        console.error("getWindowState failed:", result.error);
         return;
       }
-
       setIsPinned(result.data.isPinned);
       setIsMac(result.data.isMac);
     });
   }, []);
 
   const activateTab = async (id: string) => {
+    // Skip IPC call if the tab is already active
+    if (id === activeTabId) return;
     if (!window.workbench) return;
     const result = await window.workbench.activateTab(id);
     if (!result.ok) {
-      console.error('activateTab failed:', result.error);
+      console.error("activateTab failed:", result.error);
       return;
     }
     setTabs((prev) => prev.map((t) => ({ ...t, active: t.id === id })));
@@ -115,23 +171,24 @@ export default function App() {
     if (!window.workbench) return;
     const result = await window.workbench.newTab();
     if (!result.ok) {
-      console.error('newTab failed:', result.error);
+      console.error("newTab failed:", result.error);
       return;
     }
-
     const { tabId } = result.data;
     const title = `新建标签 ${tabs.length - 1}`;
-    setTabs((prev) => [...prev.map((t) => ({ ...t, active: false })), { id: tabId, title, active: true }]);
+    setTabs((prev) => [
+      ...prev.map((t) => ({ ...t, active: false })),
+      { id: tabId, title, active: true },
+    ]);
   };
 
   const closeTab = async (id: string) => {
     if (!window.workbench) return;
     const result = await window.workbench.closeTab(id);
     if (!result.ok) {
-      console.error('closeTab failed:', result.error);
+      console.error("closeTab failed:", result.error);
       return;
     }
-
     setTabs((prev) => {
       const next = prev.filter((t) => t.id !== id);
       if (!next.length) return prev;
@@ -144,7 +201,7 @@ export default function App() {
     if (!window.workbench) return;
     const result = await window.workbench.togglePin();
     if (!result.ok) {
-      console.error('togglePin failed:', result.error);
+      console.error("togglePin failed:", result.error);
       return;
     }
     setIsPinned(result.data.isPinned);
@@ -154,49 +211,106 @@ export default function App() {
     if (!window.workbench) return;
     const result = await window.workbench.controlWindow(action);
     if (!result.ok) {
-      console.error('controlWindow failed:', result.error);
+      console.error("controlWindow failed:", result.error);
+    }
+  };
+
+  const handleTabContextMenu = async (tabId: string) => {
+    if (!window.workbench?.showTabContextMenu) return;
+    const isHome = tabId === "tab-home";
+    const result = await window.workbench.showTabContextMenu(tabId, isHome);
+    if (!result.ok || !result.data.action) return;
+
+    const action = result.data.action;
+    if (action === "reload") {
+      window.location.reload();
+    } else if (action === "close") {
+      void closeTab(tabId);
+    } else if (action === "close-others") {
+      const toClose = tabs.filter((t) => t.id !== tabId && t.id !== "tab-home");
+      for (const t of toClose) void closeTab(t.id);
+      void activateTab(tabId);
+    } else if (action === "close-right") {
+      const idx = tabs.findIndex((t) => t.id === tabId);
+      const toClose = tabs.filter((t, i) => i > idx && t.id !== "tab-home");
+      for (const t of toClose) void closeTab(t.id);
     }
   };
 
   if (!isElectronEnv) {
     return (
-      <div className="browser-hint">
+      <div className="w-full h-full grid place-content-center gap-2 text-center">
         <h1>Personal AI Workbench</h1>
         <p>This page should run inside Electron. Start with:</p>
-        <code>pnpm run dev</code>
+        <code className="justify-self-center bg-black/[0.06] rounded-lg px-[10px] py-1.5">
+          pnpm run dev
+        </code>
       </div>
     );
   }
 
   return (
     <Tooltip.Provider>
-      <div className="app-shell">
-        <header className={`topbar no-drag ${isMac ? 'is-mac' : ''}`} role="banner" aria-label="Top Workspace Bar">
-          {!isMac ? (
-            <div className="traffic-lights-group no-drag" aria-label="Window controls">
-              <button className="traffic-light red" onClick={() => void controlWindow('close')} aria-label="Close window" />
-              <button className="traffic-light yellow" onClick={() => void controlWindow('minimize')} aria-label="Minimize window" />
+      <div className="w-full h-full flex flex-col">
+        {/* pr-3 is shared; only left padding differs between Mac and non-Mac */}
+        <header
+          className={`h-[38px] min-h-[38px] flex items-center gap-[10px] pr-3 no-drag ${isMac ? "pl-[88px]" : "pl-4"}`}
+          role="banner"
+          aria-label="Top Workspace Bar"
+        >
+          {!isMac && (
+            <div
+              className="mr-1 flex items-center gap-2 no-drag group/lights"
+              aria-label="Window controls"
+            >
               <button
-                className="traffic-light green"
-                onClick={() => void controlWindow('maximize_or_restore')}
+                className={`${TRAFFIC_LIGHT_CLS} bg-[var(--error)]`}
+                onClick={() => void controlWindow("close")}
+                aria-label="Close window"
+              />
+              <button
+                className={`${TRAFFIC_LIGHT_CLS} bg-[var(--yellow)]`}
+                onClick={() => void controlWindow("minimize")}
+                aria-label="Minimize window"
+              />
+              <button
+                className={`${TRAFFIC_LIGHT_CLS} bg-[var(--green)]`}
+                onClick={() => void controlWindow("maximize_or_restore")}
                 aria-label="Maximize or restore window"
               />
             </div>
-          ) : null}
+          )}
 
-          <div className="tabs no-drag">
+          <div className="flex items-center h-full gap-1 no-drag">
             {tabs.map((tab) => (
               <div
                 key={tab.id}
-                className={`tab ${tab.active ? 'tab-active' : 'tab-inactive'}`}
+                className={`tab h-7 px-3 min-w-[100px] max-w-[200px] rounded-md flex items-center gap-1.5 cursor-pointer select-none relative transition-[background] duration-[140ms] group ${
+                  tab.active
+                    ? "tab-active bg-[var(--hover-bg-strong)] text-[var(--on-surface)] font-medium"
+                    : "tab-inactive text-[var(--on-surface-variant)] hover:bg-[var(--hover-bg)]"
+                }`}
                 onClick={() => activateTab(tab.id)}
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  void handleTabContextMenu(tab.id);
+                }}
                 role="button"
                 tabIndex={0}
               >
-                <span className="tab-title">{tab.title}</span>
-                {tab.id !== 'tab-home' ? (
+                {tab.id === "tab-home" && (
+                  <Home
+                    size={13}
+                    strokeWidth={1.8}
+                    className="shrink-0 opacity-75"
+                  />
+                )}
+                <span className="whitespace-nowrap overflow-hidden text-ellipsis text-xs leading-none">
+                  {tab.title}
+                </span>
+                {tab.id !== "tab-home" && (
                   <button
-                    className="tab-close no-drag"
+                    className="border-0 w-4 h-4 rounded p-0 bg-transparent text-[var(--on-surface-variant)] cursor-pointer text-[11px] inline-flex items-center justify-center opacity-0 transition-[opacity,background] duration-[120ms] group-hover:opacity-100 hover:bg-[var(--hover-bg-strong)] no-drag"
                     aria-label={`Close ${tab.title}`}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -205,45 +319,87 @@ export default function App() {
                   >
                     ×
                   </button>
-                ) : null}
+                )}
               </div>
             ))}
-            <button className="add-tab no-drag" onClick={addTab} aria-label="New tab">
+            <button
+              className="border-0 rounded-md h-7 px-[10px] bg-transparent text-[var(--on-surface-variant)] cursor-pointer text-[13px] hover:bg-[var(--hover-bg)] no-drag"
+              onClick={addTab}
+              aria-label="New tab"
+            >
               +
             </button>
           </div>
 
-          <div className="topbar-drag-space drag" />
+          <div className="flex-1 min-w-[40px] h-full drag" />
 
-          <div className="top-actions no-drag">
-            <button className={`pin-btn ${isPinned ? 'active' : ''}`} onClick={togglePin}>
-              {isPinned ? 'Pinned' : 'Pin'}
+          <div className="flex items-center gap-1.5 no-drag">
+            <button
+              className={`border-0 rounded-md h-7 px-[10px] cursor-pointer text-[13px] ${
+                isPinned
+                  ? "bg-[var(--hover-bg-strong)] text-[var(--on-surface)]"
+                  : "bg-transparent text-[var(--on-surface-variant)] hover:bg-[var(--hover-bg)]"
+              }`}
+              onClick={togglePin}
+            >
+              {isPinned ? "Pinned" : "Pin"}
             </button>
-            <button className="more-btn" aria-label="More options">
+            <button
+              className="border-0 rounded-md h-7 px-[10px] bg-transparent text-[var(--on-surface-variant)] cursor-pointer text-[13px] hover:bg-[var(--hover-bg)]"
+              aria-label="More options"
+            >
               ⋯
             </button>
           </div>
         </header>
 
-        <main className={`workspace ${activeTabId === 'tab-home' ? 'workspace-home' : ''}`}>
-          <aside className="panel left" style={{ width: SIDEBAR_WIDTH }}>
-            <nav className="sidebar-nav" aria-label="Sidebar navigation">
-              <div className="sidebar-group">{primarySidebarItems.map(renderSidebarItem)}</div>
-              <div className="sidebar-group sidebar-group-bottom">{secondarySidebarItems.map(renderSidebarItem)}</div>
+        <main
+          className={`flex-1 grid min-h-0 ${
+            activeTabId === "tab-home"
+              ? "grid-cols-[auto_minmax(0,1fr)]"
+              : "grid-cols-[auto_minmax(0,1fr)_320px]"
+          }`}
+        >
+          <aside
+            className="flex flex-col overflow-hidden shrink-0 py-2 px-1.5 items-center"
+            style={{ width: SIDEBAR_WIDTH }}
+          >
+            <nav
+              className="flex-1 flex flex-col items-center gap-1 min-h-0 w-full"
+              aria-label="Sidebar navigation"
+            >
+              <div className="flex flex-col items-center gap-0.5 w-full">
+                {primarySidebarItems.map(renderSidebarItem)}
+              </div>
+              <div className="flex flex-col items-center gap-0.5 w-full mt-auto pt-2">
+                {secondarySidebarItems.map(renderSidebarItem)}
+              </div>
             </nav>
           </aside>
-          <section className={`panel center ${activeTabId === 'tab-home' ? 'center-home' : ''}`}>
-            {activeTabId === 'tab-home' ? (
+
+          <section
+            className={`overflow-auto min-w-0 ${
+              activeTabId === "tab-home" ? "p-0" : "p-4"
+            }`}
+          >
+            {activeTabId === "tab-home" ? (
               <HomePage />
             ) : (
               <>
-                <div className="content-header">{activeSidebarLabel}</div>
-                <div className="content-body">Active Tab: {tabs.find((t) => t.active)?.title}</div>
+                <div className="text-[13px] font-semibold text-[var(--on-surface)] mb-3">
+                  {activeSidebarLabel}
+                </div>
+                <div className="text-[var(--on-surface-variant)]">
+                  Active Tab: {activeTab?.title}
+                </div>
               </>
             )}
           </section>
-          {activeTabId !== 'tab-home' && (
-            <aside className="panel right">Preview</aside>
+
+          {activeTabId !== "tab-home" && (
+            <aside className="p-4 overflow-auto min-w-0 bg-[var(--right-bg)] border-l border-[var(--right-border)]">
+              Preview
+            </aside>
           )}
         </main>
       </div>
