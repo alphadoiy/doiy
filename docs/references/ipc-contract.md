@@ -1,7 +1,7 @@
 # IPC Contract（当前实现）
 
-版本：v0.3  
-更新时间：2026-03-29
+版本：v0.4  
+更新时间：2026-04-01
 
 ## 通用约定
 
@@ -23,7 +23,11 @@ type IpcResponse<T> =
     }
 ```
 
-## window:get-state
+---
+
+## Window 相关
+
+### window:get-state
 
 - 请求：无
 - 示例调用：
@@ -46,7 +50,7 @@ const res = await window.workbench.getWindowState()
 - 备注：该接口当前始终返回 `ok=true`，窗口缺失时 `data` 为安全默认值。
 - 处理位置：`src/main/ipc/handlers/window.ts`
 
-## window:pin-toggle
+### window:pin-toggle
 
 - 请求：
 ```ts
@@ -65,7 +69,7 @@ const res2 = await window.workbench.togglePin(true)
   - `WINDOW_NOT_READY`
 - 处理位置：`src/main/ipc/handlers/window.ts`
 
-## window:control
+### window:control
 
 - 请求：
 ```ts
@@ -82,7 +86,11 @@ const res = await window.workbench.controlWindow('minimize')
   - `INVALID_ACTION`
 - 处理位置：`src/main/ipc/handlers/window.ts`
 
-## tabs:new
+---
+
+## Tabs 相关
+
+### tabs:new
 
 - 请求：无
 - 示例调用：
@@ -95,7 +103,7 @@ const res = await window.workbench.newTab()
 ```
 - 处理位置：`src/main/ipc/handlers/tabs.ts`
 
-## tabs:activate
+### tabs:activate
 
 - 请求：
 ```ts
@@ -110,7 +118,7 @@ const res = await window.workbench.activateTab(tabId)
   - `INVALID_PAYLOAD`
 - 处理位置：`src/main/ipc/handlers/tabs.ts`
 
-## tabs:close
+### tabs:close
 
 - 请求：
 ```ts
@@ -126,3 +134,210 @@ const res = await window.workbench.closeTab(tabId)
   - `INVALID_PAYLOAD`
   - `TAB_PROTECTED`
 - 处理位置：`src/main/ipc/handlers/tabs.ts`
+
+---
+
+## Knowledge 相关（v0.4 新增）
+
+### 数据类型
+
+```ts
+type Folder = {
+  id: string
+  name: string
+  parentId: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+type FolderWithChildren = Folder & {
+  children: FolderWithChildren[]
+}
+
+type Document = {
+  id: string
+  originalName: string
+  fileType: 'pdf' | 'md'
+  fileSize: number
+  storagePath: string
+  folderId: string
+  createdAt: number
+  updatedAt: number
+}
+```
+
+### knowledge:list-folders
+
+- 请求：无
+- 示例调用：
+```ts
+const res = await window.workbench.listFolders()
+```
+- 成功返回（`IpcResponse<{ tree: FolderWithChildren[]; flat: Folder[] }>`）
+- 失败错误码：
+  - `LIST_FOLDERS_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:create-folder
+
+- 请求：
+```ts
+{ name: string; parentId?: string | null }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.createFolder('新文件夹')
+const res2 = await window.workbench.createFolder('子文件夹', parentId)
+```
+- 成功返回（`IpcResponse<{ folder: Folder }>`）
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `CREATE_FOLDER_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:rename-folder
+
+- 请求：
+```ts
+{ folderId: string; newName: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.renameFolder(folderId, '新名称')
+```
+- 成功返回（`IpcResponse<{ folder: Folder }>`）
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `RENAME_FOLDER_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:delete-folder
+
+- 请求：
+```ts
+{ folderId: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.deleteFolder(folderId)
+```
+- 成功返回（`IpcResponse<{ success: boolean; folderId: string }>`）
+- 备注：级联删除子文件夹和文档。
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `DELETE_FOLDER_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:move-folder
+
+- 请求：
+```ts
+{ folderId: string; newParentId: string | null }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.moveFolder(folderId, newParentId)
+```
+- 成功返回（`IpcResponse<{ folder: Folder }>`）
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `MOVE_FOLDER_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:list-documents
+
+- 请求：
+```ts
+{ folderId: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.listDocuments(folderId)
+```
+- 成功返回（`IpcResponse<{ documents: Document[] }>`）
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `LIST_DOCUMENTS_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:upload-documents
+
+- 请求：
+```ts
+{ folderId: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.uploadDocuments(folderId)
+```
+- 行为：打开系统文件选择对话框（支持 PDF、Markdown），复制到应用数据目录并入库。
+- 成功返回（`IpcResponse<{ documents: Document[] }>`）
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `UPLOAD_DOCUMENTS_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:upload-from-paths
+
+- 请求：
+```ts
+{ filePaths: string[]; folderId: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.uploadFromPaths(['/path/to/file.pdf'], folderId)
+```
+- 行为：从指定路径复制文件到应用数据目录并入库（用于拖拽上传）。
+- 成功返回（`IpcResponse<{ documents: Document[] }>`）
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `UPLOAD_FROM_PATHS_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:delete-document
+
+- 请求：
+```ts
+{ documentId: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.deleteDocument(documentId)
+```
+- 成功返回（`IpcResponse<{ success: boolean; documentId: string }>`）
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `DELETE_DOCUMENT_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:move-document
+
+- 请求：
+```ts
+{ documentId: string; newFolderId: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.moveDocument(documentId, newFolderId)
+```
+- 成功返回（`IpcResponse<{ document: Document }>`）
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `MOVE_DOCUMENT_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:rename-document
+
+- 请求：
+```ts
+{ documentId: string; newName: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.renameDocument(documentId, '新名称.pdf')
+```
+- 成功返回（`IpcResponse<{ document: Document }>`）
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `RENAME_DOCUMENT_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`

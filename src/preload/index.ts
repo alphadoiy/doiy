@@ -15,19 +15,80 @@ type WindowPinState = { isPinned: boolean }
 type WindowControlResult = { action: WindowControlAction }
 type TabResult = { tabId: string }
 
+// Knowledge types
+type Folder = {
+  id: string
+  name: string
+  parentId: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+type FolderWithChildren = Folder & {
+  children: FolderWithChildren[]
+}
+
+type Document = {
+  id: string
+  originalName: string
+  fileType: 'pdf' | 'md'
+  fileSize: number
+  storagePath: string
+  folderId: string
+  createdAt: number
+  updatedAt: number
+}
+
+type FolderListResult = { tree: FolderWithChildren[]; flat: Folder[] }
+type FolderResult = { folder: Folder }
+type FolderDeleteResult = { success: boolean; folderId: string }
+type DocumentListResult = { documents: Document[] }
+type DocumentResult = { document: Document }
+type DocumentsResult = { documents: Document[] }
+type DocumentDeleteResult = { success: boolean; documentId: string }
+
 const api = {
+  // Window API
   getWindowState: (): Promise<IpcResponse<WindowState>> => ipcRenderer.invoke(IPC_CHANNELS.windowGetState),
   togglePin: (next?: boolean): Promise<IpcResponse<WindowPinState>> =>
     ipcRenderer.invoke(IPC_CHANNELS.windowPinToggle, { next }),
   controlWindow: (action: WindowControlAction): Promise<IpcResponse<WindowControlResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.windowControl, { action }),
+
+  // Tabs API
   newTab: (): Promise<IpcResponse<TabResult>> => ipcRenderer.invoke(IPC_CHANNELS.tabsNew),
   activateTab: (tabId: string): Promise<IpcResponse<TabResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.tabsActivate, { tabId }),
   closeTab: (tabId: string): Promise<IpcResponse<TabResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.tabsClose, { tabId }),
   showTabContextMenu: (tabId: string, isHome: boolean): Promise<IpcResponse<{ action: string | null }>> =>
-    ipcRenderer.invoke(IPC_CHANNELS.tabsContextMenu, { tabId, isHome })
+    ipcRenderer.invoke(IPC_CHANNELS.tabsContextMenu, { tabId, isHome }),
+
+  // Knowledge - Folders API
+  listFolders: (): Promise<IpcResponse<FolderListResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeListFolders),
+  createFolder: (name: string, parentId?: string | null): Promise<IpcResponse<FolderResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeCreateFolder, { name, parentId }),
+  renameFolder: (folderId: string, newName: string): Promise<IpcResponse<FolderResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeRenameFolder, { folderId, newName }),
+  deleteFolder: (folderId: string): Promise<IpcResponse<FolderDeleteResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeDeleteFolder, { folderId }),
+  moveFolder: (folderId: string, newParentId: string | null): Promise<IpcResponse<FolderResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeMoveFolder, { folderId, newParentId }),
+
+  // Knowledge - Documents API
+  listDocuments: (folderId: string): Promise<IpcResponse<DocumentListResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeListDocuments, { folderId }),
+  uploadDocuments: (folderId: string): Promise<IpcResponse<DocumentsResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeUploadDocuments, { folderId }),
+  uploadFromPaths: (filePaths: string[], folderId: string): Promise<IpcResponse<DocumentsResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeUploadFromPaths, { filePaths, folderId }),
+  deleteDocument: (documentId: string): Promise<IpcResponse<DocumentDeleteResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeDeleteDocument, { documentId }),
+  moveDocument: (documentId: string, newFolderId: string): Promise<IpcResponse<DocumentResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeMoveDocument, { documentId, newFolderId }),
+  renameDocument: (documentId: string, newName: string): Promise<IpcResponse<DocumentResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeRenameDocument, { documentId, newName })
 }
 
 contextBridge.exposeInMainWorld('workbench', api)

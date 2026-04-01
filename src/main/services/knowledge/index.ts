@@ -1,0 +1,28 @@
+export {
+  getAllFolders,
+  getFoldersByParent,
+  getFolderById,
+  getFolderTree,
+  buildFolderTree,
+  createFolder,
+  renameFolder,
+  deleteFolder,
+  moveFolder,
+  ensureDefaultFolders,
+  type Folder,
+  type FolderWithChildren
+} from './FolderService'
+
+export {
+  getDocumentsByFolder,
+  getDocumentById,
+  getAllDocuments,
+  getDocumentFilePath,
+  uploadDocument,
+  uploadDocuments,
+  deleteDocument,
+  moveDocument,
+  renameDocument,
+  openFileDialogAndUpload,
+  type Document
+} from './DocumentService'

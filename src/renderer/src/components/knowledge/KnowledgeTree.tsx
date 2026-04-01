@@ -1,30 +1,32 @@
-import { ChevronRight, Folder, FolderOpen, Globe, Plus } from "lucide-react";
-import { useCallback, useState } from "react";
-import type { KnowledgeNode, TreeSection } from "./knowledgeData";
+import { ChevronRight, Folder, FolderOpen, Plus } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
+import {
+  useKnowledgeStore,
+  selectCurrentFolderId,
+  selectFolderTree,
+  type FolderWithChildren,
+} from "../../store/useKnowledgeStore";
 
-interface KnowledgeTreeProps {
-  sections: TreeSection[];
-  activeNodeId: string | null;
-  onNavigate: (nodeId: string) => void;
-  onCreateFolder: (parentId: string) => void;
-}
+export default function KnowledgeTree() {
+  const currentFolderId = useKnowledgeStore(selectCurrentFolderId);
+  const folderTree = useKnowledgeStore(selectFolderTree);
+  const navigateTo = useKnowledgeStore((s) => s.navigateTo);
+  const createFolder = useKnowledgeStore((s) => s.createFolder);
+  const loadFolders = useKnowledgeStore((s) => s.loadFolders);
 
-export default function KnowledgeTree({
-  sections,
-  activeNodeId,
-  onNavigate,
-  onCreateFolder,
-}: KnowledgeTreeProps) {
-  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => {
-    // Default: expand all section roots and the first folder
-    const ids = new Set<string>();
-    for (const section of sections) {
-      for (const child of section.children) {
-        ids.add(child.id);
+  // Local UI state: which folder nodes are expanded in the tree
+  const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
+
+  // Expand all root folders by default when data loads
+  useEffect(() => {
+    if (folderTree.length > 0 && expandedIds.size === 0) {
+      const ids = new Set<string>();
+      for (const folder of folderTree) {
+        ids.add(folder.id);
       }
+      setExpandedIds(ids);
     }
-    return ids;
-  });
+  }, [folderTree, expandedIds.size]);
 
   const toggleExpand = useCallback((id: string) => {
     setExpandedIds((prev) => {
@@ -35,11 +37,20 @@ export default function KnowledgeTree({
     });
   }, []);
 
-  const renderNode = (node: KnowledgeNode, depth: number) => {
-    const isFolder = node.type === "folder";
+  const handleCreateFolderClick = useCallback(
+    async (parentId: string | null) => {
+      const name = prompt("请输入文件夹名称：");
+      if (name?.trim()) {
+        await createFolder(name.trim(), parentId || null);
+      }
+    },
+    [createFolder],
+  );
+
+  const renderNode = (node: FolderWithChildren, depth: number) => {
     const isExpanded = expandedIds.has(node.id);
-    const isActive = activeNodeId === node.id;
-    const hasChildren = isFolder && node.children && node.children.length > 0;
+    const isActive = currentFolderId === node.id;
+    const hasChildren = node.children && node.children.length > 0;
 
     return (
       <div key={node.id}>
@@ -47,76 +58,79 @@ export default function KnowledgeTree({
           className={`kb-tree-node ${isActive ? "active" : ""}`}
           style={{ paddingLeft: 12 + depth * 16 }}
           onClick={() => {
-            if (isFolder) {
-              onNavigate(node.id);
-              if (!isExpanded) toggleExpand(node.id);
-            }
+            navigateTo(node.id);
+            if (!isExpanded && hasChildren) toggleExpand(node.id);
           }}
         >
-          {isFolder ? (
-            <span
-              className={`kb-tree-chevron ${isExpanded ? "expanded" : ""}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                toggleExpand(node.id);
-              }}
-            >
-              <ChevronRight size={14} />
-            </span>
-          ) : (
-            <span className="kb-tree-chevron" style={{ opacity: 0 }}>
-              <ChevronRight size={14} />
-            </span>
-          )}
+          <span
+            className={`kb-tree-chevron ${isExpanded ? "expanded" : ""} ${!hasChildren ? "invisible" : ""}`}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (hasChildren) toggleExpand(node.id);
+            }}
+          >
+            <ChevronRight size={14} />
+          </span>
 
           <span className="kb-tree-icon">
-            {isFolder ? (
-              isExpanded ? (
-                <FolderOpen size={16} />
-              ) : (
-                <Folder size={16} />
-              )
+            {isExpanded && hasChildren ? (
+              <FolderOpen size={16} />
             ) : (
-              <Globe size={14} />
+              <Folder size={16} />
             )}
           </span>
 
           <span className="kb-tree-label">{node.name}</span>
 
-          {/* Check canCreate on shared structure nodes */}
-          {node.canCreate && (
-            <button
-              className="kb-tree-add-btn"
-              onClick={(e) => {
-                e.stopPropagation();
-                onCreateFolder(node.id);
-              }}
-              aria-label="创建知识库"
-            >
-              <Plus size={14} />
-            </button>
-          )}
+          <button
+            className="kb-tree-add-btn"
+            onClick={(e) => {
+              e.stopPropagation();
+              handleCreateFolderClick(node.id);
+            }}
+            aria-label="创建子文件夹"
+          >
+            <Plus size={14} />
+          </button>
         </div>
 
-        {isFolder && isExpanded && hasChildren && (
+        {isExpanded && hasChildren && (
           <div className="kb-tree-children">
-            {node.children!.map((child) => renderNode(child, depth + 1))}
+            {node.children.map((child) => renderNode(child, depth + 1))}
           </div>
         )}
       </div>
     );
   };
 
+  if (folderTree.length === 0) {
+    return (
+      <nav className="kb-tree" aria-label="知识库目录">
+        <div className="kb-tree-section">
+          <div className="kb-tree-section-label">
+            <span>知识库</span>
+          </div>
+          <div className="kb-tree-empty">暂无文件夹</div>
+        </div>
+      </nav>
+    );
+  }
+
   return (
     <nav className="kb-tree" aria-label="知识库目录">
-      {sections.map((section) => (
-        <div key={section.id} className="kb-tree-section">
-          <div className="kb-tree-section-label">
-            <span>{section.label}</span>
-          </div>
-          {section.children.map((node) => renderNode(node, 0))}
+      <div className="kb-tree-section">
+        <div className="kb-tree-section-label">
+          <span>知识库</span>
+          <button
+            className="kb-tree-section-add"
+            onClick={() => handleCreateFolderClick(null)}
+            aria-label="新建根文件夹"
+          >
+            <Plus size={14} />
+          </button>
         </div>
-      ))}
+        {folderTree.map((node) => renderNode(node, 0))}
+      </div>
     </nav>
   );
 }

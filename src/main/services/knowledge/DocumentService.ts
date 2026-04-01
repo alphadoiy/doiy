@@ -1,0 +1,224 @@
+import { v4 as uuidv4 } from 'uuid'
+import { dialog } from 'electron'
+import { getDatabase } from '../database'
+import {
+  copyFileToStorage,
+  deleteFileFromStorage,
+  getFullFilePath,
+  type SupportedFileType
+} from '../files'
+import { getFolderById } from './FolderService'
+
+// ── Types ─────────────────────────────────────────────────────────────────────
+
+export interface Document {
+  id: string
+  originalName: string
+  fileType: SupportedFileType
+  fileSize: number
+  storagePath: string
+  folderId: string
+  createdAt: number
+  updatedAt: number
+}
+
+interface DocumentRow {
+  id: string
+  original_name: string
+  file_type: string
+  file_size: number
+  storage_path: string
+  folder_id: string
+  created_at: number
+  updated_at: number
+}
+
+// ── Queries ───────────────────────────────────────────────────────────────────
+
+function rowToDocument(row: DocumentRow): Document {
+  return {
+    id: row.id,
+    originalName: row.original_name,
+    fileType: row.file_type as SupportedFileType,
+    fileSize: row.file_size,
+    storagePath: row.storage_path,
+    folderId: row.folder_id,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  }
+}
+
+/**
+ * Get all documents in a folder.
+ */
+export function getDocumentsByFolder(folderId: string): Document[] {
+  const db = getDatabase()
+  const rows = db
+    .prepare('SELECT * FROM documents WHERE folder_id = ? ORDER BY created_at DESC')
+    .all(folderId) as DocumentRow[]
+  return rows.map(rowToDocument)
+}
+
+/**
+ * Get a document by ID.
+ */
+export function getDocumentById(id: string): Document | null {
+  const db = getDatabase()
+  const row = db.prepare('SELECT * FROM documents WHERE id = ?').get(id) as DocumentRow | undefined
+  return row ? rowToDocument(row) : null
+}
+
+/**
+ * Get all documents.
+ */
+export function getAllDocuments(): Document[] {
+  const db = getDatabase()
+  const rows = db
+    .prepare('SELECT * FROM documents ORDER BY created_at DESC')
+    .all() as DocumentRow[]
+  return rows.map(rowToDocument)
+}
+
+/**
+ * Get the full path to a document's file.
+ */
+export function getDocumentFilePath(doc: Document): string {
+  return getFullFilePath(doc.storagePath)
+}
+
+// ── Mutations ─────────────────────────────────────────────────────────────────
+
+/**
+ * Upload a document from a file path.
+ */
+export function uploadDocument(sourcePath: string, folderId: string): Document {
+  const db = getDatabase()
+
+  // Verify folder exists
+  const folder = getFolderById(folderId)
+  if (!folder) {
+    throw new Error(`Folder not found: ${folderId}`)
+  }
+
+  // Copy file to storage
+  const { storagePath, fileSize, fileType } = copyFileToStorage(sourcePath)
+
+  // Extract original filename
+  const originalName = sourcePath.split('/').pop() || 'unknown'
+
+  const id = uuidv4()
+  const now = Date.now()
+
+  db.prepare(`
+    INSERT INTO documents (id, original_name, file_type, file_size, storage_path, folder_id, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, originalName, fileType, fileSize, storagePath, folderId, now, now)
+
+  return {
+    id,
+    originalName,
+    fileType,
+    fileSize,
+    storagePath,
+    folderId,
+    createdAt: now,
+    updatedAt: now
+  }
+}
+
+/**
+ * Upload multiple documents.
+ */
+export function uploadDocuments(sourcePaths: string[], folderId: string): Document[] {
+  return sourcePaths.map((path) => uploadDocument(path, folderId))
+}
+
+/**
+ * Delete a document (removes from database and storage).
+ */
+export function deleteDocument(id: string): boolean {
+  const db = getDatabase()
+  const doc = getDocumentById(id)
+
+  if (!doc) {
+    return false
+  }
+
+  // Delete from database first
+  db.prepare('DELETE FROM documents WHERE id = ?').run(id)
+
+  // Then delete from file storage
+  deleteFileFromStorage(doc.storagePath)
+
+  return true
+}
+
+/**
+ * Move a document to a different folder.
+ */
+export function moveDocument(id: string, newFolderId: string): Document {
+  const db = getDatabase()
+  const doc = getDocumentById(id)
+
+  if (!doc) {
+    throw new Error(`Document not found: ${id}`)
+  }
+
+  const folder = getFolderById(newFolderId)
+  if (!folder) {
+    throw new Error(`Target folder not found: ${newFolderId}`)
+  }
+
+  const now = Date.now()
+  db.prepare('UPDATE documents SET folder_id = ?, updated_at = ? WHERE id = ?').run(
+    newFolderId,
+    now,
+    id
+  )
+
+  return { ...doc, folderId: newFolderId, updatedAt: now }
+}
+
+/**
+ * Rename a document.
+ */
+export function renameDocument(id: string, newName: string): Document {
+  const db = getDatabase()
+  const doc = getDocumentById(id)
+
+  if (!doc) {
+    throw new Error(`Document not found: ${id}`)
+  }
+
+  const now = Date.now()
+  db.prepare('UPDATE documents SET original_name = ?, updated_at = ? WHERE id = ?').run(
+    newName,
+    now,
+    id
+  )
+
+  return { ...doc, originalName: newName, updatedAt: now }
+}
+
+// ── Dialog Integration ────────────────────────────────────────────────────────
+
+/**
+ * Open file dialog and upload selected files.
+ */
+export async function openFileDialogAndUpload(folderId: string): Promise<Document[]> {
+  const result = await dialog.showOpenDialog({
+    title: '选择要上传的文件',
+    filters: [
+      { name: '支持的文件', extensions: ['pdf', 'md', 'markdown'] },
+      { name: 'PDF 文件', extensions: ['pdf'] },
+      { name: 'Markdown 文件', extensions: ['md', 'markdown'] }
+    ],
+    properties: ['openFile', 'multiSelections']
+  })
+
+  if (result.canceled || result.filePaths.length === 0) {
+    return []
+  }
+
+  return uploadDocuments(result.filePaths, folderId)
+}

@@ -14,16 +14,22 @@
   "dependencies": {
     "@lexical/react": "^0.42.0",
     "@radix-ui/react-tooltip": "^1.2.8",
+    "better-sqlite3": "^12.8.0",
     "framer-motion": "^12.23.12",
     "lexical": "^0.42.0",
     "lucide-react": "^0.542.0",
     "react": "^19.1.1",
-    "react-dom": "^19.1.1"
+    "react-dom": "^19.1.1",
+    "uuid": "^13.0.0",
+    "zustand": "^5.0.12"
   },
   "devDependencies": {
+    "@electron/rebuild": "^4.0.3",
     "@tailwindcss/vite": "^4.2.2",
+    "@types/better-sqlite3": "^7.6.13",
     "@types/react": "^19.1.13",
     "@types/react-dom": "^19.1.9",
+    "@types/uuid": "^11.0.0",
     "@vitejs/plugin-react": "^5.0.4",
     "electron": "^37.10.3",
     "electron-vite": "^3.1.0",
@@ -34,6 +40,7 @@
   },
   "pnpm": {
     "onlyBuiltDependencies": [
+      "better-sqlite3",
       "electron",
       "esbuild"
     ]

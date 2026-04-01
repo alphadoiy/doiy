@@ -1,0 +1,260 @@
+import type { IpcMain } from 'electron'
+import { IPC_CHANNELS } from '../channels'
+import { fail, ok } from '../response'
+import {
+  getAllFolders,
+  getFolderTree,
+  createFolder,
+  renameFolder,
+  deleteFolder,
+  moveFolder,
+  getDocumentsByFolder,
+  openFileDialogAndUpload,
+  uploadDocuments,
+  deleteDocument,
+  moveDocument,
+  renameDocument,
+  type Folder,
+  type FolderWithChildren,
+  type Document
+} from '../../services/knowledge'
+
+// ── Payload Types ─────────────────────────────────────────────────────────────
+
+interface CreateFolderPayload {
+  name: string
+  parentId?: string | null
+}
+
+interface RenameFolderPayload {
+  folderId: string
+  newName: string
+}
+
+interface DeleteFolderPayload {
+  folderId: string
+}
+
+interface MoveFolderPayload {
+  folderId: string
+  newParentId: string | null
+}
+
+interface ListDocumentsPayload {
+  folderId: string
+}
+
+interface UploadDocumentsPayload {
+  folderId: string
+}
+
+interface UploadFromPathsPayload {
+  filePaths: string[]
+  folderId: string
+}
+
+interface DeleteDocumentPayload {
+  documentId: string
+}
+
+interface MoveDocumentPayload {
+  documentId: string
+  newFolderId: string
+}
+
+interface RenameDocumentPayload {
+  documentId: string
+  newName: string
+}
+
+// ── Handler Registration ──────────────────────────────────────────────────────
+
+export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
+  // ── Folder Handlers ──
+
+  ipcMain.handle(IPC_CHANNELS.knowledgeListFolders, () => {
+    try {
+      const tree = getFolderTree()
+      const flat = getAllFolders()
+      return ok({ tree, flat })
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Unknown error'
+      return fail('LIST_FOLDERS_FAILED', msg)
+    }
+  })
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeCreateFolder,
+    (_event, payload?: CreateFolderPayload) => {
+      if (!payload?.name || typeof payload.name !== 'string') {
+        return fail('INVALID_PAYLOAD', 'Folder name is required.')
+      }
+
+      try {
+        const folder = createFolder(payload.name, payload.parentId ?? null)
+        return ok({ folder })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('CREATE_FOLDER_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeRenameFolder,
+    (_event, payload?: RenameFolderPayload) => {
+      if (!payload?.folderId || !payload?.newName) {
+        return fail('INVALID_PAYLOAD', 'Folder ID and new name are required.')
+      }
+
+      try {
+        const folder = renameFolder(payload.folderId, payload.newName)
+        return ok({ folder })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('RENAME_FOLDER_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeDeleteFolder,
+    (_event, payload?: DeleteFolderPayload) => {
+      if (!payload?.folderId) {
+        return fail('INVALID_PAYLOAD', 'Folder ID is required.')
+      }
+
+      try {
+        const success = deleteFolder(payload.folderId)
+        return ok({ success, folderId: payload.folderId })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('DELETE_FOLDER_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeMoveFolder,
+    (_event, payload?: MoveFolderPayload) => {
+      if (!payload?.folderId) {
+        return fail('INVALID_PAYLOAD', 'Folder ID is required.')
+      }
+
+      try {
+        const folder = moveFolder(payload.folderId, payload.newParentId)
+        return ok({ folder })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('MOVE_FOLDER_FAILED', msg)
+      }
+    }
+  )
+
+  // ── Document Handlers ──
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeListDocuments,
+    (_event, payload?: ListDocumentsPayload) => {
+      if (!payload?.folderId) {
+        return fail('INVALID_PAYLOAD', 'Folder ID is required.')
+      }
+
+      try {
+        const documents = getDocumentsByFolder(payload.folderId)
+        return ok({ documents })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('LIST_DOCUMENTS_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeUploadDocuments,
+    async (_event, payload?: UploadDocumentsPayload) => {
+      if (!payload?.folderId) {
+        return fail('INVALID_PAYLOAD', 'Folder ID is required.')
+      }
+
+      try {
+        const documents = await openFileDialogAndUpload(payload.folderId)
+        return ok({ documents })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('UPLOAD_DOCUMENTS_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeUploadFromPaths,
+    (_event, payload?: UploadFromPathsPayload) => {
+      if (!payload?.filePaths || !Array.isArray(payload.filePaths)) {
+        return fail('INVALID_PAYLOAD', 'File paths array is required.')
+      }
+      if (!payload?.folderId) {
+        return fail('INVALID_PAYLOAD', 'Folder ID is required.')
+      }
+
+      try {
+        const documents = uploadDocuments(payload.filePaths, payload.folderId)
+        return ok({ documents })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('UPLOAD_FROM_PATHS_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeDeleteDocument,
+    (_event, payload?: DeleteDocumentPayload) => {
+      if (!payload?.documentId) {
+        return fail('INVALID_PAYLOAD', 'Document ID is required.')
+      }
+
+      try {
+        const success = deleteDocument(payload.documentId)
+        return ok({ success, documentId: payload.documentId })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('DELETE_DOCUMENT_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeMoveDocument,
+    (_event, payload?: MoveDocumentPayload) => {
+      if (!payload?.documentId || !payload?.newFolderId) {
+        return fail('INVALID_PAYLOAD', 'Document ID and new folder ID are required.')
+      }
+
+      try {
+        const document = moveDocument(payload.documentId, payload.newFolderId)
+        return ok({ document })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('MOVE_DOCUMENT_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeRenameDocument,
+    (_event, payload?: RenameDocumentPayload) => {
+      if (!payload?.documentId || !payload?.newName) {
+        return fail('INVALID_PAYLOAD', 'Document ID and new name are required.')
+      }
+
+      try {
+        const document = renameDocument(payload.documentId, payload.newName)
+        return ok({ document })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('RENAME_DOCUMENT_FAILED', msg)
+      }
+    }
+  )
+}

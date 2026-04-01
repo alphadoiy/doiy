@@ -3,6 +3,9 @@ import path from 'node:path'
 import { app, BrowserWindow, ipcMain } from 'electron'
 import { createMainWindow } from './services/window/WindowService'
 import { registerIpc } from './ipc'
+import { initDatabase, closeDatabase } from './services/database'
+import { initFileStorage } from './services/files'
+import { ensureDefaultFolders } from './services/knowledge'
 
 function resolvePreloadPath(): string {
   const preloadJs = path.join(__dirname, '../preload/index.js')
@@ -23,6 +26,11 @@ app.whenReady().then(() => {
     app.dock.setIcon(path.join(__dirname, '../../resources/icon.png'))
   }
 
+  // Initialize database and file storage
+  initDatabase(app)
+  initFileStorage(app)
+  ensureDefaultFolders()
+
   createMainWindow(app, getWindowBootstrapOptions())
   registerIpc(ipcMain, app)
 
@@ -37,4 +45,8 @@ app.on('window-all-closed', () => {
   if (process.platform !== 'darwin') {
     app.quit()
   }
+})
+
+app.on('will-quit', () => {
+  closeDatabase()
 })

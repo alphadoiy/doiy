@@ -606,6 +606,97 @@
   font-size: 13px;
 }
 
+.kb-empty-hint {
+  font-size: 11px;
+  opacity: 0.7;
+}
+
+/* ── Tree section header ── */
+
+.kb-tree-section-label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+  padding: 6px 16px;
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  color: var(--on-surface-variant);
+  user-select: none;
+}
+
+.kb-tree-section-add {
+  width: 18px;
+  height: 18px;
+  border: 0;
+  background: transparent;
+  color: var(--on-surface-variant);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 4px;
+  opacity: 0;
+  transition: opacity 120ms, background 120ms;
+}
+
+.kb-tree-section:hover .kb-tree-section-add {
+  opacity: 1;
+}
+
+.kb-tree-section-add:hover {
+  background: var(--kb-hover);
+}
+
+.kb-tree-empty {
+  padding: 12px 16px;
+  font-size: 12px;
+  color: var(--on-surface-variant);
+  opacity: 0.5;
+}
+
+.kb-tree-chevron.invisible {
+  opacity: 0;
+}
+
+/* ── Drag and Drop Overlay ── */
+
+.kb-grid-area.dragging {
+  position: relative;
+}
+
+.kb-drop-overlay {
+  position: absolute;
+  inset: 0;
+  background: rgba(99, 102, 241, 0.08);
+  border: 2px dashed var(--kb-accent);
+  border-radius: 12px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--kb-accent);
+  font-size: 14px;
+  font-weight: 500;
+  z-index: 5;
+  pointer-events: none;
+  animation: drop-overlay-in 150ms ease-out;
+}
+
+@keyframes drop-overlay-in {
+  from {
+    opacity: 0;
+    transform: scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
 /* ── CSS Custom Properties (tokens) ── */
 
 :root {

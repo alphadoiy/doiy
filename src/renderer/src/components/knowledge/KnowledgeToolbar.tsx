@@ -6,37 +6,31 @@ import {
   Search,
   Upload,
 } from "lucide-react";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useKnowledgeStore, buildBreadcrumb } from "../../store";
 
-export type ViewMode = "grid" | "list";
+export default function KnowledgeToolbar() {
+  const currentFolderId = useKnowledgeStore((s) => s.currentFolderId);
+  const folderMap = useKnowledgeStore((s) => s.folderMap);
 
-interface KnowledgeToolbarProps {
-  breadcrumb: { id: string; label: string }[];
-  canGoBack: boolean;
-  canGoForward: boolean;
-  viewMode: ViewMode;
-  searchQuery: string;
-  onGoBack: () => void;
-  onGoForward: () => void;
-  onBreadcrumbClick: (nodeId: string) => void;
-  onViewModeChange: (mode: ViewMode) => void;
-  onSearchChange: (query: string) => void;
-  onUpload: () => void;
-}
+  const breadcrumb = useMemo(
+    () => buildBreadcrumb(currentFolderId, folderMap),
+    [currentFolderId, folderMap],
+  );
 
-export default function KnowledgeToolbar({
-  breadcrumb,
-  canGoBack,
-  canGoForward,
-  viewMode,
-  searchQuery,
-  onGoBack,
-  onGoForward,
-  onBreadcrumbClick,
-  onViewModeChange,
-  onSearchChange,
-  onUpload,
-}: KnowledgeToolbarProps) {
+  const canGoBack = useKnowledgeStore((s) => s.historyIndex > 0);
+  const canGoForward = useKnowledgeStore(
+    (s) => s.historyIndex < s.history.length - 1,
+  );
+  const viewMode = useKnowledgeStore((s) => s.viewMode);
+  const searchQuery = useKnowledgeStore((s) => s.searchQuery);
+  const goBack = useKnowledgeStore((s) => s.goBack);
+  const goForward = useKnowledgeStore((s) => s.goForward);
+  const navigateTo = useKnowledgeStore((s) => s.navigateTo);
+  const setViewMode = useKnowledgeStore((s) => s.setViewMode);
+  const setSearchQuery = useKnowledgeStore((s) => s.setSearchQuery);
+  const uploadDocuments = useKnowledgeStore((s) => s.uploadDocuments);
+
   const [searchExpanded, setSearchExpanded] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
 
@@ -45,30 +39,30 @@ export default function KnowledgeToolbar({
       if (!prev) {
         setTimeout(() => searchRef.current?.focus(), 50);
       } else {
-        onSearchChange("");
+        setSearchQuery("");
       }
       return !prev;
     });
-  }, [onSearchChange]);
+  }, [setSearchQuery]);
 
   // Close search on Escape
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if (e.key === "Escape" && searchExpanded) {
         setSearchExpanded(false);
-        onSearchChange("");
+        setSearchQuery("");
       }
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
-  }, [searchExpanded, onSearchChange]);
+  }, [searchExpanded, setSearchQuery]);
 
   return (
     <div className="kb-toolbar">
       {/* Navigation */}
       <button
         className="kb-toolbar-btn"
-        onClick={onGoBack}
+        onClick={goBack}
         disabled={!canGoBack}
         aria-label="后退"
       >
@@ -76,7 +70,7 @@ export default function KnowledgeToolbar({
       </button>
       <button
         className="kb-toolbar-btn"
-        onClick={onGoForward}
+        onClick={goForward}
         disabled={!canGoForward}
         aria-label="前进"
       >
@@ -91,7 +85,10 @@ export default function KnowledgeToolbar({
             <span
               className={`kb-breadcrumb-item ${i === breadcrumb.length - 1 ? "current" : ""}`}
               onClick={() => {
-                if (i < breadcrumb.length - 1) onBreadcrumbClick(item.id);
+                const isLast = i === breadcrumb.length - 1;
+                if (!isLast && item.id !== "__root__") {
+                  navigateTo(item.id);
+                }
               }}
             >
               {item.label}
@@ -108,7 +105,7 @@ export default function KnowledgeToolbar({
           className={`kb-search-input ${searchExpanded ? "expanded" : ""}`}
           placeholder="搜索..."
           value={searchQuery}
-          onChange={(e) => onSearchChange(e.target.value)}
+          onChange={(e) => setSearchQuery(e.target.value)}
           onBlur={() => {
             if (!searchQuery) setSearchExpanded(false);
           }}
@@ -128,14 +125,18 @@ export default function KnowledgeToolbar({
       {/* View mode toggle */}
       <button
         className="kb-toolbar-btn"
-        onClick={() => onViewModeChange(viewMode === "grid" ? "list" : "grid")}
+        onClick={() => setViewMode(viewMode === "grid" ? "list" : "grid")}
         aria-label={viewMode === "grid" ? "列表视图" : "网格视图"}
       >
         {viewMode === "grid" ? <List size={16} /> : <Grid3x3 size={16} />}
       </button>
 
       {/* Upload */}
-      <button className="kb-toolbar-btn" onClick={onUpload} aria-label="上传文件">
+      <button
+        className="kb-toolbar-btn"
+        onClick={uploadDocuments}
+        aria-label="上传文件"
+      >
         <Upload size={16} />
       </button>
     </div>
