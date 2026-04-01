@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { useCallback, useMemo, useRef, useState } from "react";
 import "./knowledge.css";
+import RichInput from "../ui/RichInput";
 import KnowledgeGrid from "./KnowledgeGrid";
 import KnowledgeToolbar, { type ViewMode } from "./KnowledgeToolbar";
 import KnowledgeTree from "./KnowledgeTree";
@@ -32,11 +33,15 @@ export default function KnowledgePage() {
   ]);
   const [historyIndex, setHistoryIndex] = useState(0);
 
+  // Refs mirroring state for stable-callback access
+  const historyRef = useRef(history);
+  historyRef.current = history;
+  const indexRef = useRef(historyIndex);
+  indexRef.current = historyIndex;
+
   // UI state
   const [viewMode, setViewMode] = useState<ViewMode>("grid");
   const [searchQuery, setSearchQuery] = useState("");
-  const [chatInput, setChatInput] = useState("");
-  const chatInputRef = useRef<HTMLInputElement>(null);
 
   // Current node and its children
   const currentNode = nodeMap.get(currentNodeId);
@@ -46,11 +51,10 @@ export default function KnowledgePage() {
   const breadcrumb = useMemo(() => {
     const result = findPathToNode(knowledgeTree, currentNodeId);
     if (!result) return [{ id: currentNodeId, label: "知识库" }];
-    const crumbs = [
+    return [
       { id: "__section__", label: result.sectionLabel },
       ...result.path.map((n) => ({ id: n.id, label: n.name })),
     ];
-    return crumbs;
   }, [currentNodeId]);
 
   // Navigation
@@ -59,36 +63,34 @@ export default function KnowledgePage() {
       setCurrentNodeId(nodeId);
       setSearchQuery("");
       if (pushHistory) {
-        setHistoryIndex((prevIndex) => {
-          setHistory((prevHistory) => {
-            const newHistory = prevHistory.slice(0, prevIndex + 1);
-            newHistory.push({ nodeId });
-            return newHistory;
-          });
-          return prevIndex + 1;
-        });
+        const idx = indexRef.current;
+        const newHistory = historyRef.current.slice(0, idx + 1);
+        newHistory.push({ nodeId });
+        setHistory(newHistory);
+        setHistoryIndex(idx + 1);
       }
     },
     [],
   );
 
   const goBack = useCallback(() => {
-    if (historyIndex > 0) {
-      const newIndex = historyIndex - 1;
-      setHistoryIndex(newIndex);
-      setCurrentNodeId(history[newIndex].nodeId);
-      setSearchQuery("");
-    }
-  }, [history, historyIndex]);
+    const idx = indexRef.current;
+    if (idx <= 0) return;
+    const newIndex = idx - 1;
+    setHistoryIndex(newIndex);
+    setCurrentNodeId(historyRef.current[newIndex].nodeId);
+    setSearchQuery("");
+  }, []);
 
   const goForward = useCallback(() => {
-    if (historyIndex < history.length - 1) {
-      const newIndex = historyIndex + 1;
-      setHistoryIndex(newIndex);
-      setCurrentNodeId(history[newIndex].nodeId);
-      setSearchQuery("");
-    }
-  }, [history, historyIndex]);
+    const idx = indexRef.current;
+    const hist = historyRef.current;
+    if (idx >= hist.length - 1) return;
+    const newIndex = idx + 1;
+    setHistoryIndex(newIndex);
+    setCurrentNodeId(hist[newIndex].nodeId);
+    setSearchQuery("");
+  }, []);
 
   const handleBreadcrumbClick = useCallback(
     (nodeId: string) => {
@@ -124,11 +126,10 @@ export default function KnowledgePage() {
     console.log("Upload file to:", currentNodeId);
   }, [currentNodeId]);
 
-  const handleChatSubmit = useCallback(() => {
-    if (!chatInput.trim()) return;
-    console.log("Chat query:", chatInput, "in folder:", currentNodeId);
-    setChatInput("");
-  }, [chatInput, currentNodeId]);
+  const handleChatSubmit = useCallback((text: string) => {
+    if (!text.trim()) return;
+    console.log("Chat query:", text, "in folder:", currentNodeId);
+  }, [currentNodeId]);
 
   return (
     <div className="flex h-full min-h-0">
@@ -141,7 +142,7 @@ export default function KnowledgePage() {
       />
 
       {/* Right: Toolbar + Grid + Chat */}
-      <div className="flex-1 flex flex-col min-w-0 min-h-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 relative">
         <KnowledgeToolbar
           breadcrumb={breadcrumb}
           canGoBack={historyIndex > 0}
@@ -166,49 +167,46 @@ export default function KnowledgePage() {
 
         {/* Chat bar */}
         <div className="kb-chat-bar">
-          <div className="kb-chat-inner">
-            <input
-              ref={chatInputRef}
-              type="text"
-              className="kb-chat-input"
-              placeholder="基于当前文件夹提问"
-              value={chatInput}
-              onChange={(e) => setChatInput(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  handleChatSubmit();
-                }
-              }}
-            />
-            <div className="kb-chat-actions">
-              <button className="kb-chat-btn" aria-label="附件">
-                <Paperclip size={16} />
-              </button>
-              <button className="kb-chat-btn" aria-label="工具">
-                <Scissors size={16} />
-              </button>
-              <button
-                className="kb-chat-send"
-                onClick={handleChatSubmit}
-                aria-label="发送"
-              >
-                <Send size={15} />
-              </button>
-            </div>
-          </div>
-          <div className="kb-chat-mode">
-            <button className="kb-chat-mode-btn">
-              <MessageSquare size={13} />
-              对话模式
-              <ChevronDown size={12} />
-            </button>
-            <button className="kb-chat-mode-btn">
-              DS 快速
-              <ChevronDown size={12} />
-            </button>
-            <span className="kb-chat-hint">内容由AI生成仅供参考</span>
-          </div>
+          <RichInput
+            placeholder="基于当前文件夹提问"
+            minHeight={32}
+            maxHeight={120}
+            fontSize="13px"
+            paddingX="14px"
+            paddingTop="8px"
+            paddingBottom="6px"
+            onSubmit={handleChatSubmit}
+            className="kb-chat-inner"
+            toolbarLeft={
+              <div className="kb-chat-mode">
+                <button className="kb-chat-mode-btn">
+                  <MessageSquare size={12} />
+                  对话模式
+                  <ChevronDown size={10} />
+                </button>
+                <button className="kb-chat-mode-btn">
+                  DS 快速
+                  <ChevronDown size={10} />
+                </button>
+              </div>
+            }
+            toolbarRight={
+              <div className="kb-chat-actions">
+                <button className="kb-chat-btn" aria-label="附件">
+                  <Paperclip size={16} />
+                </button>
+                <button className="kb-chat-btn" aria-label="工具">
+                  <Scissors size={16} />
+                </button>
+                <button
+                  className="kb-chat-send"
+                  aria-label="发送"
+                >
+                  <Send size={15} />
+                </button>
+              </div>
+            }
+          />
         </div>
       </div>
     </div>

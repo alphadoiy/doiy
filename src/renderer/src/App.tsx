@@ -255,7 +255,7 @@ export default function App() {
       <div className="w-full h-full flex flex-col">
         {/* pr-3 is shared; only left padding differs between Mac and non-Mac */}
         <header
-          className={`h-11 min-h-11 flex items-center gap-[10px] pr-3 no-drag ${isMac ? "pl-[88px]" : "pl-4"}`}
+          className={`h-11 min-h-11 flex items-center gap-[10px] pr-3 drag ${isMac ? "pl-[88px]" : "pl-4"}`}
           role="banner"
           aria-label="Top Workspace Bar"
         >
@@ -344,7 +344,7 @@ export default function App() {
             </motion.button>
           </div>
 
-          <div className="flex-1 min-w-[40px] h-full drag" />
+          <div className="flex-1 min-w-[40px] h-full" />
 
           <div className="flex items-center gap-1.5 no-drag">
             <button
