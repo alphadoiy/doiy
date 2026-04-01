@@ -231,11 +231,5 @@ function getDescendantFolderIds(folderId: string): string[] {
  * Create default folder structure if no folders exist.
  */
 export function ensureDefaultFolders(): void {
-  const folders = getAllFolders()
-  if (folders.length > 0) return
-
-  // Create default root folders
-  createFolder('AI')
-  createFolder('前端')
-  createFolder('学习笔记')
+  // No default folders - let users create their own structure
 }

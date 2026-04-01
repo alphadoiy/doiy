@@ -114,6 +114,8 @@ src/
 2. 渲染层仅通过 `window.workbench.*` 调用，不直接使用 `ipcRenderer`。
 3. 所有 IPC 返回统一结构 `{ ok, data, error }`。
 4. **IPC 调用必须封装在 zustand store action 内**，组件通过 action 间接触发。
+5. **异步状态同步优先事件回调（IPC push / 订阅）**，避免使用 `setTimeout` 轮询作为主方案。
+6. 如确实需要超时机制，只能作为兜底，并在代码注释中说明触发条件、超时时长依据与退出条件，禁止无说明的硬编码延时。
 
 ---
 
@@ -164,3 +166,4 @@ src/
 - ❌ 在 `styles.css` 中写可用 Tailwind 表达的样式
 - ❌ 在渲染层直接使用 `ipcRenderer`
 - ❌ 在 `App.tsx` 中堆积业务逻辑
+- ❌ 用硬编码 `setTimeout` 代替可用的事件回调/状态订阅机制

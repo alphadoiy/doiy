@@ -8,6 +8,7 @@ import {
   type SupportedFileType
 } from '../files'
 import { getFolderById } from './FolderService'
+import { addToQueue as addThumbnailToQueue, deleteThumbnail } from '../thumbnail'
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -20,6 +21,8 @@ export interface Document {
   folderId: string
   createdAt: number
   updatedAt: number
+  thumbnailPath?: string | null
+  thumbnailStatus?: 'pending' | 'generating' | 'ready' | 'failed'
 }
 
 interface DocumentRow {
@@ -31,6 +34,8 @@ interface DocumentRow {
   folder_id: string
   created_at: number
   updated_at: number
+  thumbnail_path?: string | null
+  thumbnail_status?: string
 }
 
 // ── Queries ───────────────────────────────────────────────────────────────────
@@ -44,7 +49,9 @@ function rowToDocument(row: DocumentRow): Document {
     storagePath: row.storage_path,
     folderId: row.folder_id,
     createdAt: row.created_at,
-    updatedAt: row.updated_at
+    updatedAt: row.updated_at,
+    thumbnailPath: row.thumbnail_path,
+    thumbnailStatus: row.thumbnail_status as any
   }
 }
 
@@ -114,6 +121,9 @@ export function uploadDocument(sourcePath: string, folderId: string): Document {
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(id, originalName, fileType, fileSize, storagePath, folderId, now, now)
 
+  // Add to thumbnail generation queue (async, non-blocking)
+  addThumbnailToQueue(id)
+
   return {
     id,
     originalName,
@@ -122,7 +132,9 @@ export function uploadDocument(sourcePath: string, folderId: string): Document {
     storagePath,
     folderId,
     createdAt: now,
-    updatedAt: now
+    updatedAt: now,
+    thumbnailPath: null,
+    thumbnailStatus: 'pending'
   }
 }
 
@@ -149,6 +161,11 @@ export function deleteDocument(id: string): boolean {
 
   // Then delete from file storage
   deleteFileFromStorage(doc.storagePath)
+  
+  // Delete thumbnail if exists
+  if (doc.thumbnailPath) {
+    deleteThumbnail(doc.thumbnailPath)
+  }
 
   return true
 }

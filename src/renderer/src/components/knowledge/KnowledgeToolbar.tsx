@@ -30,6 +30,7 @@ export default function KnowledgeToolbar() {
   const setViewMode = useKnowledgeStore((s) => s.setViewMode);
   const setSearchQuery = useKnowledgeStore((s) => s.setSearchQuery);
   const uploadDocuments = useKnowledgeStore((s) => s.uploadDocuments);
+  const setError = useKnowledgeStore((s) => s.setError);
 
   const [searchExpanded, setSearchExpanded] = useState(false);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -134,7 +135,13 @@ export default function KnowledgeToolbar() {
       {/* Upload */}
       <button
         className="kb-toolbar-btn"
-        onClick={uploadDocuments}
+        onClick={() => {
+          if (!currentFolderId) {
+            setError("请先创建并选择一个文件夹，然后再上传文件。");
+            return;
+          }
+          uploadDocuments();
+        }}
         aria-label="上传文件"
       >
         <Upload size={16} />

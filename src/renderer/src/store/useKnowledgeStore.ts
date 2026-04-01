@@ -25,7 +25,15 @@ export interface Document {
   folderId: string;
   createdAt: number;
   updatedAt: number;
+  thumbnailPath?: string | null;
+  thumbnailStatus?: "pending" | "generating" | "ready" | "failed";
 }
+
+type ThumbnailStatusChangedPayload = {
+  documentId: string;
+  folderId: string;
+  status: "ready" | "failed";
+};
 
 interface HistoryEntry {
   folderId: string;
@@ -62,6 +70,8 @@ interface KnowledgeActions {
   // UI
   setViewMode: (mode: ViewMode) => void;
   setSearchQuery: (query: string) => void;
+  setError: (error: string | null) => void;
+  subscribeThumbnailUpdates: () => () => void;
 
   // Folder operations
   createFolder: (name: string, parentId?: string | null) => Promise<void>;
@@ -186,8 +196,13 @@ export const useKnowledgeStore = create<KnowledgeState & KnowledgeActions>(
 
         const { currentFolderId, history, historyIndex } = get();
 
-        // If no current folder selected, select first root folder
+        // If current folder no longer exists, reset to null.
         let newCurrentId = currentFolderId;
+        if (newCurrentId && !folderMap.has(newCurrentId)) {
+          newCurrentId = null;
+        }
+
+        // If no current folder selected, select first root folder
         let newHistory = history;
         let newHistoryIndex = historyIndex;
 
@@ -280,19 +295,37 @@ export const useKnowledgeStore = create<KnowledgeState & KnowledgeActions>(
 
     setSearchQuery: (query) => set({ searchQuery: query }),
 
+    setError: (error) => set({ error }),
+
+    subscribeThumbnailUpdates: () => {
+      const api = window.workbench;
+      if (!api?.onThumbnailStatusChanged) return () => {};
+      return api.onThumbnailStatusChanged((payload: ThumbnailStatusChangedPayload) => {
+        const { currentFolderId } = get();
+        if (payload.folderId === currentFolderId) {
+          get().loadDocuments(payload.folderId);
+        }
+      });
+    },
+
     // ── folder operations ──
 
     createFolder: async (name, parentId) => {
       const api = window.workbench;
       if (!api) return;
 
-      const targetParentId = parentId ?? get().currentFolderId;
+      const { currentFolderId, folderMap } = get();
+      const safeCurrentFolderId =
+        currentFolderId && folderMap.has(currentFolderId) ? currentFolderId : null;
+      const targetParentId =
+        parentId === undefined ? safeCurrentFolderId : parentId;
 
       try {
         const res = await api.createFolder(name, targetParentId);
         if (res.ok) {
-          // Reload folder tree
+          const createdFolderId = res.data.folder.id;
           await get().loadFolders();
+          get().navigateTo(createdFolderId);
         } else {
           set({ error: res.error.message });
         }

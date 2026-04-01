@@ -37,6 +37,8 @@ type Document = {
   folderId: string
   createdAt: number
   updatedAt: number
+  thumbnailPath?: string | null
+  thumbnailStatus?: 'pending' | 'generating' | 'ready' | 'failed'
 }
 
 type FolderListResult = { tree: FolderWithChildren[]; flat: Folder[] }
@@ -46,6 +48,11 @@ type DocumentListResult = { documents: Document[] }
 type DocumentResult = { document: Document }
 type DocumentsResult = { documents: Document[] }
 type DocumentDeleteResult = { success: boolean; documentId: string }
+type ThumbnailStatusChangedPayload = {
+  documentId: string
+  folderId: string
+  status: 'ready' | 'failed'
+}
 
 const api = {
   // Window API
@@ -88,7 +95,22 @@ const api = {
   moveDocument: (documentId: string, newFolderId: string): Promise<IpcResponse<DocumentResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.knowledgeMoveDocument, { documentId, newFolderId }),
   renameDocument: (documentId: string, newName: string): Promise<IpcResponse<DocumentResult>> =>
-    ipcRenderer.invoke(IPC_CHANNELS.knowledgeRenameDocument, { documentId, newName })
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeRenameDocument, { documentId, newName }),
+
+  // Thumbnails API
+  getThumbnailPath: (documentId: string): Promise<IpcResponse<{ path: string; dataUrl?: string }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.getThumbnailPath, { documentId }),
+  onThumbnailStatusChanged: (
+    listener: (payload: ThumbnailStatusChangedPayload) => void
+  ): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: ThumbnailStatusChangedPayload) => {
+      listener(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.thumbnailStatusChanged, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.thumbnailStatusChanged, handler)
+    }
+  }
 }
 
 contextBridge.exposeInMainWorld('workbench', api)

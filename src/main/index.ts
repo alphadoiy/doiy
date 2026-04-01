@@ -6,6 +6,7 @@ import { registerIpc } from './ipc'
 import { initDatabase, closeDatabase } from './services/database'
 import { initFileStorage } from './services/files'
 import { ensureDefaultFolders } from './services/knowledge'
+import { initThumbnailService } from './services/thumbnail'
 
 function resolvePreloadPath(): string {
   const preloadJs = path.join(__dirname, '../preload/index.js')
@@ -29,6 +30,7 @@ app.whenReady().then(() => {
   // Initialize database and file storage
   initDatabase(app)
   initFileStorage(app)
+  initThumbnailService(app)
   ensureDefaultFolders()
 
   createMainWindow(app, getWindowBootstrapOptions())

@@ -53,6 +53,8 @@ type Document = {
   folderId: string
   createdAt: number
   updatedAt: number
+  thumbnailPath?: string | null
+  thumbnailStatus?: 'pending' | 'generating' | 'ready' | 'failed'
 }
 
 type FolderListResult = { tree: FolderWithChildren[]; flat: Folder[] }
@@ -62,6 +64,11 @@ type DocumentListResult = { documents: Document[] }
 type DocumentResult = { document: Document }
 type DocumentsResult = { documents: Document[] }
 type DocumentDeleteResult = { success: boolean; documentId: string }
+type ThumbnailStatusChangedPayload = {
+  documentId: string
+  folderId: string
+  status: 'ready' | 'failed'
+}
 
 interface WorkbenchApi {
   // Window
@@ -89,6 +96,12 @@ interface WorkbenchApi {
   deleteDocument: (documentId: string) => Promise<IpcResponse<DocumentDeleteResult>>
   moveDocument: (documentId: string, newFolderId: string) => Promise<IpcResponse<DocumentResult>>
   renameDocument: (documentId: string, newName: string) => Promise<IpcResponse<DocumentResult>>
+
+  // Thumbnails
+  getThumbnailPath: (documentId: string) => Promise<IpcResponse<{ path: string; dataUrl?: string }>>
+  onThumbnailStatusChanged: (
+    listener: (payload: ThumbnailStatusChangedPayload) => void
+  ) => (() => void)
 }
 
 declare global {

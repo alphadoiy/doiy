@@ -1,5 +1,5 @@
-import { Folder as FolderIcon, FileText } from "lucide-react";
-import { useMemo } from "react";
+import { Folder as FolderIcon, FileText, Loader2 } from "lucide-react";
+import { useMemo, useState, useEffect } from "react";
 import type { Folder, Document } from "../../store";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
@@ -44,12 +44,54 @@ export default function KnowledgeCard({
   const folder = isFolder ? item.data : null;
   const doc = !isFolder ? item.data : null;
 
+  const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
+  const [thumbnailError, setThumbnailError] = useState(false);
+
   const tagStyle = useMemo(() => {
     if (!doc) return null;
     return getTagStyle(doc.fileType);
   }, [doc]);
 
-  // Generate pseudo-random thumbnail lines for document cards
+  // Load thumbnail for document
+  useEffect(() => {
+    if (!doc || !doc.thumbnailPath || doc.thumbnailStatus !== "ready") {
+      setThumbnailUrl(null);
+      setThumbnailError(false);
+      return;
+    }
+
+    // Get thumbnail from main process via file:// protocol
+    // The main process should serve thumbnails from userData/thumbnails/
+    const api = window.workbench;
+    if (!api) {
+      setThumbnailUrl(null);
+      return;
+    }
+
+    // In Electron, we can use file:// protocol with absolute path
+    // We'll need to get the absolute path from main process
+    api
+      .getThumbnailPath(doc.id)
+      .then((res) => {
+        if (res.ok && (res.data.dataUrl || res.data.path)) {
+          if (res.data.dataUrl) {
+            setThumbnailUrl(res.data.dataUrl);
+            setThumbnailError(false);
+            return;
+          }
+          const normalizedPath = res.data.path.replaceAll("\\", "/");
+          setThumbnailUrl(encodeURI(`file://${normalizedPath}`));
+          setThumbnailError(false);
+        } else {
+          setThumbnailUrl(null);
+        }
+      })
+      .catch(() => {
+        setThumbnailUrl(null);
+      });
+  }, [doc]);
+
+  // Generate pseudo-random thumbnail lines for document cards (fallback)
   const thumbnailLines = useMemo(() => {
     if (isFolder || !doc) return [];
     const seed = doc.createdAt % 360;
@@ -73,6 +115,11 @@ export default function KnowledgeCard({
   const displayName = isFolder ? folder!.name : doc!.originalName;
   const meta = doc ? formatFileSize(doc.fileSize) : null;
 
+  // Determine thumbnail content
+  const showRealThumbnail = thumbnailUrl && !thumbnailError;
+  const showGenerating = doc?.thumbnailStatus === "generating";
+  const showFailed = doc?.thumbnailStatus === "failed";
+
   return (
     <div
       className={`kb-card ${isFolder ? "folder" : ""}`}
@@ -82,6 +129,20 @@ export default function KnowledgeCard({
       <div className="kb-card-thumbnail" style={{ background: thumbnailBg }}>
         {isFolder ? (
           <FolderIcon size={40} strokeWidth={1.2} />
+        ) : showRealThumbnail ? (
+          <img
+            src={thumbnailUrl}
+            alt={displayName}
+            className="kb-card-thumbnail-img"
+            onError={() => setThumbnailError(true)}
+          />
+        ) : showGenerating ? (
+          <div className="kb-card-thumbnail-status">
+            <Loader2 size={24} className="animate-spin" />
+            <span style={{ fontSize: "10px", marginTop: "4px" }}>
+              生成中...
+            </span>
+          </div>
         ) : (
           <div className="kb-card-thumbnail-lines">
             {thumbnailLines.map((line, i) => (

@@ -351,6 +351,39 @@
   background: currentColor;
 }
 
+/* Thumbnail image */
+.kb-card-thumbnail-img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+}
+
+/* Thumbnail status (generating/failed) */
+.kb-card-thumbnail-status {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  color: var(--on-surface-variant);
+  opacity: 0.6;
+}
+
+.kb-card-thumbnail-status .animate-spin {
+  animation: spin 1s linear infinite;
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
 .kb-card-body {
   padding: 10px 12px;
   display: flex;
@@ -591,24 +624,49 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  padding: 60px 20px;
+  gap: 16px;
+  height: 100%;
   color: var(--on-surface-variant);
-  opacity: 0.5;
+  opacity: 0.6;
   user-select: none;
 }
 
 .kb-empty-icon {
-  opacity: 0.3;
+  opacity: 0.4;
 }
 
 .kb-empty-text {
-  font-size: 13px;
+  font-size: 15px;
+  font-weight: 500;
 }
 
 .kb-empty-hint {
-  font-size: 11px;
-  opacity: 0.7;
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.kb-empty-action {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  background: var(--kb-hover);
+  color: var(--on-surface);
+  font-size: 13px;
+  cursor: pointer;
+  transition: background 120ms;
+}
+
+.kb-empty-action:hover {
+  background: var(--kb-active);
+}
+
+.kb-inline-error {
+  margin-top: 4px;
+  font-size: 12px;
+  color: #ef4444;
 }
 
 /* ── Tree section header ── */
@@ -659,6 +717,85 @@
 
 .kb-tree-chevron.invisible {
   opacity: 0;
+}
+
+.kb-modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  background: rgba(0, 0, 0, 0.35);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.kb-modal {
+  width: min(420px, calc(100vw - 32px));
+  background: var(--kb-menu-bg);
+  border: 1px solid var(--kb-menu-border);
+  border-radius: 12px;
+  box-shadow:
+    0 20px 40px rgba(0, 0, 0, 0.25),
+    0 4px 12px rgba(0, 0, 0, 0.12);
+  padding: 16px;
+}
+
+.kb-modal-title {
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--on-surface);
+  margin-bottom: 12px;
+}
+
+.kb-modal-text {
+  font-size: 13px;
+  line-height: 1.6;
+  color: var(--on-surface-variant);
+  margin-bottom: 12px;
+}
+
+.kb-modal-input {
+  width: 100%;
+  border: 1px solid var(--kb-border);
+  background: var(--kb-card);
+  border-radius: 8px;
+  height: 36px;
+  padding: 0 10px;
+  color: var(--on-surface);
+  font-size: 13px;
+  outline: none;
+}
+
+.kb-modal-input:focus {
+  border-color: var(--kb-accent);
+}
+
+.kb-modal-actions {
+  margin-top: 14px;
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.kb-modal-btn {
+  border: 0;
+  border-radius: 8px;
+  height: 32px;
+  padding: 0 12px;
+  background: var(--kb-hover);
+  color: var(--on-surface);
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.kb-modal-btn.primary {
+  background: var(--kb-accent);
+  color: #fff;
+}
+
+.kb-modal-btn.danger {
+  background: rgba(239, 68, 68, 0.12);
+  color: #ef4444;
 }
 
 /* ── Drag and Drop Overlay ── */

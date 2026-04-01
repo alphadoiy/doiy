@@ -23,7 +23,11 @@ export const IPC_CHANNELS = {
   knowledgeUploadFromPaths: 'knowledge:upload-from-paths',
   knowledgeDeleteDocument: 'knowledge:delete-document',
   knowledgeMoveDocument: 'knowledge:move-document',
-  knowledgeRenameDocument: 'knowledge:rename-document'
+  knowledgeRenameDocument: 'knowledge:rename-document',
+
+  // Thumbnails
+  getThumbnailPath: 'thumbnail:get-path',
+  thumbnailStatusChanged: 'thumbnail:status-changed'
 } as const
 
 export type WindowControlAction = 'minimize' | 'maximize_or_restore' | 'close'

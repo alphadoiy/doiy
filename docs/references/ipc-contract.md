@@ -163,6 +163,8 @@ type Document = {
   folderId: string
   createdAt: number
   updatedAt: number
+  thumbnailPath?: string | null
+  thumbnailStatus?: 'pending' | 'generating' | 'ready' | 'failed'
 }
 ```
 
@@ -341,3 +343,49 @@ const res = await window.workbench.renameDocument(documentId, '新名称.pdf')
   - `INVALID_PAYLOAD`
   - `RENAME_DOCUMENT_FAILED`
 - 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+---
+
+## Thumbnail 相关（v0.5 新增）
+
+### thumbnail:get-path
+
+- 请求：
+```ts
+{ documentId: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.getThumbnailPath(documentId)
+```
+- 成功返回（`IpcResponse<{ path: string; dataUrl?: string }>`）：
+```ts
+{
+  ok: true
+  data: {
+    path: string
+    dataUrl?: string // 优先使用，用于稳定显示缩略图
+  }
+  error: null
+}
+```
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `DOCUMENT_NOT_FOUND`
+  - `THUMBNAIL_NOT_READY`
+  - `THUMBNAIL_NOT_FOUND`
+  - `GET_THUMBNAIL_PATH_FAILED`
+- 处理位置：`src/main/ipc/handlers/thumbnail.ts`
+
+### thumbnail:status-changed（主进程推送事件）
+
+- 方向：Main -> Renderer（`ipcRenderer.on`）
+- 事件载荷：
+```ts
+{
+  documentId: string
+  folderId: string
+  status: 'ready' | 'failed'
+}
+```
+- 用途：缩略图异步生成完成后通知渲染层刷新当前文件夹文档列表，替代 `setTimeout` 轮询。

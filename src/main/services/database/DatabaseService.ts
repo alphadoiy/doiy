@@ -4,7 +4,7 @@ import Database from 'better-sqlite3'
 import type { App } from 'electron'
 
 const DB_FILE = 'doiy.db'
-const SCHEMA_VERSION = 1
+const SCHEMA_VERSION = 2
 
 let db: Database.Database | null = null
 
@@ -58,8 +58,12 @@ function runMigrations(database: Database.Database): void {
     migrateToV1(database)
   }
 
+  if (userVersion < 2) {
+    migrateToV2(database)
+  }
+
   // Add future migrations here:
-  // if (userVersion < 2) { migrateToV2(database) }
+  // if (userVersion < 3) { migrateToV3(database) }
 }
 
 function migrateToV1(database: Database.Database): void {
@@ -92,5 +96,21 @@ function migrateToV1(database: Database.Database): void {
     CREATE INDEX IF NOT EXISTS idx_folders_parent ON folders(parent_id);
   `)
 
-  database.pragma(`user_version = ${SCHEMA_VERSION}`)
+  database.pragma(`user_version = 1`)
+}
+
+/**
+ * Migration to V2: Add thumbnail support for documents.
+ */
+function migrateToV2(database: Database.Database): void {
+  database.exec(`
+    -- Add thumbnail columns to documents table
+    ALTER TABLE documents ADD COLUMN thumbnail_path TEXT;
+    ALTER TABLE documents ADD COLUMN thumbnail_status TEXT DEFAULT 'pending';
+    
+    -- Create index for thumbnail status queries
+    CREATE INDEX IF NOT EXISTS idx_documents_thumbnail_status ON documents(thumbnail_status);
+  `)
+
+  database.pragma(`user_version = 2`)
 }

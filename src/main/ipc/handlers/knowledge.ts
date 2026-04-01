@@ -258,3 +258,4 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
     }
   )
 }
+

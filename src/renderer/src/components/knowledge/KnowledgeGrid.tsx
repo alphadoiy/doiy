@@ -1,7 +1,6 @@
 import {
   FolderPlus,
   Upload,
-  Pencil,
   Trash2,
   ExternalLink,
   FolderOpen,
@@ -11,11 +10,13 @@ import {
   useKnowledgeStore,
   selectSearchQuery,
   selectIsLoading,
+  selectCurrentFolderId,
   findChildrenFolders,
   type Folder,
   type Document,
 } from "../../store/useKnowledgeStore";
 import KnowledgeCard, { type CardItem } from "./KnowledgeCard";
+import KnowledgeModal from "./KnowledgeModal";
 
 interface ContextMenuState {
   x: number;
@@ -26,7 +27,7 @@ interface ContextMenuState {
 export default function KnowledgeGrid() {
   const folderTree = useKnowledgeStore((s) => s.folderTree);
   const documents = useKnowledgeStore((s) => s.documents);
-  const currentFolderId = useKnowledgeStore((s) => s.currentFolderId);
+  const currentFolderId = useKnowledgeStore(selectCurrentFolderId);
 
   const items = useMemo(() => {
     const result: Array<{ type: "folder"; data: Folder } | { type: "document"; data: Document }> = [];
@@ -47,19 +48,32 @@ export default function KnowledgeGrid() {
   const navigateTo = useKnowledgeStore((s) => s.navigateTo);
   const createFolder = useKnowledgeStore((s) => s.createFolder);
   const uploadDocuments = useKnowledgeStore((s) => s.uploadDocuments);
+  const setError = useKnowledgeStore((s) => s.setError);
   const deleteFolder = useKnowledgeStore((s) => s.deleteFolder);
   const deleteDocument = useKnowledgeStore((s) => s.deleteDocument);
   const loadFolders = useKnowledgeStore((s) => s.loadFolders);
+  const error = useKnowledgeStore((s) => s.error);
 
   // Local UI state
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [isDragging, setIsDragging] = useState(false);
+  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [createFolderName, setCreateFolderName] = useState("");
+  const [deleteDialogItem, setDeleteDialogItem] = useState<CardItem | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
 
   // Load data on mount
   useEffect(() => {
     loadFolders();
   }, [loadFolders]);
+
+  // Subscribe thumbnail completion/failure events and refresh current folder docs.
+  useEffect(() => {
+    const unsubscribe = useKnowledgeStore.getState().subscribeThumbnailUpdates();
+    return () => {
+      unsubscribe();
+    };
+  }, []);
 
   // Filter items by search query
   const filteredItems = useMemo(() => {
@@ -159,37 +173,44 @@ export default function KnowledgeGrid() {
       // Get file paths - note: in Electron, we can access path
       const filePaths = supportedFiles.map((f) => (f as File & { path: string }).path);
       const uploadFromPaths = useKnowledgeStore.getState().uploadFromPaths;
+      if (!currentFolderId) {
+        setError("请先创建并选择一个文件夹，然后再上传文件。");
+        return;
+      }
       await uploadFromPaths(filePaths);
     },
-    [],
+    [currentFolderId, setError],
   );
 
-  const handleCreateFolderClick = useCallback(async () => {
-    const name = prompt("请输入文件夹名称：");
-    if (name?.trim()) {
-      await createFolder(name.trim());
-    }
+  const handleCreateFolderClick = useCallback(() => {
+    setCreateFolderName("");
+    setCreateDialogOpen(true);
     setContextMenu(null);
-  }, [createFolder]);
+  }, []);
 
-  const handleDeleteClick = useCallback(async () => {
+  const handleDeleteClick = useCallback(() => {
     if (!contextMenu?.targetItem) return;
-
-    const item = contextMenu.targetItem;
-    const confirmMsg =
-      item.type === "folder"
-        ? `确定要删除文件夹「${item.data.name}」及其所有内容吗？`
-        : `确定要删除文件「${item.data.originalName}」吗？`;
-
-    if (confirm(confirmMsg)) {
-      if (item.type === "folder") {
-        await deleteFolder(item.data.id);
-      } else {
-        await deleteDocument(item.data.id);
-      }
-    }
+    setDeleteDialogItem(contextMenu.targetItem);
     setContextMenu(null);
-  }, [contextMenu, deleteFolder, deleteDocument]);
+  }, [contextMenu]);
+
+  const submitCreateFolder = useCallback(async () => {
+    const name = createFolderName.trim();
+    if (!name) return;
+    await createFolder(name);
+    setCreateDialogOpen(false);
+    setCreateFolderName("");
+  }, [createFolder, createFolderName]);
+
+  const submitDeleteItem = useCallback(async () => {
+    if (!deleteDialogItem) return;
+    if (deleteDialogItem.type === "folder") {
+      await deleteFolder(deleteDialogItem.data.id);
+    } else {
+      await deleteDocument(deleteDialogItem.data.id);
+    }
+    setDeleteDialogItem(null);
+  }, [deleteDialogItem, deleteDocument, deleteFolder]);
 
   const renderContextMenu = () => {
     if (!contextMenu) return null;
@@ -231,14 +252,6 @@ export default function KnowledgeGrid() {
               </button>
             )}
             <button
-              className="kb-context-menu-item"
-              onClick={() => setContextMenu(null)}
-            >
-              <Pencil size={15} />
-              重命名
-            </button>
-            <div className="kb-context-menu-divider" />
-            <button
               className="kb-context-menu-item danger"
               onClick={handleDeleteClick}
             >
@@ -258,6 +271,11 @@ export default function KnowledgeGrid() {
             <button
               className="kb-context-menu-item"
               onClick={() => {
+                if (!currentFolderId) {
+                  setError("请先创建并选择一个文件夹，然后再上传文件。");
+                  setContextMenu(null);
+                  return;
+                }
                 uploadDocuments();
                 setContextMenu(null);
               }}
@@ -297,8 +315,23 @@ export default function KnowledgeGrid() {
             {searchQuery ? "没有找到匹配的内容" : "此文件夹为空"}
           </div>
           <div className="kb-empty-hint">
-            拖拽 PDF 或 Markdown 文件到此处上传
+            {currentFolderId
+              ? "拖拽 PDF 或 Markdown 文件到此处上传"
+              : "请先在左侧创建并选择一个文件夹，然后上传文件"}
           </div>
+          {!searchQuery && !currentFolderId && (
+            <button
+              className="kb-empty-action"
+              onClick={() => {
+                setCreateFolderName("");
+                setCreateDialogOpen(true);
+              }}
+            >
+              <FolderPlus size={14} />
+              新建文件夹
+            </button>
+          )}
+          {error && <div className="kb-inline-error">{error}</div>}
         </div>
         {isDragging && (
           <div className="kb-drop-overlay">
@@ -307,6 +340,30 @@ export default function KnowledgeGrid() {
           </div>
         )}
         {renderContextMenu()}
+        <KnowledgeModal
+          open={createDialogOpen}
+          title="新建文件夹"
+          inputValue={createFolderName}
+          inputPlaceholder="请输入文件夹名称"
+          onInputChange={setCreateFolderName}
+          onInputEnter={() => void submitCreateFolder()}
+          confirmText="创建"
+          onConfirm={() => void submitCreateFolder()}
+          onCancel={() => setCreateDialogOpen(false)}
+        />
+        <KnowledgeModal
+          open={!!deleteDialogItem}
+          title="删除确认"
+          description={
+            deleteDialogItem?.type === "folder"
+              ? `确定要删除文件夹「${deleteDialogItem.data.name}」及其所有内容吗？`
+              : `确定要删除文件「${deleteDialogItem?.data.originalName ?? ""}」吗？`
+          }
+          confirmText="删除"
+          confirmVariant="danger"
+          onConfirm={() => void submitDeleteItem()}
+          onCancel={() => setDeleteDialogItem(null)}
+        />
       </div>
     );
   }
@@ -337,6 +394,31 @@ export default function KnowledgeGrid() {
         </div>
       )}
       {renderContextMenu()}
+      <KnowledgeModal
+        open={createDialogOpen}
+        title="新建文件夹"
+        inputValue={createFolderName}
+        inputPlaceholder="请输入文件夹名称"
+        onInputChange={setCreateFolderName}
+        onInputEnter={() => void submitCreateFolder()}
+        confirmText="创建"
+        onConfirm={() => void submitCreateFolder()}
+        onCancel={() => setCreateDialogOpen(false)}
+      />
+      <KnowledgeModal
+        open={!!deleteDialogItem}
+        title="删除确认"
+        description={
+          deleteDialogItem?.type === "folder"
+            ? `确定要删除文件夹「${deleteDialogItem.data.name}」及其所有内容吗？`
+            : `确定要删除文件「${deleteDialogItem?.data.originalName ?? ""}」吗？`
+        }
+        confirmText="删除"
+        confirmVariant="danger"
+        onConfirm={() => void submitDeleteItem()}
+        onCancel={() => setDeleteDialogItem(null)}
+      />
+
     </div>
   );
 }
