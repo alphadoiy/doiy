@@ -9,6 +9,8 @@ type Tab = {
   id: string;
   title: string;
   active?: boolean;
+  /** Which sidebar item this tab belongs to (undefined = home/generic) */
+  sidebarId?: SidebarItemId;
 };
 
 type SidebarItemId = "knowledge" | "notes" | "settings";
@@ -49,8 +51,6 @@ export default function App() {
   const [isMac, setIsMac] = useState(false);
   const [tabs, setTabs] = useState<Tab[]>(initialTabs);
   const [isElectronEnv, setIsElectronEnv] = useState(true);
-  const [activeSidebarItem, setActiveSidebarItem] =
-    useState<SidebarItemId>("knowledge");
   const [isDark, setIsDark] = useState(
     () => window.matchMedia("(prefers-color-scheme: dark)").matches,
   );
@@ -62,19 +62,15 @@ export default function App() {
   );
   const activeTabId = activeTab?.id;
 
+  // Derive sidebar selection from the active tab
+  const activeSidebarItem = activeTab?.sidebarId ?? null;
+
   useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const handler = (e: MediaQueryListEvent) => setIsDark(e.matches);
     mq.addEventListener("change", handler);
     return () => mq.removeEventListener("change", handler);
   }, []);
-
-  const activeSidebarLabel = useMemo(() => {
-    return (
-      allSidebarItems.find((item) => item.id === activeSidebarItem)?.label ??
-      "知识库"
-    );
-  }, [activeSidebarItem]);
 
   const sidebarColors = useMemo(
     () => ({
@@ -90,6 +86,38 @@ export default function App() {
     [isDark],
   );
 
+  /** Click a sidebar item: find an existing tab of this type, or create one */
+  const handleSidebarClick = useCallback(
+    (sidebarId: SidebarItemId) => {
+      // If the active tab already matches, do nothing
+      if (activeTab?.sidebarId === sidebarId) return;
+
+      // Try to find an existing tab with this sidebarId
+      const existing = tabs.find((t) => t.sidebarId === sidebarId);
+      if (existing) {
+        setTabs((prev) =>
+          prev.map((t) => ({ ...t, active: t.id === existing.id })),
+        );
+        return;
+      }
+
+      // Create a new tab for this sidebar item
+      const label =
+        allSidebarItems.find((s) => s.id === sidebarId)?.label ?? sidebarId;
+      const newTab: Tab = {
+        id: `tab-${sidebarId}-${Date.now()}`,
+        title: label,
+        active: true,
+        sidebarId,
+      };
+      setTabs((prev) => [
+        ...prev.map((t) => ({ ...t, active: false })),
+        newTab,
+      ]);
+    },
+    [activeTab, tabs],
+  );
+
   const renderSidebarItem = useCallback(
     (item: SidebarItem) => {
       const Icon = item.icon;
@@ -103,7 +131,7 @@ export default function App() {
               className="w-10 h-10 border-0 rounded-[10px] p-0 bg-transparent inline-flex items-center justify-center cursor-pointer overflow-hidden focus-visible:outline-none"
               aria-current={isActive ? "page" : undefined}
               aria-label={item.label}
-              onClick={() => setActiveSidebarItem(item.id)}
+              onClick={() => handleSidebarClick(item.id)}
               whileHover={{
                 backgroundColor: isActive
                   ? sidebarColors.activeHoverBg
@@ -137,7 +165,7 @@ export default function App() {
         </Tooltip.Root>
       );
     },
-    [activeSidebarItem, sidebarColors],
+    [activeSidebarItem, sidebarColors, handleSidebarClick],
   );
 
   useEffect(() => {
@@ -182,6 +210,7 @@ export default function App() {
       { id: tabId, title, active: true },
     ]);
   };
+
 
   const closeTab = async (id: string) => {
     if (!window.workbench) return;
@@ -394,7 +423,7 @@ export default function App() {
             ) : (
               <div className="p-4">
                 <div className="text-[13px] font-semibold text-[var(--on-surface)] mb-3">
-                  {activeSidebarLabel}
+                  {activeTab?.title}
                 </div>
                 <div className="text-[var(--on-surface-variant)]">
                   Active Tab: {activeTab?.title}
