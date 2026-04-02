@@ -1,4 +1,4 @@
-import { Folder as FolderIcon, FileText, Loader2 } from "lucide-react";
+import { Folder as FolderIcon, FileText, Loader2, Files } from "lucide-react";
 import { useMemo, useState, useEffect } from "react";
 import type { Folder, Document } from "../../store";
 
@@ -31,6 +31,27 @@ function formatFileSize(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function formatTimestamp(timestamp: number): string {
+  const now = Date.now();
+  const diff = now - timestamp;
+  const seconds = Math.floor(diff / 1000);
+  const minutes = Math.floor(seconds / 60);
+  const hours = Math.floor(minutes / 60);
+  const days = Math.floor(hours / 24);
+
+  if (days > 7) {
+    return new Date(timestamp).toLocaleDateString('zh-CN', {
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit'
+    });
+  }
+  if (days > 0) return `${days} 天前`;
+  if (hours > 0) return `${hours} 小时前`;
+  if (minutes > 0) return `${minutes} 分钟前`;
+  return '刚刚';
 }
 
 // ── Component ─────────────────────────────────────────────────────────────────
@@ -126,52 +147,75 @@ export default function KnowledgeCard({
       onDoubleClick={() => onDoubleClick(item)}
       onContextMenu={(e) => onContextMenu(e, item)}
     >
-      <div className="kb-card-thumbnail" style={{ background: thumbnailBg }}>
-        {isFolder ? (
-          <FolderIcon size={40} strokeWidth={1.2} />
-        ) : showRealThumbnail ? (
-          <img
-            src={thumbnailUrl}
-            alt={displayName}
-            className="kb-card-thumbnail-img"
-            onError={() => setThumbnailError(true)}
-          />
-        ) : showGenerating ? (
-          <div className="kb-card-thumbnail-status">
-            <Loader2 size={24} className="animate-spin" />
-            <span style={{ fontSize: "10px", marginTop: "4px" }}>
-              生成中...
-            </span>
+      {isFolder ? (
+        // 文件夹卡片：上下两部分结构
+        <>
+          {/* 上半部分：图标 + 名称 */}
+          <div className="kb-card-folder-header">
+            <div className="kb-card-folder-icon" style={{ background: thumbnailBg }}>
+              <FolderIcon size={48} strokeWidth={1.2} />
+            </div>
+            <div className="kb-card-folder-name">{displayName}</div>
           </div>
-        ) : (
-          <div className="kb-card-thumbnail-lines">
-            {thumbnailLines.map((line, i) => (
-              <div
-                key={i}
-                className="kb-card-thumbnail-line"
-                style={{ width: line.width }}
-              />
-            ))}
-          </div>
-        )}
-      </div>
 
-      <div className="kb-card-body">
-        <div className="kb-card-title">{displayName}</div>
-        <div className="kb-card-meta">
-          {tagStyle ? (
-            <span
-              className="kb-card-tag"
-              style={{ background: tagStyle.bg, color: tagStyle.text }}
-            >
-              <FileText size={10} /> {tagStyle.label}
-            </span>
-          ) : (
-            <span />
-          )}
-          {meta && <span className="kb-card-pages">{meta}</span>}
-        </div>
-      </div>
+          {/* 下半部分：内容数量 + 更新时间 */}
+          <div className="kb-card-folder-footer">
+            <div className="kb-card-folder-count">
+              <Files size={12} />
+              <span>{folder!.itemCount ?? 0} 项</span>
+            </div>
+            <div className="kb-card-folder-time">
+              {formatTimestamp(folder!.updatedAt)}
+            </div>
+          </div>
+        </>
+      ) : (
+        // 文档卡片：保持原有布局
+        <>
+          <div className="kb-card-thumbnail" style={{ background: thumbnailBg }}>
+            {showRealThumbnail ? (
+              <img
+                src={thumbnailUrl}
+                alt={displayName}
+                className="kb-card-thumbnail-img"
+                onError={() => setThumbnailError(true)}
+              />
+            ) : showGenerating ? (
+              <div className="kb-card-thumbnail-status">
+                <Loader2 size={24} className="animate-spin" />
+                <span style={{ fontSize: "10px", marginTop: "4px" }}>
+                  生成中...
+                </span>
+              </div>
+            ) : (
+              <div className="kb-card-thumbnail-lines">
+                {thumbnailLines.map((line, i) => (
+                  <div
+                    key={i}
+                    className="kb-card-thumbnail-line"
+                    style={{ width: line.width }}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="kb-card-body">
+            <div className="kb-card-title">{displayName}</div>
+            <div className="kb-card-meta">
+              {tagStyle && (
+                <span
+                  className="kb-card-tag"
+                  style={{ background: tagStyle.bg, color: tagStyle.text }}
+                >
+                  <FileText size={10} /> {tagStyle.label}
+                </span>
+              )}
+              <span className="kb-card-pages">{meta}</span>
+            </div>
+          </div>
+        </>
+      )}
     </div>
   );
 }

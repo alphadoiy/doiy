@@ -3,6 +3,7 @@ import { IPC_CHANNELS } from '../channels'
 import { fail, ok } from '../response'
 import {
   getAllFolders,
+  getAllFoldersWithStats,
   getFolderTree,
   createFolder,
   renameFolder,
@@ -75,7 +76,7 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
   ipcMain.handle(IPC_CHANNELS.knowledgeListFolders, () => {
     try {
       const tree = getFolderTree()
-      const flat = getAllFolders()
+      const flat = getAllFoldersWithStats() // 使用带统计的版本
       return ok({ tree, flat })
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Unknown error'

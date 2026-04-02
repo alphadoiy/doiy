@@ -429,15 +429,85 @@
   white-space: nowrap;
 }
 
-/* Folder card variant */
-.kb-card.folder .kb-card-thumbnail {
+/* Folder card variant - 上下两部分布局 */
+.kb-card.folder {
+  min-height: 200px;
+}
+
+.kb-card-folder-header {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 24px 16px 16px;
+  gap: 14px;
+}
+
+.kb-card-folder-icon {
+  width: 72px;
+  height: 72px;
+  border-radius: 14px;
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
+  transition: transform 180ms ease;
 }
 
-.kb-card.folder .kb-card-thumbnail svg {
-  opacity: 0.4;
+.kb-card:hover .kb-card-folder-icon {
+  transform: scale(1.05);
+}
+
+.kb-card-folder-icon svg {
+  opacity: 0.45;
+}
+
+.kb-card-folder-name {
+  font-size: 13.5px;
+  line-height: 1.4;
+  color: var(--on-surface);
+  font-weight: 500;
+  text-align: center;
+  word-break: break-word;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  -webkit-box-orient: vertical;
+}
+
+.kb-card-folder-footer {
+  padding: 12px 14px;
+  border-top: 1px solid var(--kb-border);
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  background: rgba(0, 0, 0, 0.12);
+  backdrop-filter: brightness(0.95);
+}
+
+.kb-card-folder-count {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--on-surface);
+  font-weight: 500;
+}
+
+.kb-card-folder-count svg {
+  opacity: 0.65;
+  flex-shrink: 0;
+}
+
+.kb-card-folder-time {
+  font-size: 11px;
+  color: var(--on-surface-variant);
+  opacity: 0.7;
+  padding-left: 18px; /* 与图标对齐 */
 }
 
 /* ── Context Menu ── */

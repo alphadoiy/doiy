@@ -11,6 +11,10 @@ export interface Folder {
   updatedAt: number
 }
 
+export interface FolderWithStats extends Folder {
+  itemCount: number // 直接子项（文件夹 + 文档）数量
+}
+
 export interface FolderWithChildren extends Folder {
   children: FolderWithChildren[]
 }
@@ -223,6 +227,36 @@ function getDescendantFolderIds(folderId: string): string[] {
   }
 
   return result
+}
+
+/**
+ * Get folder statistics (item count).
+ */
+export function getFolderStats(folderId: string): { itemCount: number } {
+  const db = getDatabase()
+  
+  // Count direct child folders
+  const folderCount = (
+    db.prepare('SELECT COUNT(*) as count FROM folders WHERE parent_id = ?').get(folderId) as { count: number }
+  ).count
+  
+  // Count documents in this folder
+  const documentCount = (
+    db.prepare('SELECT COUNT(*) as count FROM documents WHERE folder_id = ?').get(folderId) as { count: number }
+  ).count
+  
+  return { itemCount: folderCount + documentCount }
+}
+
+/**
+ * Get all folders with statistics.
+ */
+export function getAllFoldersWithStats(): FolderWithStats[] {
+  const folders = getAllFolders()
+  return folders.map((folder) => ({
+    ...folder,
+    ...getFolderStats(folder.id)
+  }))
 }
 
 // ── Initialization ────────────────────────────────────────────────────────────

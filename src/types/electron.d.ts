@@ -38,6 +38,7 @@ type Folder = {
   parentId: string | null
   createdAt: number
   updatedAt: number
+  itemCount?: number // 文件夹统计信息（可选，仅在列表时提供）
 }
 
 type FolderWithChildren = Folder & {

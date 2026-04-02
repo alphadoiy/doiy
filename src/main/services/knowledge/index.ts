@@ -1,5 +1,6 @@
 export {
   getAllFolders,
+  getAllFoldersWithStats,
   getFoldersByParent,
   getFolderById,
   getFolderTree,
@@ -10,6 +11,7 @@ export {
   moveFolder,
   ensureDefaultFolders,
   type Folder,
+  type FolderWithStats,
   type FolderWithChildren
 } from './FolderService'
 
