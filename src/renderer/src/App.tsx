@@ -272,25 +272,7 @@ export default function App() {
           {/* Drag spacer */}
           <div className="flex-1 min-w-10 h-full" />
 
-          {/* Pin + More */}
-          <div className="flex items-center gap-1.5 no-drag">
-            <button
-              className={`border-0 rounded-md h-9 px-2.5 cursor-pointer text-[13px] ${
-                isPinned
-                  ? "bg-(--hover-bg-strong) text-(--on-surface)"
-                  : "text-(--on-surface-variant) hover:bg-(--hover-bg)"
-              }`}
-              onClick={() => void togglePin()}
-            >
-              {isPinned ? "Pinned" : "Pin"}
-            </button>
-            <button
-              className="border-0 rounded-md h-9 px-2.5 bg-transparent text-(--on-surface-variant) cursor-pointer text-[13px] hover:bg-(--hover-bg)"
-              aria-label="More options"
-            >
-              ⋯
-            </button>
-          </div>
+
         </header>
 
         {/* ── Main Area ── */}

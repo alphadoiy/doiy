@@ -1,28 +1,6 @@
 /* ── Document Viewer - Minimal CSS ── */
 /* Only styles that CANNOT be expressed with Tailwind utilities */
 
-/* ── PDF Text Layer (selection support) ── */
-
-.text-layer {
-  /* Match pdf.js text layer defaults */
-  opacity: 0.3;
-  line-height: 1;
-  pointer-events: all;
-}
-
-.text-layer span,
-.text-layer br {
-  color: transparent;
-  position: absolute;
-  white-space: pre;
-  transform-origin: 0 0;
-}
-
-.text-layer span::selection,
-.text-layer br::selection {
-  background: rgba(99, 102, 241, 0.35);
-}
-
 /* ── Markdown Selection ── */
 
 .md-viewer-scroll ::selection {

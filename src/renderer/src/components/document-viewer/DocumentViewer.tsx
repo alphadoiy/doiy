@@ -1,5 +1,4 @@
 import { useEffect } from "react";
-import { Loader2 } from "lucide-react";
 import {
   useDocumentViewerStore,
   selectContent,
@@ -11,6 +10,7 @@ import {
 import PdfViewer from "./PdfViewer";
 import MarkdownViewer from "./MarkdownViewer";
 import SelectionPopover from "./SelectionPopover";
+import HypotrochoidLoader from "../ui/HypotrochoidLoader";
 
 interface DocumentViewerProps {
   documentId: string;
@@ -36,10 +36,12 @@ export default function DocumentViewer({ documentId }: DocumentViewerProps) {
   if (isLoading) {
     return (
       <div className="flex-1 flex items-center justify-center min-h-0">
-        <div className="flex flex-col items-center gap-3 text-(--on-surface-variant)">
-          <Loader2 size={32} className="animate-spin" />
-          <span className="text-sm">加载中...</span>
-        </div>
+        <HypotrochoidLoader
+          size={32}
+          label="加载中..."
+          decorative={false}
+          className="text-(--on-surface-variant)"
+        />
       </div>
     );
   }

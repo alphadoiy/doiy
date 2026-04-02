@@ -359,31 +359,6 @@
   object-position: top;
 }
 
-/* Thumbnail status (generating/failed) */
-.kb-card-thumbnail-status {
-  position: absolute;
-  inset: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  color: var(--on-surface-variant);
-  opacity: 0.6;
-}
-
-.kb-card-thumbnail-status .animate-spin {
-  animation: spin 1s linear infinite;
-}
-
-@keyframes spin {
-  from {
-    transform: rotate(0deg);
-  }
-  to {
-    transform: rotate(360deg);
-  }
-}
-
 .kb-card-body {
   padding: 10px 12px;
   display: flex;

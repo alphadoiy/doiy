@@ -1,4 +1,5 @@
-import { Folder as FolderIcon, FileText, Loader2, Files } from "lucide-react";
+import { Folder as FolderIcon, FileText, Files } from "lucide-react";
+import HypotrochoidLoader from "../ui/HypotrochoidLoader";
 import { useMemo, useState, useEffect } from "react";
 import type { Folder, Document } from "../../store";
 
@@ -198,7 +199,7 @@ export default function KnowledgeCard({
               />
             ) : showGenerating ? (
               <div className="absolute inset-0 flex flex-col items-center justify-center text-[var(--on-surface-variant)] opacity-60">
-                <Loader2 size={24} className="animate-spin" />
+                <HypotrochoidLoader size={24} className="gap-1" />
                 <span className="mt-1 text-[10px]">
                   生成中...
                 </span>

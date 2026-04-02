@@ -1,7 +1,7 @@
 import path from 'node:path'
 import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
-import { createCanvas, DOMMatrix, ImageData, Path2D } from '@napi-rs/canvas'
+import { createCanvas } from '@napi-rs/canvas'
 import { BrowserWindow } from 'electron'
 import type { App } from 'electron'
 import { getDatabase } from '../database'
@@ -12,8 +12,15 @@ const THUMBNAILS_DIR = 'thumbnails'
 const THUMBNAIL_SIZE = 300
 const MAX_CONCURRENT = 2
 
+interface ThumbnailDocumentRow {
+  storage_path: string
+  file_type: SupportedFileType
+  folder_id: string
+}
+
 let thumbnailsPath: string | null = null
 let processingQueue: string[] = []
+const queuedDocumentIds = new Set<string>()
 let isProcessing = false
 
 export function initThumbnailService(app: App): string {
@@ -31,7 +38,8 @@ function getThumbnailsPath(): string {
 }
 
 export function addToQueue(documentId: string): void {
-  if (processingQueue.includes(documentId)) return
+  if (queuedDocumentIds.has(documentId)) return
+  queuedDocumentIds.add(documentId)
   processingQueue.push(documentId)
   if (!isProcessing) {
     processQueue()
@@ -42,6 +50,7 @@ async function processQueue(): Promise<void> {
   if (isProcessing || processingQueue.length === 0) return
   isProcessing = true
   const batch = processingQueue.splice(0, MAX_CONCURRENT)
+  batch.forEach((id) => queuedDocumentIds.delete(id))
   await Promise.allSettled(batch.map((id) => generateThumbnail(id)))
   isProcessing = false
   if (processingQueue.length > 0) {
@@ -52,15 +61,19 @@ async function processQueue(): Promise<void> {
 export async function generateThumbnail(documentId: string): Promise<void> {
   const db = getDatabase()
   try {
-    const doc = db.prepare('SELECT * FROM documents WHERE id = ?').get(documentId) as any
+    const doc = db.prepare('SELECT storage_path, file_type, folder_id FROM documents WHERE id = ?').get(documentId) as
+      | ThumbnailDocumentRow
+      | undefined
     if (!doc) throw new Error(`Document not found: ${documentId}`)
 
     db.prepare('UPDATE documents SET thumbnail_status = ? WHERE id = ?').run('generating', documentId)
 
     const sourcePath = getFullFilePath(doc.storage_path)
-    const thumbnailPath = await generateThumbnailByType(sourcePath, doc.file_type as SupportedFileType, documentId)
+    const thumbnailName = `${documentId}.png`
+    const thumbnailFullPath = path.join(getThumbnailsPath(), thumbnailName)
+    await generateThumbnailByType(sourcePath, doc.file_type, thumbnailFullPath)
 
-    db.prepare('UPDATE documents SET thumbnail_path = ?, thumbnail_status = ? WHERE id = ?').run(thumbnailPath, 'ready', documentId)
+    db.prepare('UPDATE documents SET thumbnail_path = ?, thumbnail_status = ? WHERE id = ?').run(thumbnailName, 'ready', documentId)
     notifyThumbnailStatusChanged(documentId, doc.folder_id, 'ready')
     console.log(`[ThumbnailService] Generated thumbnail for ${documentId}`)
   } catch (error) {
@@ -89,36 +102,22 @@ function notifyThumbnailStatusChanged(
   }
 }
 
-async function generateThumbnailByType(sourcePath: string, fileType: SupportedFileType, documentId: string): Promise<string> {
-  const thumbnailName = `${documentId}.png`
-  const thumbnailFullPath = path.join(getThumbnailsPath(), thumbnailName)
-
+async function generateThumbnailByType(sourcePath: string, fileType: SupportedFileType, outputPath: string): Promise<void> {
   if (fileType === 'pdf') {
-    await generatePdfThumbnail(sourcePath, thumbnailFullPath)
+    await generatePdfThumbnail(sourcePath, outputPath)
   } else if (fileType === 'md') {
-    await generateMdThumbnail(sourcePath, thumbnailFullPath)
+    await generateMdThumbnail(sourcePath, outputPath)
   } else {
     throw new Error(`Unsupported file type: ${fileType}`)
   }
-
-  return thumbnailName
 }
 
 async function generatePdfThumbnail(pdfPath: string, outputPath: string): Promise<void> {
   try {
-    // pdfjs-dist 在 Node 环境下依赖这些 Web API，需由 canvas 提供 polyfill。
-    const runtime = globalThis as typeof globalThis & {
-      DOMMatrix?: typeof DOMMatrix
-      ImageData?: typeof ImageData
-      Path2D?: typeof Path2D
-    }
-    runtime.DOMMatrix ??= DOMMatrix
-    runtime.ImageData ??= ImageData
-    runtime.Path2D ??= Path2D
-
-    // 动态导入以避免在主进程启动时加载 pdfjs-dist
+    // 动态导入以避免在主进程启动时加载 pdfjs-dist。
+    // legacy build 会在 Node 环境下自动使用其内置的 canvas/node 适配逻辑。
     const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs')
-    
+
     const data = new Uint8Array(fs.readFileSync(pdfPath))
     const standardFontsPath = path.join(process.cwd(), 'node_modules/pdfjs-dist/standard_fonts')
     const standardFontDataUrl = fs.existsSync(standardFontsPath)
@@ -126,7 +125,6 @@ async function generatePdfThumbnail(pdfPath: string, outputPath: string): Promis
       : undefined
     const loadingTask = pdfjsLib.getDocument({
       data,
-      disableWorker: true,
       useSystemFonts: true,
       ...(standardFontDataUrl ? { standardFontDataUrl } : {})
     })
@@ -136,9 +134,13 @@ async function generatePdfThumbnail(pdfPath: string, outputPath: string): Promis
     const scale = THUMBNAIL_SIZE / Math.max(viewport.width, viewport.height)
     const scaledViewport = page.getViewport({ scale })
     const canvas = createCanvas(scaledViewport.width, scaledViewport.height)
-    const context = canvas.getContext('2d')
 
-    await page.render({ canvasContext: context as any, viewport: scaledViewport }).promise
+    await page.render({
+      // pdfjs-dist 在 Node 环境下可使用 @napi-rs/canvas，但其 render 参数类型仍声明为 DOM HTMLCanvasElement。
+      // 这里在库边界做一次局部类型适配，避免把断言扩散到业务逻辑中。
+      canvas: canvas as unknown as HTMLCanvasElement,
+      viewport: scaledViewport
+    }).promise
     const buffer = canvas.toBuffer('image/png')
     fs.writeFileSync(outputPath, buffer)
     await pdfDoc.destroy()
@@ -187,12 +189,8 @@ export function thumbnailExists(thumbnailName: string): boolean {
 
 export function deleteThumbnail(thumbnailName: string): boolean {
   try {
-    const fullPath = getThumbnailPath(thumbnailName)
-    if (fs.existsSync(fullPath)) {
-      fs.unlinkSync(fullPath)
-      return true
-    }
-    return false
+    fs.unlinkSync(getThumbnailPath(thumbnailName))
+    return true
   } catch {
     return false
   }
