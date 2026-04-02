@@ -1,0 +1,169 @@
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+
+interface MarkdownViewerProps {
+  content: string;
+}
+
+export default function MarkdownViewer({ content }: MarkdownViewerProps) {
+  return (
+    <div className="flex-1 overflow-auto md-viewer-scroll">
+      <article className="max-w-3xl mx-auto px-8 py-8">
+        <ReactMarkdown
+          remarkPlugins={[remarkGfm]}
+          components={{
+            // Headings
+            h1: ({ children }) => (
+              <h1 className="text-2xl font-bold text-(--on-surface) mt-8 mb-4 first:mt-0 border-b border-(--kb-border) pb-2">
+                {children}
+              </h1>
+            ),
+            h2: ({ children }) => (
+              <h2 className="text-xl font-semibold text-(--on-surface) mt-6 mb-3">
+                {children}
+              </h2>
+            ),
+            h3: ({ children }) => (
+              <h3 className="text-lg font-medium text-(--on-surface) mt-5 mb-2">
+                {children}
+              </h3>
+            ),
+            h4: ({ children }) => (
+              <h4 className="text-base font-medium text-(--on-surface) mt-4 mb-2">
+                {children}
+              </h4>
+            ),
+            h5: ({ children }) => (
+              <h5 className="text-sm font-medium text-(--on-surface) mt-3 mb-1">
+                {children}
+              </h5>
+            ),
+            h6: ({ children }) => (
+              <h6 className="text-sm font-medium text-(--on-surface-variant) mt-3 mb-1">
+                {children}
+              </h6>
+            ),
+
+            // Paragraphs and text
+            p: ({ children }) => (
+              <p className="text-(--on-surface) leading-7 mb-4">{children}</p>
+            ),
+            strong: ({ children }) => (
+              <strong className="font-semibold text-(--on-surface)">{children}</strong>
+            ),
+            em: ({ children }) => (
+              <em className="italic">{children}</em>
+            ),
+            del: ({ children }) => (
+              <del className="line-through text-(--on-surface-variant)">{children}</del>
+            ),
+
+            // Links
+            a: ({ href, children }) => (
+              <a
+                href={href}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-(--kb-accent) hover:underline"
+              >
+                {children}
+              </a>
+            ),
+
+            // Lists
+            ul: ({ children }) => (
+              <ul className="list-disc list-inside mb-4 space-y-1 text-(--on-surface)">
+                {children}
+              </ul>
+            ),
+            ol: ({ children }) => (
+              <ol className="list-decimal list-inside mb-4 space-y-1 text-(--on-surface)">
+                {children}
+              </ol>
+            ),
+            li: ({ children }) => (
+              <li className="leading-7">{children}</li>
+            ),
+
+            // Blockquote
+            blockquote: ({ children }) => (
+              <blockquote className="border-l-4 border-(--kb-accent) pl-4 my-4 text-(--on-surface-variant) italic">
+                {children}
+              </blockquote>
+            ),
+
+            // Code
+            code: ({ className, children }) => {
+              const isBlock = className?.includes("language-");
+              if (isBlock) {
+                return (
+                  <code className="block text-sm font-mono">{children}</code>
+                );
+              }
+              return (
+                <code className="px-1.5 py-0.5 rounded bg-(--kb-card) text-(--kb-accent) text-sm font-mono">
+                  {children}
+                </code>
+              );
+            },
+            pre: ({ children }) => (
+              <pre className="bg-(--kb-card) border border-(--kb-border) rounded-lg p-4 mb-4 overflow-x-auto">
+                {children}
+              </pre>
+            ),
+
+            // Tables (GFM)
+            table: ({ children }) => (
+              <div className="overflow-x-auto mb-4">
+                <table className="min-w-full border-collapse border border-(--kb-border)">
+                  {children}
+                </table>
+              </div>
+            ),
+            thead: ({ children }) => (
+              <thead className="bg-(--kb-card)">{children}</thead>
+            ),
+            tbody: ({ children }) => <tbody>{children}</tbody>,
+            tr: ({ children }) => (
+              <tr className="border-b border-(--kb-border)">{children}</tr>
+            ),
+            th: ({ children }) => (
+              <th className="px-4 py-2 text-left font-semibold text-(--on-surface) border-r border-(--kb-border) last:border-r-0">
+                {children}
+              </th>
+            ),
+            td: ({ children }) => (
+              <td className="px-4 py-2 text-(--on-surface) border-r border-(--kb-border) last:border-r-0">
+                {children}
+              </td>
+            ),
+
+            // Horizontal rule
+            hr: () => <hr className="my-6 border-t border-(--kb-border)" />,
+
+            // Images
+            img: ({ src, alt }) => (
+              <img
+                src={src}
+                alt={alt ?? ""}
+                className="max-w-full h-auto rounded-lg my-4"
+              />
+            ),
+
+            // Task lists (GFM)
+            input: ({ checked }) => (
+              <input
+                type="checkbox"
+                checked={checked}
+                readOnly
+                className="mr-2 rounded border-(--kb-border)"
+              />
+            ),
+          }}
+        >
+          {content}
+        </ReactMarkdown>
+      </article>
+    </div>
+  );
+}

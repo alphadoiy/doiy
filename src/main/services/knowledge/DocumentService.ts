@@ -1,5 +1,6 @@
 import { v4 as uuidv4 } from 'uuid'
 import { dialog } from 'electron'
+import * as fs from 'fs'
 import { getDatabase } from '../database'
 import {
   copyFileToStorage,
@@ -91,6 +92,36 @@ export function getAllDocuments(): Document[] {
  */
 export function getDocumentFilePath(doc: Document): string {
   return getFullFilePath(doc.storagePath)
+}
+
+/**
+ * MIME type mapping for supported file types.
+ */
+const MIME_TYPES: Record<SupportedFileType, string> = {
+  pdf: 'application/pdf',
+  md: 'text/markdown'
+}
+
+/**
+ * Read document content by ID.
+ * Returns ArrayBuffer for binary files (PDF), string for text files (MD).
+ */
+export function readDocumentContent(id: string): { content: ArrayBuffer | string; mimeType: string } {
+  const doc = getDocumentById(id)
+  if (!doc) {
+    throw new Error(`Document not found: ${id}`)
+  }
+
+  const filePath = getDocumentFilePath(doc)
+  const mimeType = MIME_TYPES[doc.fileType]
+
+  if (doc.fileType === 'pdf') {
+    const buffer = fs.readFileSync(filePath)
+    return { content: buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength), mimeType }
+  } else {
+    const content = fs.readFileSync(filePath, 'utf-8')
+    return { content, mimeType }
+  }
 }
 
 // ── Mutations ─────────────────────────────────────────────────────────────────

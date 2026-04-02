@@ -20,6 +20,7 @@ export {
   getDocumentById,
   getAllDocuments,
   getDocumentFilePath,
+  readDocumentContent,
   uploadDocument,
   uploadDocuments,
   deleteDocument,

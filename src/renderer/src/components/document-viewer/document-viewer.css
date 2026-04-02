@@ -1,0 +1,81 @@
+/* ── Document Viewer - Minimal CSS ── */
+/* Only styles that CANNOT be expressed with Tailwind utilities */
+
+/* ── PDF Text Layer (selection support) ── */
+
+.text-layer {
+  /* Match pdf.js text layer defaults */
+  opacity: 0.3;
+  line-height: 1;
+  pointer-events: all;
+}
+
+.text-layer span,
+.text-layer br {
+  color: transparent;
+  position: absolute;
+  white-space: pre;
+  transform-origin: 0 0;
+}
+
+.text-layer span::selection,
+.text-layer br::selection {
+  background: rgba(99, 102, 241, 0.35);
+}
+
+/* ── Markdown Selection ── */
+
+.md-viewer-scroll ::selection {
+  background: rgba(99, 102, 241, 0.25);
+}
+
+/* ── Scrollbar Styling ── */
+
+.pdf-viewer-scroll::-webkit-scrollbar,
+.md-viewer-scroll::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+.pdf-viewer-scroll::-webkit-scrollbar-thumb,
+.md-viewer-scroll::-webkit-scrollbar-thumb {
+  background: rgba(128, 128, 128, 0.2);
+  border-radius: 4px;
+}
+
+.pdf-viewer-scroll::-webkit-scrollbar-thumb:hover,
+.md-viewer-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(128, 128, 128, 0.35);
+}
+
+.pdf-viewer-scroll::-webkit-scrollbar-track,
+.md-viewer-scroll::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+/* ── Dark mode scrollbar ── */
+
+@media (prefers-color-scheme: dark) {
+  .pdf-viewer-scroll::-webkit-scrollbar-thumb,
+  .md-viewer-scroll::-webkit-scrollbar-thumb {
+    background: rgba(255, 255, 255, 0.12);
+  }
+
+  .pdf-viewer-scroll::-webkit-scrollbar-thumb:hover,
+  .md-viewer-scroll::-webkit-scrollbar-thumb:hover {
+    background: rgba(255, 255, 255, 0.2);
+  }
+}
+
+/* ── Animation for popover ── */
+
+@keyframes popover-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px) scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}

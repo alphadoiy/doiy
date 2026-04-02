@@ -12,6 +12,7 @@ export {
   selectActiveTab,
   selectActiveTabId,
   selectActiveSidebarItem,
+  selectActiveViewerDocId,
   selectTabs,
 } from "./useTabStore";
 export type { Tab, SidebarItemId } from "./useTabStore";
@@ -37,3 +38,20 @@ export type {
   FolderWithChildren,
   Document,
 } from "./useKnowledgeStore";
+
+export {
+  useDocumentViewerStore,
+  selectCurrentDocId,
+  selectDocument,
+  selectContent,
+  selectMimeType,
+  selectIsLoading as selectViewerIsLoading,
+  selectError as selectViewerError,
+  selectSelection,
+  selectFileType,
+} from "./useDocumentViewerStore";
+export type {
+  FileType,
+  ViewerDocument,
+  SelectionInfo,
+} from "./useDocumentViewerStore";

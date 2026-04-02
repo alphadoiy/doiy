@@ -5,6 +5,8 @@ import * as Tooltip from "@radix-ui/react-tooltip";
 
 import HomePage from "./components/home/HomePage";
 import KnowledgePage from "./components/knowledge/KnowledgePage";
+import { DocumentViewer } from "./components/document-viewer";
+import "./components/document-viewer/document-viewer.css";
 import {
   useWindowStore,
   selectIsPinned,
@@ -14,6 +16,7 @@ import {
   useTabStore,
   selectActiveTab,
   selectActiveSidebarItem,
+  selectActiveViewerDocId,
   selectTabs,
 } from "./store";
 import type { SidebarItemId } from "./store";
@@ -59,6 +62,7 @@ export default function App() {
   const tabs = useTabStore(selectTabs);
   const activeTab = useTabStore(selectActiveTab);
   const activeSidebarItem = useTabStore(selectActiveSidebarItem);
+  const activeViewerDocId = useTabStore(selectActiveViewerDocId);
   const activateTab = useTabStore((s) => s.activateTab);
   const addTab = useTabStore((s) => s.addTab);
   const closeTab = useTabStore((s) => s.closeTab);
@@ -310,9 +314,11 @@ export default function App() {
           </aside>
 
           {/* Content area */}
-          <section className="overflow-hidden min-w-0">
+          <section className="overflow-hidden min-w-0 flex flex-col">
             {activeTabId === "tab-home" ? (
               <HomePage />
+            ) : activeViewerDocId ? (
+              <DocumentViewer documentId={activeViewerDocId} />
             ) : activeSidebarItem === "knowledge" ? (
               <KnowledgePage />
             ) : (

@@ -65,6 +65,7 @@ type DocumentListResult = { documents: Document[] }
 type DocumentResult = { document: Document }
 type DocumentsResult = { documents: Document[] }
 type DocumentDeleteResult = { success: boolean; documentId: string }
+type DocumentContentResult = { content: ArrayBuffer | string; mimeType: string; document: Document }
 type ThumbnailStatusChangedPayload = {
   documentId: string
   folderId: string
@@ -97,6 +98,7 @@ interface WorkbenchApi {
   deleteDocument: (documentId: string) => Promise<IpcResponse<DocumentDeleteResult>>
   moveDocument: (documentId: string, newFolderId: string) => Promise<IpcResponse<DocumentResult>>
   renameDocument: (documentId: string, newName: string) => Promise<IpcResponse<DocumentResult>>
+  readDocumentContent: (documentId: string) => Promise<IpcResponse<DocumentContentResult>>
 
   // Thumbnails
   getThumbnailPath: (documentId: string) => Promise<IpcResponse<{ path: string; dataUrl?: string }>>

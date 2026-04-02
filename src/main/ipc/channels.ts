@@ -24,6 +24,7 @@ export const IPC_CHANNELS = {
   knowledgeDeleteDocument: 'knowledge:delete-document',
   knowledgeMoveDocument: 'knowledge:move-document',
   knowledgeRenameDocument: 'knowledge:rename-document',
+  knowledgeReadDocumentContent: 'knowledge:read-document-content',
 
   // Thumbnails
   getThumbnailPath: 'thumbnail:get-path',

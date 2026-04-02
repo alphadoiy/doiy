@@ -1,0 +1,91 @@
+import { useEffect } from "react";
+import { Loader2 } from "lucide-react";
+import {
+  useDocumentViewerStore,
+  selectContent,
+  selectFileType,
+  selectViewerIsLoading,
+  selectViewerError,
+  selectDocument,
+} from "../../store";
+import PdfViewer from "./PdfViewer";
+import MarkdownViewer from "./MarkdownViewer";
+import SelectionPopover from "./SelectionPopover";
+
+interface DocumentViewerProps {
+  documentId: string;
+}
+
+export default function DocumentViewer({ documentId }: DocumentViewerProps) {
+  const content = useDocumentViewerStore(selectContent);
+  const fileType = useDocumentViewerStore(selectFileType);
+  const isLoading = useDocumentViewerStore(selectViewerIsLoading);
+  const error = useDocumentViewerStore(selectViewerError);
+  const document = useDocumentViewerStore(selectDocument);
+  const openDocument = useDocumentViewerStore((s) => s.openDocument);
+  const closeDocument = useDocumentViewerStore((s) => s.closeDocument);
+
+  useEffect(() => {
+    void openDocument(documentId);
+
+    return () => {
+      closeDocument();
+    };
+  }, [documentId, openDocument, closeDocument]);
+
+  if (isLoading) {
+    return (
+      <div className="flex-1 flex items-center justify-center min-h-0">
+        <div className="flex flex-col items-center gap-3 text-(--on-surface-variant)">
+          <Loader2 size={32} className="animate-spin" />
+          <span className="text-sm">加载中...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="flex-1 flex items-center justify-center min-h-0">
+        <div className="flex flex-col items-center gap-3 max-w-md text-center px-6">
+          <div className="w-12 h-12 rounded-full bg-red-500/10 flex items-center justify-center">
+            <span className="text-2xl">⚠️</span>
+          </div>
+          <h3 className="text-base font-medium text-(--on-surface)">无法加载文档</h3>
+          <p className="text-sm text-(--on-surface-variant)">{error}</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (!content || !fileType || !document) {
+    return (
+      <div className="flex-1 flex items-center justify-center min-h-0">
+        <div className="text-(--on-surface-variant) text-sm">未找到文档内容</div>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex-1 flex flex-col min-h-0 relative">
+      {/* Viewer header */}
+      <header className="h-11 min-h-11 px-4 flex items-center border-b border-(--kb-border) bg-(--kb-card)">
+        <span className="text-sm font-medium text-(--on-surface) truncate">
+          {document.originalName}
+        </span>
+      </header>
+
+      {/* Content area */}
+      <div className="flex-1 min-h-0 overflow-hidden">
+        {fileType === "pdf" ? (
+          <PdfViewer content={content as ArrayBuffer} />
+        ) : (
+          <MarkdownViewer content={content as string} />
+        )}
+      </div>
+
+      {/* Selection popover (portal) */}
+      <SelectionPopover />
+    </div>
+  );
+}

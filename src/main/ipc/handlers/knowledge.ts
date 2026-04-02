@@ -10,6 +10,8 @@ import {
   deleteFolder,
   moveFolder,
   getDocumentsByFolder,
+  getDocumentById,
+  readDocumentContent,
   openFileDialogAndUpload,
   uploadDocuments,
   deleteDocument,
@@ -66,6 +68,10 @@ interface MoveDocumentPayload {
 interface RenameDocumentPayload {
   documentId: string
   newName: string
+}
+
+interface ReadDocumentContentPayload {
+  documentId: string
 }
 
 // ── Handler Registration ──────────────────────────────────────────────────────
@@ -255,6 +261,28 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'
         return fail('RENAME_DOCUMENT_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeReadDocumentContent,
+    (_event, payload?: ReadDocumentContentPayload) => {
+      if (!payload?.documentId) {
+        return fail('INVALID_PAYLOAD', 'Document ID is required.')
+      }
+
+      try {
+        const doc = getDocumentById(payload.documentId)
+        if (!doc) {
+          return fail('DOCUMENT_NOT_FOUND', `Document not found: ${payload.documentId}`)
+        }
+
+        const { content, mimeType } = readDocumentContent(payload.documentId)
+        return ok({ content, mimeType, document: doc })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('READ_DOCUMENT_CONTENT_FAILED', msg)
       }
     }
   )

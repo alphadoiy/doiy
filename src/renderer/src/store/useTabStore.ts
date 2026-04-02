@@ -10,6 +10,8 @@ export type Tab = {
   active?: boolean;
   /** Which sidebar item this tab belongs to (undefined = home/generic) */
   sidebarId?: SidebarItemId;
+  /** Document ID for viewer tabs */
+  viewerDocId?: string;
 };
 
 interface TabState {
@@ -23,6 +25,8 @@ interface TabActions {
   /** Click a sidebar item: reuse existing tab of this type, or create one */
   handleSidebarClick: (sidebarId: SidebarItemId) => void;
   handleTabContextMenu: (tabId: string) => Promise<void>;
+  /** Open a document in a new viewer tab */
+  openDocumentInTab: (documentId: string, documentName: string) => void;
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -45,6 +49,9 @@ export const selectActiveTabId = (s: TabState): string | undefined =>
 
 export const selectActiveSidebarItem = (s: TabState): SidebarItemId | null =>
   selectActiveTab(s)?.sidebarId ?? null;
+
+export const selectActiveViewerDocId = (s: TabState): string | undefined =>
+  selectActiveTab(s)?.viewerDocId;
 
 export const selectTabs = (s: TabState): Tab[] => s.tabs;
 
@@ -165,5 +172,30 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
         .filter((t) => t.id !== "tab-home");
       for (const t of toClose) void closeTab(t.id);
     }
+  },
+
+  openDocumentInTab: (documentId: string, documentName: string) => {
+    const { tabs } = get();
+
+    // Check if this document is already open in a tab
+    const existingTab = tabs.find((t) => t.viewerDocId === documentId);
+    if (existingTab) {
+      set({
+        tabs: tabs.map((t) => ({ ...t, active: t.id === existingTab.id })),
+      });
+      return;
+    }
+
+    // Create a new viewer tab
+    const newTab: Tab = {
+      id: `tab-viewer-${documentId}-${Date.now()}`,
+      title: documentName,
+      active: true,
+      viewerDocId: documentId,
+    };
+
+    set({
+      tabs: [...tabs.map((t) => ({ ...t, active: false })), newTab],
+    });
   },
 }));

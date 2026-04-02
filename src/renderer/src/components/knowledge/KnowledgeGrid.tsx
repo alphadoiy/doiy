@@ -15,6 +15,7 @@ import {
   type Folder,
   type Document,
 } from "../../store/useKnowledgeStore";
+import { useTabStore } from "../../store/useTabStore";
 import KnowledgeCard, { type CardItem } from "./KnowledgeCard";
 import KnowledgeModal from "./KnowledgeModal";
 
@@ -28,6 +29,9 @@ export default function KnowledgeGrid() {
   const folderTree = useKnowledgeStore((s) => s.folderTree);
   const documents = useKnowledgeStore((s) => s.documents);
   const currentFolderId = useKnowledgeStore(selectCurrentFolderId);
+
+  // Tab store for opening documents in new tabs
+  const openDocumentInTab = useTabStore((s) => s.openDocumentInTab);
 
   const items = useMemo(() => {
     const result: Array<{ type: "folder"; data: Folder } | { type: "document"; data: Document }> = [];
@@ -123,11 +127,11 @@ export default function KnowledgeGrid() {
       if (item.type === "folder") {
         navigateTo(item.data.id);
       } else {
-        // TODO: Open document preview/editor
-        console.log('[KnowledgeGrid] Document clicked:', item.data.originalName);
+        // Open document in a new viewer tab
+        openDocumentInTab(item.data.id, item.data.originalName);
       }
     },
-    [navigateTo],
+    [navigateTo, openDocumentInTab],
   );
 
   // Drag and drop handlers

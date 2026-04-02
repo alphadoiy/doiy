@@ -48,6 +48,7 @@ type DocumentListResult = { documents: Document[] }
 type DocumentResult = { document: Document }
 type DocumentsResult = { documents: Document[] }
 type DocumentDeleteResult = { success: boolean; documentId: string }
+type DocumentContentResult = { content: ArrayBuffer | string; mimeType: string; document: Document }
 type ThumbnailStatusChangedPayload = {
   documentId: string
   folderId: string
@@ -96,6 +97,8 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.knowledgeMoveDocument, { documentId, newFolderId }),
   renameDocument: (documentId: string, newName: string): Promise<IpcResponse<DocumentResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.knowledgeRenameDocument, { documentId, newName }),
+  readDocumentContent: (documentId: string): Promise<IpcResponse<DocumentContentResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeReadDocumentContent, { documentId }),
 
   // Thumbnails API
   getThumbnailPath: (documentId: string): Promise<IpcResponse<{ path: string; dataUrl?: string }>> =>
