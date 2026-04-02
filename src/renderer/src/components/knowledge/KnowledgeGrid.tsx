@@ -122,18 +122,12 @@ export default function KnowledgeGrid() {
     (item: CardItem) => {
       if (item.type === "folder") {
         navigateTo(item.data.id);
+      } else {
+        // TODO: Open document preview/editor
+        console.log('[KnowledgeGrid] Document clicked:', item.data.originalName);
       }
     },
     [navigateTo],
-  );
-
-  const handleDoubleClick = useCallback(
-    (item: CardItem) => {
-      if (item.type === "document") {
-        // TODO: Open document preview for files
-      }
-    },
-    [],
   );
 
   // Drag and drop handlers
@@ -391,7 +385,6 @@ export default function KnowledgeGrid() {
             key={item.type === "folder" ? `f-${item.data.id}` : `d-${item.data.id}`}
             item={item}
             onClick={handleClick}
-            onDoubleClick={handleDoubleClick}
             onContextMenu={handleCardContextMenu}
           />
         ))}
