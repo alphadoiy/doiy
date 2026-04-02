@@ -103,7 +103,7 @@ export default function KnowledgeGrid() {
 
   // Right-click on grid background (not on a card)
   const handleGridContextMenu = useCallback((e: React.MouseEvent) => {
-    if ((e.target as HTMLElement).closest(".kb-card")) return;
+    if ((e.target as HTMLElement).closest("[data-kb-card='true']")) return;
     e.preventDefault();
     setContextMenu({ x: e.clientX, y: e.clientY, targetItem: null });
   }, []);
@@ -226,7 +226,7 @@ export default function KnowledgeGrid() {
 
     return (
       <div
-        className="kb-context-menu"
+        className="fixed z-[1000] min-w-[180px] rounded-lg border border-[var(--kb-menu-border)] bg-[var(--kb-menu-bg)] p-1 shadow-[0_8px_32px_rgba(0,0,0,0.3),0_2px_8px_rgba(0,0,0,0.15)] [animation:menu-in_120ms_ease-out] backdrop-blur-[20px] backdrop-saturate-[1.6]"
         style={{ left: x, top: y }}
         onClick={(e) => e.stopPropagation()}
       >
@@ -234,7 +234,7 @@ export default function KnowledgeGrid() {
           <>
             {isFolder && (
               <button
-                className="kb-context-menu-item"
+                className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
                 onClick={() => {
                   navigateTo(contextMenu.targetItem!.data.id);
                   setContextMenu(null);
@@ -246,7 +246,7 @@ export default function KnowledgeGrid() {
             )}
             {!isFolder && (
               <button
-                className="kb-context-menu-item"
+                className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
                 onClick={() => setContextMenu(null)}
               >
                 <ExternalLink size={15} />
@@ -254,7 +254,7 @@ export default function KnowledgeGrid() {
               </button>
             )}
             <button
-              className="kb-context-menu-item danger"
+              className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[#ef4444] transition-[background,color] duration-75 hover:bg-[rgba(239,68,68,0.1)]"
               onClick={handleDeleteClick}
             >
               <Trash2 size={15} />
@@ -264,14 +264,14 @@ export default function KnowledgeGrid() {
         ) : (
           <>
             <button
-              className="kb-context-menu-item"
+              className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
               onClick={handleCreateFolderClick}
             >
               <FolderPlus size={15} />
               新建文件夹
             </button>
             <button
-              className="kb-context-menu-item"
+              className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
               onClick={() => {
                 if (!currentFolderId) {
                   setError("请先创建并选择一个文件夹，然后再上传文件。");
@@ -293,9 +293,12 @@ export default function KnowledgeGrid() {
 
   if (isLoading && filteredItems.length === 0) {
     return (
-      <div ref={gridRef} className="kb-grid-area">
-        <div className="kb-empty">
-          <div className="kb-empty-text">加载中...</div>
+      <div
+        ref={gridRef}
+        className="kb-grid-area flex-1 overflow-x-hidden overflow-y-auto px-4 pt-4 pb-[90px]"
+      >
+        <div className="flex h-full select-none flex-col items-center justify-center gap-4 text-[var(--on-surface-variant)] opacity-60">
+          <div className="text-[15px] font-medium">加载中...</div>
         </div>
       </div>
     );
@@ -305,25 +308,25 @@ export default function KnowledgeGrid() {
     return (
       <div
         ref={gridRef}
-        className={`kb-grid-area ${isDragging ? "dragging" : ""}`}
+        className={`kb-grid-area flex-1 overflow-x-hidden overflow-y-auto px-4 pt-4 pb-[90px] ${isDragging ? "relative dragging" : ""}`}
         onContextMenu={handleGridContextMenu}
         onDragOver={handleDragOver}
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
       >
-        <div className="kb-empty">
-          <FolderOpen size={48} className="kb-empty-icon" />
-          <div className="kb-empty-text">
+        <div className="flex h-full select-none flex-col items-center justify-center gap-4 text-[var(--on-surface-variant)] opacity-60">
+          <FolderOpen size={48} className="opacity-40" />
+          <div className="text-[15px] font-medium">
             {searchQuery ? "没有找到匹配的内容" : "此文件夹为空"}
           </div>
-          <div className="kb-empty-hint">
+          <div className="text-[13px] opacity-80">
             {currentFolderId
               ? "拖拽 PDF 或 Markdown 文件到此处上传"
               : "请先在左侧创建并选择一个文件夹，然后上传文件"}
           </div>
           {!searchQuery && !currentFolderId && (
             <button
-              className="kb-empty-action"
+              className="inline-flex cursor-pointer items-center gap-1.5 rounded-lg bg-[var(--kb-hover)] px-3 py-2 text-[13px] text-[var(--on-surface)] transition-colors hover:bg-[var(--kb-active)]"
               onClick={() => {
                 setCreateFolderName("");
                 setCreateDialogOpen(true);
@@ -333,10 +336,10 @@ export default function KnowledgeGrid() {
               新建文件夹
             </button>
           )}
-          {error && <div className="kb-inline-error">{error}</div>}
+          {error && <div className="mt-1 text-xs text-[#ef4444]">{error}</div>}
         </div>
         {isDragging && (
-          <div className="kb-drop-overlay">
+          <div className="absolute inset-0 z-[5] flex pointer-events-none flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-[var(--kb-accent)] bg-[rgba(99,102,241,0.08)] text-sm font-medium text-[var(--kb-accent)]">
             <Upload size={48} />
             <span>释放以上传文件</span>
           </div>
@@ -373,13 +376,13 @@ export default function KnowledgeGrid() {
   return (
     <div
       ref={gridRef}
-      className={`kb-grid-area ${isDragging ? "dragging" : ""}`}
+      className={`kb-grid-area flex-1 overflow-x-hidden overflow-y-auto px-4 pt-4 pb-[90px] ${isDragging ? "relative dragging" : ""}`}
       onContextMenu={handleGridContextMenu}
       onDragOver={handleDragOver}
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <div className="kb-grid">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(172px,1fr))] gap-4">
         {filteredItems.map((item) => (
           <KnowledgeCard
             key={item.type === "folder" ? `f-${item.data.id}` : `d-${item.data.id}`}
@@ -390,7 +393,7 @@ export default function KnowledgeGrid() {
         ))}
       </div>
       {isDragging && (
-        <div className="kb-drop-overlay">
+        <div className="absolute inset-0 z-[5] flex pointer-events-none flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-[var(--kb-accent)] bg-[rgba(99,102,241,0.08)] text-sm font-medium text-[var(--kb-accent)]">
           <Upload size={48} />
           <span>释放以上传文件</span>
         </div>
@@ -420,7 +423,6 @@ export default function KnowledgeGrid() {
         onConfirm={() => void submitDeleteItem()}
         onCancel={() => setDeleteDialogItem(null)}
       />
-
     </div>
   );
 }

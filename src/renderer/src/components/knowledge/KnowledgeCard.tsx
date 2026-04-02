@@ -148,7 +148,10 @@ export default function KnowledgeCard({
 
   return (
     <div
-      className={`kb-card ${isFolder ? "folder" : ""}`}
+      data-kb-card="true"
+      className={`kb-card group flex cursor-pointer select-none flex-col overflow-hidden rounded-[10px] border border-[var(--kb-card-border)] bg-[var(--kb-card)] transition-[transform,box-shadow,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-[var(--kb-card-border-hover)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.2)] active:scale-[0.98] ${
+        isFolder ? "min-h-[200px]" : ""
+      }`}
       onClick={handleClick}
       onContextMenu={(e) => onContextMenu(e, item)}
     >
@@ -156,20 +159,25 @@ export default function KnowledgeCard({
         // 文件夹卡片：上下两部分结构
         <>
           {/* 上半部分：图标 + 名称 */}
-          <div className="kb-card-folder-header">
-            <div className="kb-card-folder-icon" style={{ background: thumbnailBg }}>
+          <div className="flex flex-1 flex-col items-center justify-center gap-3.5 px-4 pb-4 pt-6">
+            <div
+              className="flex h-[72px] w-[72px] flex-shrink-0 items-center justify-center rounded-[14px] transition-transform duration-[180ms] ease-out group-hover:scale-105 [&>svg]:opacity-45"
+              style={{ background: thumbnailBg }}
+            >
               <FolderIcon size={48} strokeWidth={1.2} />
             </div>
-            <div className="kb-card-folder-name">{displayName}</div>
+            <div className="line-clamp-2 max-w-full break-words text-center text-[13.5px] leading-[1.4] font-medium text-[var(--on-surface)]">
+              {displayName}
+            </div>
           </div>
 
           {/* 下半部分：内容数量 + 更新时间 */}
-          <div className="kb-card-folder-footer">
-            <div className="kb-card-folder-count">
+          <div className="flex flex-col gap-[7px] border-t border-[var(--kb-border)] bg-[rgba(0,0,0,0.12)] px-3.5 py-3 backdrop-brightness-95">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--on-surface)] [&>svg]:shrink-0 [&>svg]:opacity-65">
               <Files size={12} />
               <span>{folder!.itemCount ?? 0} 项</span>
             </div>
-            <div className="kb-card-folder-time">
+            <div className="pl-[18px] text-[11px] whitespace-nowrap text-[var(--on-surface-variant)] opacity-70">
               {formatTimestamp(folder!.updatedAt)}
             </div>
           </div>
@@ -177,27 +185,30 @@ export default function KnowledgeCard({
       ) : (
         // 文档卡片：保持原有布局
         <>
-          <div className="kb-card-thumbnail" style={{ background: thumbnailBg }}>
+          <div
+            className="relative flex aspect-[16/10] w-full items-center justify-center overflow-hidden"
+            style={{ background: thumbnailBg }}
+          >
             {showRealThumbnail ? (
               <img
                 src={thumbnailUrl}
                 alt={displayName}
-                className="kb-card-thumbnail-img"
+                className="h-full w-full object-cover object-top"
                 onError={() => setThumbnailError(true)}
               />
             ) : showGenerating ? (
-              <div className="kb-card-thumbnail-status">
+              <div className="absolute inset-0 flex flex-col items-center justify-center text-[var(--on-surface-variant)] opacity-60">
                 <Loader2 size={24} className="animate-spin" />
-                <span style={{ fontSize: "10px", marginTop: "4px" }}>
+                <span className="mt-1 text-[10px]">
                   生成中...
                 </span>
               </div>
             ) : (
-              <div className="kb-card-thumbnail-lines">
+              <div className="absolute inset-3 flex flex-col gap-[5px] opacity-35">
                 {thumbnailLines.map((line, i) => (
                   <div
                     key={i}
-                    className="kb-card-thumbnail-line"
+                    className="h-[3px] rounded-[2px] bg-current"
                     style={{ width: line.width }}
                   />
                 ))}
@@ -205,18 +216,22 @@ export default function KnowledgeCard({
             )}
           </div>
 
-          <div className="kb-card-body">
-            <div className="kb-card-title">{displayName}</div>
-            <div className="kb-card-meta">
+          <div className="flex flex-col gap-2 px-3 py-2.5">
+            <div className="line-clamp-2 break-words text-[12.5px] leading-[1.45] font-medium text-[var(--on-surface)]">
+              {displayName}
+            </div>
+            <div className="flex items-center justify-between gap-2">
               {tagStyle && (
                 <span
-                  className="kb-card-tag"
-                  style={{ background: tagStyle.bg, color: tagStyle.text }}
+                  className="inline-flex items-center gap-[3px] rounded text-[11px] font-medium whitespace-nowrap"
+                  style={{ padding: "2px 6px", background: tagStyle.bg, color: tagStyle.text }}
                 >
                   <FileText size={10} /> {tagStyle.label}
                 </span>
               )}
-              <span className="kb-card-pages">{meta}</span>
+              <span className="text-[11px] whitespace-nowrap text-[var(--on-surface-variant)] opacity-70">
+                {meta}
+              </span>
             </div>
           </div>
         </>

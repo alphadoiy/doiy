@@ -56,7 +56,7 @@ export default function KnowledgeTreeContextMenu({
   return (
     <div
       ref={menuRef}
-      className="kb-context-menu"
+      className="fixed z-[1000] min-w-[180px] rounded-lg border border-[var(--kb-menu-border)] bg-[var(--kb-menu-bg)] p-1 shadow-[0_8px_32px_rgba(0,0,0,0.3),0_2px_8px_rgba(0,0,0,0.15)] [animation:menu-in_120ms_ease-out] backdrop-blur-[20px] backdrop-saturate-[1.6]"
       style={{
         left: x,
         top: y,
@@ -65,7 +65,7 @@ export default function KnowledgeTreeContextMenu({
       {context.type === "folder" ? (
         <>
           <button
-            className="kb-context-menu-item"
+            className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
             onClick={() =>
               handleAction(() => onCreateSubFolder?.(context.folderId))
             }
@@ -74,7 +74,7 @@ export default function KnowledgeTreeContextMenu({
             <span>新建子文件夹</span>
           </button>
           <button
-            className="kb-context-menu-item"
+            className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
             onClick={() =>
               handleAction(() =>
                 onRename?.(context.folderId, context.folderName)
@@ -84,9 +84,9 @@ export default function KnowledgeTreeContextMenu({
             <Edit2 size={14} />
             <span>重命名</span>
           </button>
-          <div className="kb-context-menu-divider" />
+          <div className="mx-1.5 my-[3px] h-px bg-[var(--kb-border)]" />
           <button
-            className="kb-context-menu-item danger"
+            className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[#ef4444] transition-[background,color] duration-75 hover:bg-[rgba(239,68,68,0.1)]"
             onClick={() =>
               handleAction(() =>
                 onDelete?.(context.folderId, context.folderName)
@@ -99,7 +99,7 @@ export default function KnowledgeTreeContextMenu({
         </>
       ) : (
         <button
-          className="kb-context-menu-item"
+          className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
           onClick={() => handleAction(() => onCreateRootFolder?.())}
         >
           <Plus size={14} />

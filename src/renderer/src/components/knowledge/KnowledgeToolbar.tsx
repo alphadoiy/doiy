@@ -38,7 +38,7 @@ export default function KnowledgeToolbar() {
   const toggleSearch = useCallback(() => {
     setSearchExpanded((prev) => {
       if (!prev) {
-        setTimeout(() => searchRef.current?.focus(), 50);
+        requestAnimationFrame(() => searchRef.current?.focus());
       } else {
         setSearchQuery("");
       }
@@ -59,10 +59,10 @@ export default function KnowledgeToolbar() {
   }, [searchExpanded, setSearchQuery]);
 
   return (
-    <div className="kb-toolbar">
+    <div className="flex min-h-11 items-center gap-1.5 border-b border-[var(--kb-border)] px-4 py-2">
       {/* Navigation */}
       <button
-        className="kb-toolbar-btn"
+        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-transparent text-[var(--on-surface-variant)] transition-[background,color,transform] duration-[120ms] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)] active:scale-95 disabled:cursor-default disabled:opacity-30"
         onClick={goBack}
         disabled={!canGoBack}
         aria-label="后退"
@@ -70,7 +70,7 @@ export default function KnowledgeToolbar() {
         <ArrowLeft size={18} />
       </button>
       <button
-        className="kb-toolbar-btn"
+        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-transparent text-[var(--on-surface-variant)] transition-[background,color,transform] duration-[120ms] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)] active:scale-95 disabled:cursor-default disabled:opacity-30"
         onClick={goForward}
         disabled={!canGoForward}
         aria-label="前进"
@@ -79,12 +79,16 @@ export default function KnowledgeToolbar() {
       </button>
 
       {/* Breadcrumb */}
-      <div className="kb-breadcrumb">
+      <div className="flex min-w-0 flex-1 items-center gap-1 overflow-hidden text-[13px] text-[var(--on-surface-variant)]">
         {breadcrumb.map((item, i) => (
           <span key={item.id} style={{ display: "contents" }}>
-            {i > 0 && <span className="kb-breadcrumb-sep">›</span>}
+            {i > 0 && <span className="shrink-0 text-xs opacity-40">›</span>}
             <span
-              className={`kb-breadcrumb-item ${i === breadcrumb.length - 1 ? "current" : ""}`}
+              className={`rounded px-1 py-0.5 whitespace-nowrap transition-colors ${
+                i === breadcrumb.length - 1
+                  ? "cursor-default font-medium text-[var(--on-surface)]"
+                  : "cursor-pointer hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)]"
+              }`}
               onClick={() => {
                 const isLast = i === breadcrumb.length - 1;
                 if (!isLast && item.id !== "__root__") {
@@ -99,11 +103,15 @@ export default function KnowledgeToolbar() {
       </div>
 
       {/* Search */}
-      <div className="kb-search-wrapper">
+      <div className="relative flex items-center">
         <input
           ref={searchRef}
           type="text"
-          className={`kb-search-input ${searchExpanded ? "expanded" : ""}`}
+          className={`kb-search-input h-8 rounded-md border bg-transparent text-[13px] text-[var(--on-surface)] outline-none transition-all duration-200 ${
+            searchExpanded
+              ? "expanded w-[180px] border-[var(--kb-border)] bg-[var(--kb-card)] pr-2.5 pl-8"
+              : "w-0 border-transparent p-0"
+          }`}
           placeholder="搜索..."
           value={searchQuery}
           onChange={(e) => setSearchQuery(e.target.value)}
@@ -111,21 +119,25 @@ export default function KnowledgeToolbar() {
             if (!searchQuery) setSearchExpanded(false);
           }}
         />
+        <Search
+          size={16}
+          className="kb-search-icon pointer-events-none absolute left-2 opacity-50 transition-opacity duration-150"
+        />
         <button
-          className="kb-toolbar-btn"
+          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-transparent text-[var(--on-surface-variant)] transition-[background,color,transform] duration-[120ms] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)] active:scale-95 disabled:cursor-default disabled:opacity-30"
           onClick={toggleSearch}
           aria-label="搜索"
-          style={searchExpanded ? { position: "absolute", left: 0 } : {}}
+          style={searchExpanded ? { position: "absolute", left: 0 } : undefined}
         >
-          <Search size={16} />
+          <Search size={16} className={searchExpanded ? "opacity-0" : ""} />
         </button>
       </div>
 
-      <div className="kb-toolbar-divider" />
+      <div className="mx-1 h-5 w-px shrink-0 bg-[var(--kb-border)]" />
 
       {/* View mode toggle */}
       <button
-        className="kb-toolbar-btn"
+        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-transparent text-[var(--on-surface-variant)] transition-[background,color,transform] duration-[120ms] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)] active:scale-95 disabled:cursor-default disabled:opacity-30"
         onClick={() => setViewMode(viewMode === "grid" ? "list" : "grid")}
         aria-label={viewMode === "grid" ? "列表视图" : "网格视图"}
       >
@@ -134,7 +146,7 @@ export default function KnowledgeToolbar() {
 
       {/* Upload */}
       <button
-        className="kb-toolbar-btn"
+        className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-transparent text-[var(--on-surface-variant)] transition-[background,color,transform] duration-[120ms] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)] active:scale-95 disabled:cursor-default disabled:opacity-30"
         onClick={() => {
           if (!currentFolderId) {
             setError("请先创建并选择一个文件夹，然后再上传文件。");

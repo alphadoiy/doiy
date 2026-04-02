@@ -144,7 +144,9 @@ export default function KnowledgeTree() {
     return (
       <div key={node.id}>
         <div
-          className={`kb-tree-node ${isActive ? "active" : ""}`}
+          className={`kb-tree-node group relative mx-2 my-px flex cursor-pointer select-none items-center gap-1.5 rounded-md px-3 py-1.5 text-[13px] text-[var(--on-surface-variant)] transition-[background,color] duration-[140ms] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)] ${
+            isActive ? "bg-[var(--kb-active)] font-medium text-[var(--on-surface)]" : ""
+          }`}
           style={{ paddingLeft: 12 + depth * 16 }}
           onClick={() => {
             navigateTo(node.id);
@@ -153,7 +155,9 @@ export default function KnowledgeTree() {
           onContextMenu={(e) => handleNodeContextMenu(e, node)}
         >
           <span
-            className={`kb-tree-chevron ${isExpanded ? "expanded" : ""} ${!hasChildren ? "invisible" : ""}`}
+            className={`inline-flex h-4 w-4 shrink-0 items-center justify-center transition-transform duration-200 ease-in-out ${
+              isExpanded ? "rotate-90" : "rotate-0"
+            } ${!hasChildren ? "opacity-0" : "opacity-50"}`}
             onClick={(e) => {
               e.stopPropagation();
               if (hasChildren) toggleExpand(node.id);
@@ -162,7 +166,7 @@ export default function KnowledgeTree() {
             <ChevronRight size={14} />
           </span>
 
-          <span className="kb-tree-icon">
+          <span className="shrink-0 opacity-70">
             {isExpanded && hasChildren ? (
               <FolderOpen size={16} />
             ) : (
@@ -170,10 +174,12 @@ export default function KnowledgeTree() {
             )}
           </span>
 
-          <span className="kb-tree-label">{node.name}</span>
+          <span className="flex-1 overflow-hidden text-ellipsis whitespace-nowrap leading-[1.4]">
+            {node.name}
+          </span>
 
           <button
-            className="kb-tree-add-btn"
+            className="kb-tree-add-btn inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded bg-transparent text-[var(--on-surface-variant)] opacity-0 transition-[opacity,background] duration-[120ms] hover:bg-[var(--kb-hover)]"
             onClick={(e) => {
               e.stopPropagation();
               handleCreateFolderClick(node.id);
@@ -185,7 +191,7 @@ export default function KnowledgeTree() {
         </div>
 
         {isExpanded && hasChildren && (
-          <div className="kb-tree-children">
+          <div className="overflow-hidden [animation:tree-expand_200ms_ease-out]">
             {node.children.map((child) => renderNode(child, depth + 1))}
           </div>
         )}
@@ -195,15 +201,15 @@ export default function KnowledgeTree() {
 
   return (
     <nav
-      className="kb-tree"
+      className="kb-tree h-full w-[220px] min-w-[220px] overflow-x-hidden overflow-y-auto border-r border-[var(--kb-border)] py-3"
       aria-label="知识库目录"
       onContextMenu={handleBlankContextMenu}
     >
-      <div className="kb-tree-section">
-        <div className="kb-tree-section-label">
+      <div className="mb-1">
+        <div className="kb-tree-section flex items-center justify-between gap-1 px-4 py-1.5 text-[11px] font-semibold tracking-[0.5px] text-[var(--on-surface-variant)] uppercase select-none">
           <span>知识库</span>
           <button
-            className="kb-tree-section-add"
+            className="kb-tree-add-btn inline-flex h-[18px] w-[18px] cursor-pointer items-center justify-center rounded bg-transparent text-[var(--on-surface-variant)] opacity-0 transition-[opacity,background] duration-[120ms] hover:bg-[var(--kb-hover)]"
             onClick={() => handleCreateFolderClick(null)}
             aria-label="新建根文件夹"
           >
@@ -211,7 +217,9 @@ export default function KnowledgeTree() {
           </button>
         </div>
         {folderTree.length === 0 ? (
-          <div className="kb-tree-empty">暂无文件夹</div>
+          <div className="px-4 py-3 text-xs text-[var(--on-surface-variant)] opacity-50">
+            暂无文件夹
+          </div>
         ) : (
           folderTree.map((node) => renderNode(node, 0))
         )}
