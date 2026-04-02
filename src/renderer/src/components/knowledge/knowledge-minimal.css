@@ -1,0 +1,72 @@
+/* ── Knowledge Base - Minimal CSS ── */
+/* Only styles that CANNOT be expressed with Tailwind utilities */
+
+/* ── Scrollbar Styling (no Tailwind utility) ── */
+
+.kb-tree::-webkit-scrollbar {
+  width: 4px;
+}
+
+.kb-tree::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 4px;
+}
+
+.kb-grid-area::-webkit-scrollbar {
+  width: 6px;
+}
+
+.kb-grid-area::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+}
+
+/* ── Animations (no Tailwind utility for @keyframes) ── */
+
+@keyframes tree-expand {
+  from {
+    opacity: 0;
+    max-height: 0;
+  }
+  to {
+    opacity: 1;
+    max-height: 600px;
+  }
+}
+
+@keyframes menu-in {
+  from {
+    opacity: 0;
+    transform: scale(0.96);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* ── Hover-triggered visibility (parent-child relationship) ── */
+
+.kb-tree-section:hover .kb-tree-add-btn,
+.kb-tree-node:hover .kb-tree-add-btn {
+  opacity: 1;
+}
+
+/* ── Adjacent sibling selector + pseudo-element (Search icon positioning) ── */
+
+.kb-search-input.expanded + .kb-search-icon,
+.kb-search-wrapper:hover .kb-search-icon {
+  opacity: 0.8;
+}
+
+/* ── Tab separator (similar pattern to global .tab + .tab::before) ── */
+/* Note: This could be removed if we use Tailwind border utilities instead */

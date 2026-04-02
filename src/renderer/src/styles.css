@@ -13,6 +13,21 @@
     --green: rgba(120, 180, 120, 0.4);
     --right-bg: rgba(255, 255, 255, 0.25);
     --right-border: rgba(0, 0, 0, 0.06);
+
+    /* Knowledge Base tokens */
+    --kb-border: rgba(0, 0, 0, 0.08);
+    --kb-hover: rgba(0, 0, 0, 0.04);
+    --kb-active: rgba(0, 0, 0, 0.07);
+    --kb-card: rgba(0, 0, 0, 0.03);
+    --kb-card-border: rgba(0, 0, 0, 0.06);
+    --kb-card-border-hover: rgba(0, 0, 0, 0.12);
+    --kb-menu-bg: rgba(255, 255, 255, 0.92);
+    --kb-menu-border: rgba(0, 0, 0, 0.1);
+    --kb-accent: #6366f1;
+    --kb-chat-glass: rgba(255, 255, 255, 0.65);
+    --kb-chat-glass-border: rgba(0, 0, 0, 0.08);
+    --kb-chat-glass-border-focus: rgba(0, 0, 0, 0.15);
+    --kb-chat-glass-ring: rgba(0, 0, 0, 0.06);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -24,6 +39,21 @@
         --hover-bg-strong: rgba(255, 255, 255, 0.12);
         --right-bg: rgba(255, 255, 255, 0.04);
         --right-border: rgba(255, 255, 255, 0.06);
+
+        /* Knowledge Base dark mode tokens */
+        --kb-border: rgba(255, 255, 255, 0.07);
+        --kb-hover: rgba(255, 255, 255, 0.06);
+        --kb-active: rgba(255, 255, 255, 0.10);
+        --kb-card: rgba(255, 255, 255, 0.05);
+        --kb-card-border: rgba(255, 255, 255, 0.06);
+        --kb-card-border-hover: rgba(255, 255, 255, 0.14);
+        --kb-menu-bg: rgba(35, 35, 38, 0.92);
+        --kb-menu-border: rgba(255, 255, 255, 0.1);
+        --kb-accent: #818cf8;
+        --kb-chat-glass: rgba(30, 30, 32, 0.55);
+        --kb-chat-glass-border: rgba(255, 255, 255, 0.08);
+        --kb-chat-glass-border-focus: rgba(255, 255, 255, 0.18);
+        --kb-chat-glass-ring: rgba(255, 255, 255, 0.06);
     }
 }
 
