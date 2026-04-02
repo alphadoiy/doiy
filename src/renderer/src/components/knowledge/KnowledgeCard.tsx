@@ -10,7 +10,8 @@ export type CardItem =
 
 interface KnowledgeCardProps {
   item: CardItem;
-  onDoubleClick: (item: CardItem) => void;
+  onClick: (item: CardItem) => void;
+  onDoubleClick?: (item: CardItem) => void;
   onContextMenu: (e: React.MouseEvent, item: CardItem) => void;
 }
 
@@ -58,6 +59,7 @@ function formatTimestamp(timestamp: number): string {
 
 export default function KnowledgeCard({
   item,
+  onClick,
   onDoubleClick,
   onContextMenu,
 }: KnowledgeCardProps) {
@@ -67,6 +69,19 @@ export default function KnowledgeCard({
 
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
   const [thumbnailError, setThumbnailError] = useState(false);
+
+  // Handle click - folders use single click, documents use double click
+  const handleClick = () => {
+    if (isFolder) {
+      onClick(item);
+    }
+  };
+
+  const handleDoubleClick = () => {
+    if (!isFolder && onDoubleClick) {
+      onDoubleClick(item);
+    }
+  };
 
   const tagStyle = useMemo(() => {
     if (!doc) return null;
@@ -144,7 +159,8 @@ export default function KnowledgeCard({
   return (
     <div
       className={`kb-card ${isFolder ? "folder" : ""}`}
-      onDoubleClick={() => onDoubleClick(item)}
+      onClick={handleClick}
+      onDoubleClick={handleDoubleClick}
       onContextMenu={(e) => onContextMenu(e, item)}
     >
       {isFolder ? (

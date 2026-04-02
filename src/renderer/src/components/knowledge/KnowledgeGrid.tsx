@@ -118,14 +118,22 @@ export default function KnowledgeGrid() {
     [],
   );
 
-  const handleDoubleClick = useCallback(
+  const handleClick = useCallback(
     (item: CardItem) => {
       if (item.type === "folder") {
         navigateTo(item.data.id);
       }
-      // TODO: Open document preview for files
     },
     [navigateTo],
+  );
+
+  const handleDoubleClick = useCallback(
+    (item: CardItem) => {
+      if (item.type === "document") {
+        // TODO: Open document preview for files
+      }
+    },
+    [],
   );
 
   // Drag and drop handlers
@@ -382,6 +390,7 @@ export default function KnowledgeGrid() {
           <KnowledgeCard
             key={item.type === "folder" ? `f-${item.data.id}` : `d-${item.data.id}`}
             item={item}
+            onClick={handleClick}
             onDoubleClick={handleDoubleClick}
             onContextMenu={handleCardContextMenu}
           />
