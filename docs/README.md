@@ -22,6 +22,9 @@
 6. [UI 改进与 Tailwind 迁移实施记录（2026-03-31）](./ui-tailwind-migration-2026-03-31.md)
    - 记录引入 Tailwind CSS v4、删除全部独立 CSS 文件、代码质量优化的过程与关键决策。
 
+7. [Notes 编辑器架构评审（2026-04-03）](./notes-editor-architecture-review-2026-04-03.md)
+   - 对照 tiptap 架构评估当前 Notes 编辑器分层与扩展能力，并给出演进建议。
+
 ## 建议阅读顺序
 
 1. 先读 `PRD.md`（产品范围和验收口径）

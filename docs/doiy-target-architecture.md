@@ -158,3 +158,17 @@ doiy/
 1. 先“服务分层 + 协议稳定”，再追求复杂状态框架。
 2. 先保障单机可靠性（本地存储、错误恢复），再做高级特性。
 3. 先实现核心链路闭环：模型配置 -> 问答 -> 引用 -> 可追溯。
+
+## 8. Notes 编辑器架构（2026-04-03 补充）
+
+当前 Notes 编辑器采用以下分层：
+
+1. `NotesEditorShell`（Lexical runtime 壳层）
+2. `editor/*`（commands / context / theme / markdown / features）
+3. `notesWorkflowMachine.ts`（自动保存与切换编排）
+4. `useNotesStore.ts`（笔记数据与 IPC 边界）
+
+该设计已满足现阶段可维护性目标。  
+后续若要进一步对齐 tiptap 的扩展架构，建议引入 `Extension Registry`：统一声明并注册 nodes、plugins、commands、transformers，避免功能增长后出现多点手工拼接。
+
+详见：`docs/notes-editor-architecture-review-2026-04-03.md`
