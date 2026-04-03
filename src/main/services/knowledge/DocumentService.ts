@@ -177,6 +177,50 @@ export function uploadDocuments(sourcePaths: string[], folderId: string): Docume
 }
 
 /**
+ * Create a markdown document from raw text.
+ */
+export function createDocumentFromText(
+  folderId: string,
+  originalName: string,
+  content: string
+): Document {
+  const db = getDatabase()
+
+  const folder = getFolderById(folderId)
+  if (!folder) {
+    throw new Error(`Folder not found: ${folderId}`)
+  }
+
+  const id = uuidv4()
+  const now = Date.now()
+  const sanitizedBaseName = (originalName || '未命名笔记').trim().replace(/[\\/:*?"<>|]+/g, '_') || '未命名笔记'
+  const finalOriginalName = sanitizedBaseName.endsWith('.md') ? sanitizedBaseName : `${sanitizedBaseName}.md`
+  const storagePath = `${uuidv4()}.md`
+  const fullPath = getFullFilePath(storagePath)
+
+  fs.writeFileSync(fullPath, content, 'utf-8')
+  const stats = fs.statSync(fullPath)
+
+  db.prepare(`
+    INSERT INTO documents (id, original_name, file_type, file_size, storage_path, folder_id, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, finalOriginalName, 'md', stats.size, storagePath, folderId, now, now)
+
+  return {
+    id,
+    originalName: finalOriginalName,
+    fileType: 'md',
+    fileSize: stats.size,
+    storagePath,
+    folderId,
+    createdAt: now,
+    updatedAt: now,
+    thumbnailPath: null,
+    thumbnailStatus: 'pending'
+  }
+}
+
+/**
  * Delete a document (removes from database and storage).
  */
 export function deleteDocument(id: string): boolean {

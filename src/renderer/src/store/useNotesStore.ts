@@ -28,6 +28,7 @@ interface NotesActions {
   updateDraft: (updates: { title?: string; content?: string }) => void
   persistCurrentDraft: () => Promise<boolean>
   deleteNote: (id: string) => Promise<void>
+  renameNote: (id: string, title: string) => Promise<boolean>
   clearCurrentNote: () => void
 }
 
@@ -217,6 +218,33 @@ export const useNotesStore = create<NotesState & NotesActions>((set, get) => ({
     } catch (error) {
       set({ error: (error as Error).message, isLoading: false })
     }
+  },
+
+  renameNote: async (id: string, title: string) => {
+    const nextTitle = title.trim()
+    if (!nextTitle) return false
+
+    const targetNote = get().notes.find((note) => note.id === id)
+    if (!targetNote) {
+      set({ error: 'Note not found' })
+      return false
+    }
+
+    const result = await window.workbench?.updateNote(id, { title: nextTitle })
+    if (!result?.ok) {
+      set({ error: getErrorMessage(result?.error, 'Failed to rename note') })
+      return false
+    }
+
+    const savedNote = result.data.note
+    set((state) => ({
+      notes: state.notes.map((note) => (note.id === id ? savedNote : note)),
+      currentNote: state.currentNoteId === id ? savedNote : state.currentNote,
+      persistedNote: state.currentNoteId === id ? savedNote : state.persistedNote,
+      error: null,
+    }))
+
+    return true
   },
 
   clearCurrentNote: () => {

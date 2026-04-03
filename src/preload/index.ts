@@ -119,6 +119,12 @@ const api = {
     ipcRenderer.invoke(IPC_CHANNELS.knowledgeRenameDocument, { documentId, newName }),
   readDocumentContent: (documentId: string): Promise<IpcResponse<DocumentContentResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.knowledgeReadDocumentContent, { documentId }),
+  createDocumentFromText: (
+    folderId: string,
+    originalName: string,
+    content: string
+  ): Promise<IpcResponse<DocumentResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeCreateDocumentFromText, { folderId, originalName, content }),
 
   // Thumbnails API
   getThumbnailPath: (documentId: string): Promise<IpcResponse<{ path: string; dataUrl?: string }>> =>

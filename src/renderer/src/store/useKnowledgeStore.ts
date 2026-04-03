@@ -84,6 +84,7 @@ interface KnowledgeActions {
   uploadFromPaths: (filePaths: string[]) => Promise<void>;
   deleteDocument: (documentId: string) => Promise<void>;
   renameDocument: (documentId: string, newName: string) => Promise<void>;
+  createDocumentFromText: (folderId: string, originalName: string, content: string) => Promise<Document | null>;
 
   // Chat
   submitQuery: (text: string) => void;
@@ -469,6 +470,31 @@ export const useKnowledgeStore = create<KnowledgeState & KnowledgeActions>(
       } catch (e) {
         const msg = e instanceof Error ? e.message : "Unknown error";
         set({ error: msg });
+      }
+    },
+
+    createDocumentFromText: async (folderId, originalName, content) => {
+      const api = window.workbench;
+      if (!api) return null;
+
+      try {
+        const res = await api.createDocumentFromText(folderId, originalName, content);
+        if (!res.ok) {
+          set({ error: res.error.message });
+          return null;
+        }
+
+        const document = res.data.document;
+        const { currentFolderId } = get();
+        if (currentFolderId === folderId) {
+          await get().loadDocuments(folderId);
+        }
+
+        return document;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "Unknown error";
+        set({ error: msg });
+        return null;
       }
     },
 

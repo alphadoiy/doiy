@@ -344,6 +344,40 @@ const res = await window.workbench.renameDocument(documentId, '新名称.pdf')
   - `RENAME_DOCUMENT_FAILED`
 - 处理位置：`src/main/ipc/handlers/knowledge.ts`
 
+### knowledge:read-document-content
+
+- 请求：
+```ts
+{ documentId: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.readDocumentContent(documentId)
+```
+- 成功返回（`IpcResponse<{ content: ArrayBuffer | string; mimeType: string; document: Document }>`）
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `DOCUMENT_NOT_FOUND`
+  - `READ_DOCUMENT_CONTENT_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:create-document-from-text
+
+- 请求：
+```ts
+{ folderId: string; originalName: string; content: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.createDocumentFromText(folderId, '会议纪要', '# 标题\n\n正文')
+```
+- 行为：将文本内容保存为 Markdown 文档（`.md`）并写入知识库目标文件夹。
+- 成功返回（`IpcResponse<{ document: Document }>`）
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `CREATE_DOCUMENT_FROM_TEXT_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
 ---
 
 ## Thumbnail 相关（v0.5 新增）

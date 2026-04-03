@@ -17,6 +17,7 @@ import {
   deleteDocument,
   moveDocument,
   renameDocument,
+  createDocumentFromText,
   type Folder,
   type FolderWithChildren,
   type Document
@@ -72,6 +73,12 @@ interface RenameDocumentPayload {
 
 interface ReadDocumentContentPayload {
   documentId: string
+}
+
+interface CreateDocumentFromTextPayload {
+  folderId: string
+  originalName: string
+  content: string
 }
 
 // ── Handler Registration ──────────────────────────────────────────────────────
@@ -283,6 +290,29 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'
         return fail('READ_DOCUMENT_CONTENT_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeCreateDocumentFromText,
+    (_event, payload?: CreateDocumentFromTextPayload) => {
+      if (!payload?.folderId) {
+        return fail('INVALID_PAYLOAD', 'Folder ID is required.')
+      }
+      if (!payload?.originalName || typeof payload.originalName !== 'string') {
+        return fail('INVALID_PAYLOAD', 'Original name is required.')
+      }
+      if (typeof payload.content !== 'string') {
+        return fail('INVALID_PAYLOAD', 'Content is required.')
+      }
+
+      try {
+        const document = createDocumentFromText(payload.folderId, payload.originalName, payload.content)
+        return ok({ document })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('CREATE_DOCUMENT_FROM_TEXT_FAILED', msg)
       }
     }
   )

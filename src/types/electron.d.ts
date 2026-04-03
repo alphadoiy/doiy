@@ -125,6 +125,11 @@ interface WorkbenchApi {
   moveDocument: (documentId: string, newFolderId: string) => Promise<IpcResponse<DocumentResult>>
   renameDocument: (documentId: string, newName: string) => Promise<IpcResponse<DocumentResult>>
   readDocumentContent: (documentId: string) => Promise<IpcResponse<DocumentContentResult>>
+  createDocumentFromText: (
+    folderId: string,
+    originalName: string,
+    content: string
+  ) => Promise<IpcResponse<DocumentResult>>
 
   // Thumbnails
   getThumbnailPath: (documentId: string) => Promise<IpcResponse<{ path: string; dataUrl?: string }>>
