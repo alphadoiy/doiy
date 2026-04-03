@@ -55,3 +55,31 @@ export type {
   ViewerDocument,
   SelectionInfo,
 } from "./useDocumentViewerStore";
+
+export {
+  useNotesStore,
+  selectCurrentNote,
+  selectNotesList,
+  selectIsLoading as selectNotesIsLoading,
+  selectNotesError,
+} from "./useNotesStore";
+
+export {
+  createNotesWorkflowMachine,
+  getNotesWorkflowStatus,
+} from "./notesWorkflowMachine";
+export type {
+  NotesWorkflowStatus,
+  NotesWorkflowContext,
+  NotesWorkflowEvent,
+  NotesWorkflowInput,
+  NotesWorkflowActorRef,
+  NotesWorkflowSnapshot,
+} from "./notesWorkflowMachine";
+
+export {
+  hasCurrentNoteInStore,
+  hasUnsavedChangesInStore,
+  loadNoteIntoStore,
+  persistCurrentDraftInStore,
+} from "./useNotesStore";

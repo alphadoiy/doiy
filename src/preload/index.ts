@@ -55,6 +55,26 @@ type ThumbnailStatusChangedPayload = {
   status: 'ready' | 'failed'
 }
 
+// Notes types
+type Note = {
+  id: string
+  title: string
+  content: string
+  source_document_id: string | null
+  created_at: number
+  updated_at: number
+}
+
+type CreateNoteInput = {
+  title: string
+  content?: string
+  source_document_id?: string
+}
+type UpdateNoteInput = {
+  title?: string
+  content?: string
+}
+
 const api = {
   // Window API
   getWindowState: (): Promise<IpcResponse<WindowState>> => ipcRenderer.invoke(IPC_CHANNELS.windowGetState),
@@ -113,7 +133,23 @@ const api = {
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.thumbnailStatusChanged, handler)
     }
-  }
+  },
+
+  // Notes API
+  listNotes: (): Promise<IpcResponse<{ notes: Note[] }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.notesList),
+  getNote: (id: string): Promise<IpcResponse<{ note: Note }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.notesGet, id),
+  createNote: (input: CreateNoteInput): Promise<IpcResponse<{ note: Note }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.notesCreate, input),
+  updateNote: (id: string, input: UpdateNoteInput): Promise<IpcResponse<{ note: Note }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.notesUpdate, id, input),
+  deleteNote: (id: string): Promise<IpcResponse<{ success: boolean; noteId: string }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.notesDelete, id),
+  createNoteFromDocument: (documentId: string, title: string): Promise<IpcResponse<{ note: Note }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.notesCreateFromDocument, documentId, title),
+  getNotesForDocument: (documentId: string): Promise<IpcResponse<{ notes: Note[] }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.notesGetForDocument, documentId)
 }
 
 contextBridge.exposeInMainWorld('workbench', api)

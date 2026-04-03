@@ -1,7 +1,7 @@
 # IPC Contract（当前实现）
 
-版本：v0.4  
-更新时间：2026-04-01
+版本：v0.5  
+更新时间：2026-04-03
 
 ## 通用约定
 
@@ -389,3 +389,266 @@ const res = await window.workbench.getThumbnailPath(documentId)
 }
 ```
 - 用途：缩略图异步生成完成后通知渲染层刷新当前文件夹文档列表，替代 `setTimeout` 轮询。
+
+---
+
+## Notes 相关
+
+### notes:list
+
+- 请求：无
+- 示例调用：
+```ts
+const res = await window.workbench.listNotes()
+```
+- 成功返回（`IpcResponse<{ notes: Note[] }>`）：
+```ts
+{
+  ok: true
+  data: {
+    notes: [
+      {
+        id: string
+        title: string
+        content: string
+        source_document_id: string | null
+        created_at: number
+        updated_at: number
+      }
+    ]
+  }
+  error: null
+}
+```
+- 失败错误码：
+  - `LIST_NOTES_FAILED`
+
+### notes:get
+
+- 请求：`id: string`
+- 示例调用：
+```ts
+const res = await window.workbench.getNote(noteId)
+```
+- 成功返回（`IpcResponse<{ note: Note }>`）：
+```ts
+{
+  ok: true
+  data: {
+    note: {
+      id: string
+      title: string
+      content: string
+      source_document_id: string | null
+      created_at: number
+      updated_at: number
+    }
+  }
+  error: null
+}
+```
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `NOTE_NOT_FOUND`
+  - `GET_NOTE_FAILED`
+
+### notes:create
+
+- 请求：
+```ts
+{
+  title: string
+  content?: string
+  source_document_id?: string
+}
+```
+- 示例调用：
+```ts
+const res = await window.workbench.createNote({
+  title: '我的笔记',
+  content: '# 标题\n\n内容',
+  source_document_id: 'doc-123' // 可选
+})
+```
+- 成功返回（`IpcResponse<{ note: Note }>`）：创建的笔记对象
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `CREATE_NOTE_FAILED`
+
+### notes:update
+
+- 请求：`id: string`, `input: { title?: string; content?: string }`
+- 示例调用：
+```ts
+const res = await window.workbench.updateNote(noteId, {
+  title: '更新后的标题',
+  content: '更新后的内容'
+})
+```
+- 成功返回（`IpcResponse<{ note: Note }>`）：更新后的笔记对象
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `NOTE_NOT_FOUND`
+  - `UPDATE_NOTE_FAILED`
+
+### notes:delete
+
+- 请求：`id: string`
+- 示例调用：
+```ts
+const res = await window.workbench.deleteNote(noteId)
+```
+- 成功返回（`IpcResponse<{ success: boolean; noteId: string }>`）：
+```ts
+{
+  ok: true
+  data: { success: true, noteId: string }
+  error: null
+}
+```
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `NOTE_NOT_FOUND`
+  - `DELETE_NOTE_FAILED`
+
+### notes:create-from-document
+
+- 请求：`documentId: string`, `title: string`
+- 示例调用：
+```ts
+const res = await window.workbench.createNoteFromDocument('doc-123', '文档笔记')
+```
+- 成功返回（`IpcResponse<{ note: Note }>`）：创建的笔记对象，其 `source_document_id` 指向该文档
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `CREATE_NOTE_FROM_DOCUMENT_FAILED`
+
+### notes:get-for-document
+
+- 请求：`documentId: string`
+- 示例调用：
+```ts
+const res = await window.workbench.getNotesForDocument('doc-123')
+```
+- 成功返回（`IpcResponse<{ notes: Note[] }>`）：该文档关联的所有笔记
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `GET_DOCUMENT_NOTES_FAILED`
+
+---
+
+## 备注
+
+- Notes 功能于 v0.5 新增，提供独立笔记域能力
+- Notes 数据存储在 SQLite `notes` 表中，与知识库文档独立
+- `source_document_id` 用于关联知识库文档，但 Notes 仍保持独立性
+- 笔记内容以 Markdown 格式存储，支持 GFM 标准语法
+
+
+### notes:get
+
+- 请求：`id: string`
+- 示例调用：
+```ts
+const res = await window.workbench.getNote(noteId)
+```
+- 返回（`IpcResponse<Note>`）：
+```ts
+{
+  ok: true
+  data: {
+    id: string
+    title: string
+    content: string
+    source_document_id: string | null
+    created_at: number
+    updated_at: number
+  }
+  error: null
+}
+```
+- 失败时返回：
+```ts
+{
+  ok: false
+  data: null
+  error: { code: 'NOT_FOUND', message: 'Note not found' }
+}
+```
+
+### notes:create
+
+- 请求：
+```ts
+{
+  title: string
+  content?: string
+  source_document_id?: string
+}
+```
+- 示例调用：
+```ts
+const res = await window.workbench.createNote({
+  title: '我的笔记',
+  content: '# 标题\n\n内容',
+  source_document_id: 'doc-123' // 可选
+})
+```
+- 返回（`IpcResponse<Note>`）：创建的笔记对象
+
+### notes:update
+
+- 请求：`id: string`, `input: { title?: string; content?: string }`
+- 示例调用：
+```ts
+const res = await window.workbench.updateNote(noteId, {
+  title: '更新后的标题',
+  content: '更新后的内容'
+})
+```
+- 返回（`IpcResponse<Note>`）：更新后的笔记对象
+- 失败时返回：`{ ok: false, error: 'Note not found' }`
+
+### notes:delete
+
+- 请求：`id: string`
+- 示例调用：
+```ts
+const res = await window.workbench.deleteNote(noteId)
+```
+- 返回（`IpcResponse<{ deleted: boolean }>`）：
+```ts
+{
+  ok: true
+  data: { deleted: true }
+  error: null
+}
+```
+
+### notes:create-from-document
+
+- 请求：`documentId: string`, `title: string`
+- 示例调用：
+```ts
+const res = await window.workbench.createNoteFromDocument('doc-123', '文档笔记')
+```
+- 返回（`IpcResponse<Note>`）：创建的笔记对象，其 `source_document_id` 指向该文档
+
+### notes:get-for-document
+
+- 请求：`documentId: string`
+- 示例调用：
+```ts
+const res = await window.workbench.getNotesForDocument('doc-123')
+```
+- 返回（`IpcResponse<Note[]>`）：该文档关联的所有笔记
+
+---
+
+## 备注
+
+- Notes 功能于 v0.5 新增，提供独立笔记域能力
+- Notes 数据存储在 SQLite `notes` 表中，与知识库文档独立
+- `source_document_id` 用于关联知识库文档，但 Notes 仍保持独立性
+- 笔记内容以 Markdown 格式存储，支持 GFM 标准语法
+

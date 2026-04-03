@@ -175,3 +175,98 @@ body,
     align-items: center;
     gap: 6px;
 }
+
+/* ── Notes Editor Styles ── */
+
+.notes-editor-content {
+  color: var(--on-surface);
+  font-size: 15px;
+  line-height: 1.7;
+}
+
+.notes-paragraph {
+  margin: 0 0 1em 0;
+}
+
+.notes-h1 {
+  font-size: 2em;
+  font-weight: 700;
+  margin: 1.2em 0 0.6em 0;
+  color: var(--on-surface);
+  line-height: 1.2;
+}
+
+.notes-h2 {
+  font-size: 1.5em;
+  font-weight: 600;
+  margin: 1em 0 0.5em 0;
+  color: var(--on-surface);
+  line-height: 1.3;
+}
+
+.notes-h3 {
+  font-size: 1.25em;
+  font-weight: 600;
+  margin: 0.8em 0 0.4em 0;
+  color: var(--on-surface);
+  line-height: 1.4;
+}
+
+.notes-ul,
+.notes-ol {
+  margin: 0.5em 0;
+  padding-left: 1.8em;
+}
+
+.notes-li {
+  margin: 0.3em 0;
+}
+
+.notes-quote {
+  border-left: 3px solid var(--kb-accent);
+  padding-left: 1em;
+  margin: 1em 0;
+  color: var(--on-surface-variant);
+  font-style: italic;
+}
+
+.notes-code {
+  background: var(--kb-card);
+  border: 1px solid var(--kb-border);
+  border-radius: 6px;
+  padding: 1em;
+  margin: 1em 0;
+  font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Courier New', monospace;
+  font-size: 0.9em;
+  overflow-x: auto;
+  white-space: pre;
+  color: var(--on-surface);
+}
+
+code {
+  background: var(--kb-card);
+  padding: 0.2em 0.4em;
+  border-radius: 3px;
+  font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Courier New', monospace;
+  font-size: 0.9em;
+  color: var(--on-surface);
+}
+
+/* 代码高亮 tokens */
+.notes-token-comment { color: #6a737d; opacity: 0.8; }
+.notes-token-keyword { color: #d73a49; font-weight: 600; }
+.notes-token-string { color: #032f62; }
+.notes-token-number { color: #005cc5; }
+.notes-token-function { color: #6f42c1; }
+.notes-token-operator { color: #d73a49; }
+.notes-token-punctuation { color: var(--on-surface-variant); }
+
+@media (prefers-color-scheme: dark) {
+  .notes-token-comment { color: #8b949e; }
+  .notes-token-keyword { color: #ff7b72; }
+  .notes-token-string { color: #a5d6ff; }
+  .notes-token-number { color: #79c0ff; }
+  .notes-token-function { color: #d2a8ff; }
+  .notes-token-operator { color: #ff7b72; }
+}
+

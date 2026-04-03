@@ -72,6 +72,32 @@ type ThumbnailStatusChangedPayload = {
   status: 'ready' | 'failed'
 }
 
+// Notes types
+type Note = {
+  id: string
+  title: string
+  content: string
+  source_document_id: string | null
+  created_at: number
+  updated_at: number
+}
+
+type CreateNoteInput = {
+  title: string
+  content?: string
+  source_document_id?: string
+}
+
+type UpdateNoteInput = {
+  title?: string
+  content?: string
+}
+
+type NoteResult = { note: Note }
+type NotesListResult = { notes: Note[] }
+type NotesResult = { notes: Note[] }
+type NoteDeleteResult = { success: boolean; noteId: string }
+
 interface WorkbenchApi {
   // Window
   getWindowState: () => Promise<IpcResponse<WindowState>>
@@ -105,6 +131,15 @@ interface WorkbenchApi {
   onThumbnailStatusChanged: (
     listener: (payload: ThumbnailStatusChangedPayload) => void
   ) => (() => void)
+
+  // Notes
+  listNotes: () => Promise<IpcResponse<NotesListResult>>
+  getNote: (id: string) => Promise<IpcResponse<NoteResult>>
+  createNote: (input: CreateNoteInput) => Promise<IpcResponse<NoteResult>>
+  updateNote: (id: string, input: UpdateNoteInput) => Promise<IpcResponse<NoteResult>>
+  deleteNote: (id: string) => Promise<IpcResponse<NoteDeleteResult>>
+  createNoteFromDocument: (documentId: string, title: string) => Promise<IpcResponse<NoteResult>>
+  getNotesForDocument: (documentId: string) => Promise<IpcResponse<NotesResult>>
 }
 
 declare global {

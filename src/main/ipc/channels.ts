@@ -28,7 +28,16 @@ export const IPC_CHANNELS = {
 
   // Thumbnails
   getThumbnailPath: 'thumbnail:get-path',
-  thumbnailStatusChanged: 'thumbnail:status-changed'
+  thumbnailStatusChanged: 'thumbnail:status-changed',
+
+  // Notes
+  notesList: 'notes:list',
+  notesGet: 'notes:get',
+  notesCreate: 'notes:create',
+  notesUpdate: 'notes:update',
+  notesDelete: 'notes:delete',
+  notesCreateFromDocument: 'notes:create-from-document',
+  notesGetForDocument: 'notes:get-for-document'
 } as const
 
 export type WindowControlAction = 'minimize' | 'maximize_or_restore' | 'close'

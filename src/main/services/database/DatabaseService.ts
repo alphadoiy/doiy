@@ -4,7 +4,7 @@ import Database from 'better-sqlite3'
 import type { App } from 'electron'
 
 const DB_FILE = 'doiy.db'
-const SCHEMA_VERSION = 2
+const SCHEMA_VERSION = 3
 
 let db: Database.Database | null = null
 
@@ -62,8 +62,12 @@ function runMigrations(database: Database.Database): void {
     migrateToV2(database)
   }
 
+  if (userVersion < 3) {
+    migrateToV3(database)
+  }
+
   // Add future migrations here:
-  // if (userVersion < 3) { migrateToV3(database) }
+  // if (userVersion < 4) { migrateToV4(database) }
 }
 
 function migrateToV1(database: Database.Database): void {
@@ -113,4 +117,30 @@ function migrateToV2(database: Database.Database): void {
   `)
 
   database.pragma(`user_version = 2`)
+}
+
+/**
+ * Migration to V3: Add notes table for independent notes feature.
+ */
+function migrateToV3(database: Database.Database): void {
+  database.exec(`
+    -- Notes table
+    CREATE TABLE IF NOT EXISTS notes (
+      id TEXT PRIMARY KEY,
+      title TEXT NOT NULL,
+      content TEXT NOT NULL DEFAULT '',
+      source_document_id TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      FOREIGN KEY (source_document_id) REFERENCES documents(id) ON DELETE SET NULL
+    );
+
+    -- Index for querying notes by update time
+    CREATE INDEX IF NOT EXISTS idx_notes_updated ON notes(updated_at DESC);
+    
+    -- Index for querying notes linked to documents
+    CREATE INDEX IF NOT EXISTS idx_notes_source ON notes(source_document_id);
+  `)
+
+  database.pragma(`user_version = 3`)
 }

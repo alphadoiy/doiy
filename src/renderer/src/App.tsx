@@ -5,6 +5,7 @@ import * as Tooltip from "@radix-ui/react-tooltip";
 
 import HomePage from "./components/home/HomePage";
 import KnowledgePage from "./components/knowledge/KnowledgePage";
+import NotesPage from "./components/notes/NotesPage";
 import { DocumentViewer } from "./components/document-viewer";
 import "./components/document-viewer/document-viewer.css";
 import {
@@ -303,6 +304,8 @@ export default function App() {
               <DocumentViewer documentId={activeViewerDocId} />
             ) : activeSidebarItem === "knowledge" ? (
               <KnowledgePage />
+            ) : activeSidebarItem === "notes" ? (
+              <NotesPage />
             ) : (
               <div className="p-4">
                 <div className="text-[13px] font-semibold text-(--on-surface) mb-3">

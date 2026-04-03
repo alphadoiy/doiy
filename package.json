@@ -13,10 +13,17 @@
     "start": "electron-vite preview"
   },
   "dependencies": {
+    "@lexical/code": "^0.42.0",
+    "@lexical/link": "^0.42.0",
+    "@lexical/list": "^0.42.0",
+    "@lexical/markdown": "^0.42.0",
     "@lexical/react": "^0.42.0",
+    "@lexical/rich-text": "^0.42.0",
+    "@lexical/selection": "^0.42.0",
     "@napi-rs/canvas": "^0.1.97",
     "@radix-ui/react-tooltip": "^1.2.8",
     "better-sqlite3": "^12.8.0",
+    "date-fns": "^4.1.0",
     "framer-motion": "^12.23.12",
     "lexical": "^0.42.0",
     "lucide-react": "^0.542.0",
@@ -27,6 +34,8 @@
     "react-pdf": "^10.4.1",
     "remark-gfm": "^4.0.1",
     "uuid": "^13.0.0",
+    "xstate": "^5.23.0",
+    "@xstate/react": "^5.0.5",
     "zustand": "^5.0.12"
   },
   "devDependencies": {

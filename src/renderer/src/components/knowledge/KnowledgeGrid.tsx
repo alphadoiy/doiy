@@ -4,6 +4,7 @@ import {
   Trash2,
   ExternalLink,
   FolderOpen,
+  NotebookPen,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -16,6 +17,7 @@ import {
   type Document,
 } from "../../store/useKnowledgeStore";
 import { useTabStore } from "../../store/useTabStore";
+import { useNotesStore } from "../../store/useNotesStore";
 import KnowledgeCard, { type CardItem } from "./KnowledgeCard";
 import KnowledgeModal from "./KnowledgeModal";
 
@@ -32,6 +34,10 @@ export default function KnowledgeGrid() {
 
   // Tab store for opening documents in new tabs
   const openDocumentInTab = useTabStore((s) => s.openDocumentInTab);
+  const handleSidebarClick = useTabStore((s) => s.handleSidebarClick);
+
+  // Notes store for creating notes from documents
+  const createNoteFromDocument = useNotesStore((s) => s.createNoteFromDocument);
 
   const items = useMemo(() => {
     const result: Array<{ type: "folder"; data: Folder } | { type: "document"; data: Document }> = [];
@@ -218,6 +224,16 @@ export default function KnowledgeGrid() {
     setDeleteDialogItem(null);
   }, [deleteDialogItem, deleteDocument, deleteFolder]);
 
+  const handleCreateNoteFromDocument = useCallback(async () => {
+    if (!contextMenu?.targetItem || contextMenu.targetItem.type !== 'document') return;
+    const doc = contextMenu.targetItem.data;
+    const noteTitle = `${doc.originalName} 的笔记`;
+    await createNoteFromDocument(doc.id, noteTitle);
+    setContextMenu(null);
+    // 跳转到笔记页面
+    handleSidebarClick('notes');
+  }, [contextMenu, createNoteFromDocument, handleSidebarClick]);
+
   const renderContextMenu = () => {
     if (!contextMenu) return null;
 
@@ -249,13 +265,22 @@ export default function KnowledgeGrid() {
               </button>
             )}
             {!isFolder && (
-              <button
-                className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
-                onClick={() => setContextMenu(null)}
-              >
-                <ExternalLink size={15} />
-                打开
-              </button>
+              <>
+                <button
+                  className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
+                  onClick={() => setContextMenu(null)}
+                >
+                  <ExternalLink size={15} />
+                  打开
+                </button>
+                <button
+                  className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
+                  onClick={handleCreateNoteFromDocument}
+                >
+                  <NotebookPen size={15} />
+                  创建笔记
+                </button>
+              </>
             )}
             <button
               className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[#ef4444] transition-[background,color] duration-75 hover:bg-[rgba(239,68,68,0.1)]"
