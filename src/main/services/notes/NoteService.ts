@@ -1,4 +1,7 @@
 import { randomUUID } from 'node:crypto'
+import { createEditor } from 'lexical'
+import { $convertFromMarkdownString } from '@lexical/markdown'
+import { notesEditorNodes, notesMarkdownTransformers } from '@/shared/editor/config'
 import { getDatabase } from '../database/DatabaseService'
 
 export interface Note {
@@ -21,6 +24,71 @@ export interface UpdateNoteInput {
   content?: string
 }
 
+let emptyEditorStateJsonCache: string | null = null
+
+function getEmptyEditorStateJson(): string {
+  if (emptyEditorStateJsonCache) return emptyEditorStateJsonCache
+
+  const editor = createEditor({
+    nodes: notesEditorNodes,
+    onError: (error) => {
+      throw error
+    }
+  })
+
+  emptyEditorStateJsonCache = JSON.stringify(editor.getEditorState().toJSON())
+  return emptyEditorStateJsonCache
+}
+
+function isLexicalEditorStateJson(content: string): boolean {
+  try {
+    const parsed = JSON.parse(content) as { root?: { type?: string } }
+    return parsed.root?.type === 'root'
+  } catch {
+    return false
+  }
+}
+
+function markdownToLexicalJson(markdown: string): string {
+  const editor = createEditor({
+    nodes: notesEditorNodes,
+    onError: (error) => {
+      throw error
+    }
+  })
+
+  let serialized = ''
+  editor.update(() => {
+    $convertFromMarkdownString(markdown, notesMarkdownTransformers)
+    serialized = JSON.stringify(editor.getEditorState().toJSON())
+  })
+
+  if (!serialized) {
+    throw new Error('Failed to convert markdown to Lexical JSON')
+  }
+
+  return serialized
+}
+
+function normalizeNoteContent(content?: string): string {
+  const raw = (content ?? '').trim()
+  if (!raw) return getEmptyEditorStateJson()
+  if (isLexicalEditorStateJson(raw)) return raw
+  return markdownToLexicalJson(raw)
+}
+
+function maybeMigrateNoteContent(note: Note): Note {
+  const normalizedContent = normalizeNoteContent(note.content)
+  if (normalizedContent === note.content) return note
+
+  const db = getDatabase()
+  db.prepare('UPDATE notes SET content = ? WHERE id = ?').run(normalizedContent, note.id)
+  return {
+    ...note,
+    content: normalizedContent
+  }
+}
+
 /**
  * List all notes, ordered by updated_at DESC
  */
@@ -30,7 +98,8 @@ export function listNotes(): Note[] {
     SELECT * FROM notes
     ORDER BY updated_at DESC
   `)
-  return stmt.all() as Note[]
+  const rows = stmt.all() as Note[]
+  return rows.map(maybeMigrateNoteContent)
 }
 
 /**
@@ -39,7 +108,9 @@ export function listNotes(): Note[] {
 export function getNote(id: string): Note | null {
   const db = getDatabase()
   const stmt = db.prepare('SELECT * FROM notes WHERE id = ?')
-  return (stmt.get(id) as Note) || null
+  const note = (stmt.get(id) as Note) || null
+  if (!note) return null
+  return maybeMigrateNoteContent(note)
 }
 
 /**
@@ -51,7 +122,7 @@ export function createNote(input: CreateNoteInput): Note {
   const note: Note = {
     id: randomUUID(),
     title: input.title,
-    content: input.content || '',
+    content: normalizeNoteContent(input.content),
     source_document_id: input.source_document_id || null,
     created_at: now,
     updated_at: now
@@ -77,7 +148,7 @@ export function updateNote(id: string, input: UpdateNoteInput): Note | null {
   const updated: Note = {
     ...existing,
     title: input.title !== undefined ? input.title : existing.title,
-    content: input.content !== undefined ? input.content : existing.content,
+    content: input.content !== undefined ? normalizeNoteContent(input.content) : existing.content,
     updated_at: Date.now()
   }
 
@@ -121,5 +192,6 @@ export function getNotesForDocument(documentId: string): Note[] {
     WHERE source_document_id = ?
     ORDER BY updated_at DESC
   `)
-  return stmt.all(documentId) as Note[]
+  const rows = stmt.all(documentId) as Note[]
+  return rows.map(maybeMigrateNoteContent)
 }

@@ -8,15 +8,14 @@ import type { EditorState } from 'lexical'
 import { createNotesEditorCommands, getToolbarState } from './commands'
 import { NotesEditorContext } from './context'
 import { notesEditorPlugins, notesMarkdownTransformers } from './features'
-import { exportEditorToMarkdown, importMarkdownToEditor } from './markdown'
 import { notesEditorNodes, notesEditorTheme } from './theme'
 
 interface NotesEditorShellProps {
   noteId: string
-  initialMarkdown: string
+  initialContent: string // Lexical JSON or empty string
   placeholder?: string
   toolbar?: ReactNode
-  onMarkdownChange: (markdown: string) => void
+  onContentChange: (lexicalJson: string) => void // Changed from onMarkdownChange
 }
 
 const initialConfig = {
@@ -29,19 +28,25 @@ const initialConfig = {
 }
 
 function NotesEditorRuntime({
-  initialMarkdown,
+  initialContent,
   placeholder = '开始输入内容...',
   toolbar,
-  onMarkdownChange,
+  onContentChange,
 }: Omit<NotesEditorShellProps, 'noteId'>) {
   const [editor] = useLexicalComposerContext()
   const [toolbarState, setToolbarState] = useState(() => getToolbarState(editor))
   const commands = useMemo(() => createNotesEditorCommands(editor), [editor])
 
   useEffect(() => {
-    editor.update(() => {
-      importMarkdownToEditor(initialMarkdown)
-    })
+    // Load initial content (Lexical JSON or empty)
+    if (initialContent) {
+      try {
+        const editorState = editor.parseEditorState(initialContent)
+        editor.setEditorState(editorState)
+      } catch (error) {
+        console.warn('[NotesEditor] Failed to parse initial content, starting empty:', error)
+      }
+    }
 
     setToolbarState(getToolbarState(editor))
 
@@ -51,9 +56,9 @@ function NotesEditorRuntime({
   }, [editor])
 
   const handleChange = (editorState: EditorState) => {
-    editorState.read(() => {
-      onMarkdownChange(exportEditorToMarkdown(editorState))
-    })
+    // Export as Lexical JSON
+    const json = JSON.stringify(editorState.toJSON())
+    onContentChange(json)
   }
 
   const { HistoryPlugin, ListPlugin, LinkPlugin, MarkdownShortcutPlugin } = notesEditorPlugins

@@ -1,7 +1,6 @@
-import { HeadingNode, QuoteNode } from '@lexical/rich-text'
-import { ListNode, ListItemNode } from '@lexical/list'
-import { CodeNode, CodeHighlightNode } from '@lexical/code'
-import { LinkNode } from '@lexical/link'
+import { notesEditorNodes } from '@/shared/editor/config'
+
+export { notesEditorNodes }
 
 export const notesEditorTheme = {
   paragraph: 'notes-paragraph',
@@ -50,13 +49,3 @@ export const notesEditorTheme = {
     variable: 'notes-token-variable',
   },
 }
-
-export const notesEditorNodes = [
-  HeadingNode,
-  QuoteNode,
-  ListNode,
-  ListItemNode,
-  CodeNode,
-  CodeHighlightNode,
-  LinkNode,
-]

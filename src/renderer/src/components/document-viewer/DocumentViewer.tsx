@@ -9,6 +9,7 @@ import {
 } from "../../store";
 import PdfViewer from "./PdfViewer";
 import MarkdownViewer from "./MarkdownViewer";
+import NoteViewer from "./NoteViewer";
 import SelectionPopover from "./SelectionPopover";
 import HypotrochoidLoader from "../ui/HypotrochoidLoader";
 
@@ -81,6 +82,8 @@ export default function DocumentViewer({ documentId }: DocumentViewerProps) {
       <div className="flex-1 min-h-0 overflow-hidden">
         {fileType === "pdf" ? (
           <PdfViewer content={content as ArrayBuffer} />
+        ) : fileType === "note" ? (
+          <NoteViewer content={content as string} />
         ) : (
           <MarkdownViewer content={content as string} />
         )}

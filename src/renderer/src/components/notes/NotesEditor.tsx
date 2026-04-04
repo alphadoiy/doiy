@@ -1,9 +1,11 @@
-import { Circle, Check, AlertCircle, LoaderCircle } from 'lucide-react'
+import { Circle, Check } from 'lucide-react'
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useSelector } from '@xstate/react'
+import HypotrochoidLoader from '../ui/HypotrochoidLoader'
 import {
   getNotesWorkflowStatus,
   selectCurrentNote,
-  selectNotesError,
+  selectHasUnsavedChanges,
   selectNotesIsLoading,
   type NotesWorkflowActorRef,
   type NotesWorkflowSnapshot,
@@ -12,58 +14,60 @@ import {
 import NotesToolbar from './NotesToolbar'
 import { NotesEditorShell } from './editor/NotesEditorShell'
 
+type SaveStatus = 'unsaved' | 'saving' | 'saved'
+
 interface SaveStatusIndicatorProps {
-  status: 'idle' | 'loading' | 'dirty' | 'saving' | 'saved' | 'error'
-  errorMessage: string | null
+  status: SaveStatus
 }
 
 interface NotesEditorHeaderProps {
   title: string
-  saveStatus: 'idle' | 'loading' | 'dirty' | 'saving' | 'saved' | 'error'
-  errorMessage: string | null
+  saveStatus: SaveStatus | null
   onTitleChange: (title: string) => void
 }
 
-function SaveStatusIndicator({ status, errorMessage }: SaveStatusIndicatorProps) {
-  if (status === 'idle') return null
+function SaveStatusIndicator({ status }: SaveStatusIndicatorProps) {
+  const prefersReducedMotion = useReducedMotion()
+  const transition = prefersReducedMotion
+    ? { duration: 0 }
+    : { duration: 0.18, ease: [0.22, 1, 0.36, 1] as const }
 
   return (
-    <div className="flex items-center gap-2 px-4 py-2 text-xs text-[var(--on-surface-variant)]">
-      {status === 'loading' && (
-        <>
-          <LoaderCircle size={12} className="animate-spin" />
-          <span>加载中...</span>
-        </>
-      )}
-      {status === 'dirty' && (
-        <>
-          <Circle size={12} />
-          <span>未保存</span>
-        </>
-      )}
-      {status === 'saving' && (
-        <>
-          <Circle size={12} className="animate-pulse" />
-          <span>保存中...</span>
-        </>
-      )}
-      {status === 'saved' && (
-        <>
-          <Check size={12} className="text-green-500" />
-          <span>已保存</span>
-        </>
-      )}
-      {status === 'error' && (
-        <>
-          <AlertCircle size={12} className="text-red-500" />
-          <span>{errorMessage || '保存失败'}</span>
-        </>
-      )}
+    <div className="flex h-6 min-w-[112px] items-center justify-end">
+      <AnimatePresence initial={false} mode="wait">
+        <motion.div
+          key={status}
+          initial={prefersReducedMotion ? { opacity: 1 } : { opacity: 0, y: 2 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={prefersReducedMotion ? { opacity: 0 } : { opacity: 0, y: -2 }}
+          transition={transition}
+          className="flex items-center gap-2 text-xs text-[var(--on-surface-variant)]"
+        >
+          {status === 'unsaved' && (
+            <>
+              <Circle size={12} className="shrink-0" />
+              <span>未保存</span>
+            </>
+          )}
+          {status === 'saving' && (
+            <>
+              <HypotrochoidLoader size={12} decorative className="!gap-0" />
+              <span>保存中...</span>
+            </>
+          )}
+          {status === 'saved' && (
+            <>
+              <Check size={12} className="shrink-0 text-green-500" />
+              <span>已保存</span>
+            </>
+          )}
+        </motion.div>
+      </AnimatePresence>
     </div>
   )
 }
 
-function NotesEditorHeader({ title, saveStatus, errorMessage, onTitleChange }: NotesEditorHeaderProps) {
+function NotesEditorHeader({ title, saveStatus, onTitleChange }: NotesEditorHeaderProps) {
   return (
     <div className="border-b border-[var(--kb-border)] bg-[var(--surface)]">
       <input
@@ -75,7 +79,7 @@ function NotesEditorHeader({ title, saveStatus, errorMessage, onTitleChange }: N
       />
       <div className="flex items-center justify-between px-4 pb-2">
         <NotesToolbar />
-        <SaveStatusIndicator status={saveStatus} errorMessage={errorMessage} />
+        {saveStatus ? <SaveStatusIndicator status={saveStatus} /> : null}
       </div>
     </div>
   )
@@ -85,38 +89,41 @@ interface NotesEditorProps {
   workflowRef: NotesWorkflowActorRef
 }
 
+function resolveSaveStatus(
+  workflowStatus: ReturnType<typeof getNotesWorkflowStatus>,
+  hasUnsavedChanges: boolean,
+): SaveStatus {
+  if (workflowStatus === 'saving') return 'saving'
+  if (hasUnsavedChanges) return 'unsaved'
+  return 'saved'
+}
+
 export default function NotesEditor({ workflowRef }: NotesEditorProps) {
   const currentNote = useNotesStore(selectCurrentNote)
   const isLoading = useNotesStore(selectNotesIsLoading)
-  const storeError = useNotesStore(selectNotesError)
+  const hasUnsavedChanges = useNotesStore(selectHasUnsavedChanges)
   const updateDraft = useNotesStore((s) => s.updateDraft)
-  const saveStatus = useSelector(workflowRef, (state: NotesWorkflowSnapshot) =>
+  const workflowStatus = useSelector(workflowRef, (state: NotesWorkflowSnapshot) =>
     getNotesWorkflowStatus(String(state.value)),
   )
-  const workflowErrorMessage = useSelector(
-    workflowRef,
-    (state: NotesWorkflowSnapshot) => state.context.errorMessage,
-  )
-
-  const effectiveSaveStatus = isLoading ? 'loading' : saveStatus
-  const errorMessage = workflowErrorMessage ?? storeError
 
   if (!currentNote) return null
+
+  const saveStatus = isLoading ? null : resolveSaveStatus(workflowStatus, hasUnsavedChanges)
 
   return (
     <div className="flex-1 flex flex-col">
       <NotesEditorShell
         noteId={currentNote.id}
-        initialMarkdown={currentNote.content}
-        onMarkdownChange={(markdown) => {
-          updateDraft({ content: markdown })
+        initialContent={currentNote.content}
+        onContentChange={(lexicalJson) => {
+          updateDraft({ content: lexicalJson })
           workflowRef.send({ type: 'EDIT_CONTENT' })
         }}
         toolbar={
           <NotesEditorHeader
             title={currentNote.title}
-            saveStatus={effectiveSaveStatus}
-            errorMessage={errorMessage}
+            saveStatus={saveStatus}
             onTitleChange={(title) => {
               updateDraft({ title })
               workflowRef.send({ type: 'EDIT_TITLE' })
