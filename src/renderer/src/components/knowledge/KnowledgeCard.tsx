@@ -17,12 +17,14 @@ interface KnowledgeCardProps {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function getTagStyle(fileType: "pdf" | "md"): { bg: string; text: string; label: string } {
+function getTagStyle(fileType: "pdf" | "md" | "note"): { bg: string; text: string; label: string } {
   switch (fileType) {
     case "pdf":
       return { bg: "rgba(239, 68, 68, 0.15)", text: "#f87171", label: "PDF" };
     case "md":
       return { bg: "rgba(168, 85, 247, 0.15)", text: "#c084fc", label: "Markdown" };
+    case "note":
+      return { bg: "rgba(99, 102, 241, 0.15)", text: "#818cf8", label: "笔记" };
     default:
       return { bg: "rgba(255,255,255,0.08)", text: "#a8a29e", label: "文件" };
   }
@@ -146,6 +148,7 @@ export default function KnowledgeCard({
   const showRealThumbnail = thumbnailUrl && !thumbnailError;
   const showGenerating = doc?.thumbnailStatus === "generating";
   const showFailed = doc?.thumbnailStatus === "failed";
+  const thumbnailImageClassName = "h-full w-full object-cover object-center";
 
   return (
     <div
@@ -194,7 +197,7 @@ export default function KnowledgeCard({
               <img
                 src={thumbnailUrl}
                 alt={displayName}
-                className="h-full w-full object-cover object-top"
+                className={thumbnailImageClassName}
                 onError={() => setThumbnailError(true)}
               />
             ) : showGenerating ? (
