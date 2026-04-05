@@ -1,57 +1,58 @@
 # Doiy 技术文档导航
 
-本目录用于把 `PRD.md` 的产品需求，落到可执行的工程架构与开发规范。
+本目录按“权威规范 + 迭代记录”组织，避免历史记录与当前规范混杂。
 
-## 文档清单
+## 目录结构
 
-1. [Cherry Studio 架构借鉴分析](./cherry-studio-architecture-analysis.md)
-   - 分析 Cherry Studio 的工程分层、模块组织、可借鉴能力和避坑点。
+- [architecture/](./architecture/)
+  - [Doiy 目标架构与模块设计](./architecture/doiy-target-architecture.md)
+  - [Cherry Studio 架构借鉴分析](./architecture/cherry-studio-architecture-analysis.md)
 
-2. [Doiy 目标架构与模块设计](./doiy-target-architecture.md)
-   - 给出当前项目到 MVP 的分层架构、目录建议、核心模块职责和里程碑。
+- [references/](./references/)
+  - [IPC Contract（当前实现）](./references/ipc-contract.md)
+  - [模块职责边界](./references/module-responsibilities.md)
 
-3. [技术文档优化方案](./tech-doc-optimization-plan.md)
-   - 说明现有文档缺口，并给出逐步补齐的文档体系与模板。
+- [guides/](./guides/)
+  - [开发指南](./guides/development.md)
 
-4. [重构实施记录与复盘（2026-03-29）](./refactor-summary-2026-03-29.md)
-   - 记录 electron-vite 架构重构、IPC 统一协议、服务层拆分的具体改动与经验教训。
+- [plans/](./plans/)
+  - [技术文档优化方案](./plans/tech-doc-optimization-plan.md)
+  - [CSS 到 Tailwind 迁移计划](./plans/css-to-tailwind-migration-plan.md)
+  - [Notes 功能方案（2026-04-03）](./plans/notes-feature-plan-2026-04-03.md)
 
-5. [首页开发实施记录（2026-03-31）](./homepage-dev-2026-03-31.md)
-   - 记录 ShinyText 品牌标题、Lexical 输入框、icon-only 侧边栏、macOS vibrancy 透明化的实现过程。
+- [iterations/2026-03/](./iterations/2026-03/)
+  - [重构实施记录与复盘（2026-03-29）](./iterations/2026-03/refactor-summary-2026-03-29.md)
+  - [首页开发实施记录（2026-03-31）](./iterations/2026-03/homepage-dev-2026-03-31.md)
+  - [UI 改进与 Tailwind 迁移实施记录（2026-03-31）](./iterations/2026-03/ui-tailwind-migration-2026-03-31.md)
 
-6. [UI 改进与 Tailwind 迁移实施记录（2026-03-31）](./ui-tailwind-migration-2026-03-31.md)
-   - 记录引入 Tailwind CSS v4、删除全部独立 CSS 文件、代码质量优化的过程与关键决策。
+- [iterations/2026-04/](./iterations/2026-04/)
+  - [知识库页面开发记录（2026-04-01）](./iterations/2026-04/knowledge-page-dev-2026-04-01.md)
+  - [Zustand 状态管理调整（2026-04-01）](./iterations/2026-04/zustand-state-management-2026-04-01.md)
+  - [文件上传功能记录（2026-04-01）](./iterations/2026-04/file-upload-feature-2026-04-01.md)
+  - [缩略图重构记录（2026-04-01）](./iterations/2026-04/knowledge-thumbnail-refactor-2026-04-01.md)
+  - [文件夹卡片 UI 记录（2026-04-01）](./iterations/2026-04/knowledge-folder-card-ui-2026-04-01.md)
+  - [知识库 Tailwind 迁移记录（2026-04-02）](./iterations/2026-04/knowledge-tailwind-migration-2026-04-02.md)
+  - [Hypotrochoid Loader 记录（2026-04-02）](./iterations/2026-04/hypotrochoid-loader-2026-04-02.md)
+  - [文档查看器记录（2026-04-02）](./iterations/2026-04/document-viewer-2026-04-02.md)
+  - [Notes 编辑器架构评审（2026-04-03）](./iterations/2026-04/notes-editor-architecture-review-2026-04-03.md)
+  - [Notes XState 重构记录（2026-04-03）](./iterations/2026-04/notes-xstate-refactor-2026-04-03.md)
+  - [Notes 实施总结（2026-04-03）](./iterations/2026-04/notes-implementation-summary-2026-04-03.md)
+  - [Notes 侧栏上下文操作（2026-04-04）](./iterations/2026-04/notes-sidebar-context-actions-2026-04-04.md)
 
-7. [Notes 编辑器架构评审（2026-04-03）](./notes-editor-architecture-review-2026-04-03.md)
-   - 对照 tiptap 架构评估当前 Notes 编辑器分层与扩展能力，并给出演进建议。
+- [archive/](./archive/)
+  - 历史归档与已替代内容
+
+## 文档生命周期
+
+- `references/`、`architecture/`：当前权威信息（优先阅读）
+- `guides/`：开发与协作流程
+- `plans/`：方案设计与计划
+- `iterations/`：按时间归档的实施记录（保留历史）
 
 ## 建议阅读顺序
 
-1. 先读 `PRD.md`（产品范围和验收口径）
-2. 再读 `cherry-studio-architecture-analysis.md`（借鉴依据）
-3. 再读 `doiy-target-architecture.md`（工程落地设计）
-4. 按时间顺序阅读实施记录，了解各阶段演进：
-   - `refactor-summary-2026-03-29.md`
-   - `homepage-dev-2026-03-31.md`
-   - `ui-tailwind-migration-2026-03-31.md`
-5. 参考 `guides/development.md` 了解当前开发环境与样式规范
-
-## 与当前代码对应关系
-
-```
-src/
-  main/index.ts               # 主进程入口
-  preload/index.ts            # contextBridge 桥接
-  renderer/
-    index.html                # 渲染层入口（含 Google Fonts）
-    src/
-      App.tsx                 # 主界面：topbar + sidebar + workspace
-      styles.css              # 全局 CSS（精简版，仅保留 token / drag / 伪元素 / keyframes）
-      components/
-        home/HomePage.tsx     # 首页
-        home/ChatInput.tsx    # Lexical 输入框
-        ui/ShinyText/         # 闪光文字动画
-  types/electron.d.ts         # window.workbench 类型声明
-```
-
-下一阶段建议按「对话消息流 → Engine Manager → SQLite 持久化」顺序推进。
+1. `PRD.md`（产品目标）
+2. [architecture/doiy-target-architecture.md](./architecture/doiy-target-architecture.md)
+3. [references/ipc-contract.md](./references/ipc-contract.md)
+4. [guides/development.md](./guides/development.md)
+5. 按 `iterations/YYYY-MM` 阅读对应阶段实施记录

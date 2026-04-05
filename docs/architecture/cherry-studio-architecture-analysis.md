@@ -122,5 +122,5 @@ Cherry Studio 的 `docs/` 至少包含：
 
 以上三点已经在本仓库新增文档中落地为可执行方案，详见：
 
-- `docs/doiy-target-architecture.md`
-- `docs/tech-doc-optimization-plan.md`
+- `docs/architecture/doiy-target-architecture.md`
+- `docs/plans/tech-doc-optimization-plan.md`

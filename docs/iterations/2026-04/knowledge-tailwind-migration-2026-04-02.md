@@ -1,6 +1,6 @@
 # Knowledge CSS → Tailwind 迁移记录（2026-04-02）
 
-本次根据 `docs/css-to-tailwind-migration-plan.md` 对知识库页面进行 Tailwind 迁移，覆盖如下组件：
+本次根据 `docs/plans/css-to-tailwind-migration-plan.md` 对知识库页面进行 Tailwind 迁移，覆盖如下组件：
 
 - `KnowledgeModal.tsx`
 - `KnowledgeCard.tsx`

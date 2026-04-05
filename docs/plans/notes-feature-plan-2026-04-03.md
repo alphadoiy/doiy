@@ -506,9 +506,9 @@ Notes 区域建议保持：
 
 ### Docs
 
-- `docs/笔记功能实现-2026-04-03.md`
+- `docs/plans/notes-feature-plan-2026-04-03.md`
 - `docs/references/ipc-contract.md`
-- 如涉及架构边界变化：`docs/doiy-target-architecture.md`
+- 如涉及架构边界变化：`docs/architecture/doiy-target-architecture.md`
 
 ---
 

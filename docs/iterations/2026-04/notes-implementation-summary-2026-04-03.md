@@ -7,7 +7,7 @@
 
 ## 实施内容
 
-基于 `docs/笔记功能实现-2026-04-03.md` 的调研文档，完成了独立笔记功能的全栈实现。
+基于 `docs/plans/notes-feature-plan-2026-04-03.md` 的调研文档，完成了独立笔记功能的全栈实现。
 
 ---
 
@@ -235,7 +235,7 @@
 - `src/renderer/src/components/notes/NotesToolbar.tsx` - 工具栏组件
 
 #### 文档
-- `docs/笔记功能实施总结-2026-04-03.md` - 本文档
+- `docs/iterations/2026-04/notes-implementation-summary-2026-04-03.md` - 本文档
 
 ### 修改文件
 

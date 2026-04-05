@@ -171,4 +171,4 @@ doiy/
 该设计已满足现阶段可维护性目标。  
 后续若要进一步对齐 tiptap 的扩展架构，建议引入 `Extension Registry`：统一声明并注册 nodes、plugins、commands、transformers，避免功能增长后出现多点手工拼接。
 
-详见：`docs/notes-editor-architecture-review-2026-04-03.md`
+详见：`docs/iterations/2026-04/notes-editor-architecture-review-2026-04-03.md`
