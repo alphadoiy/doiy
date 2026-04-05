@@ -5,7 +5,7 @@ export {
   selectIsElectronEnv,
   selectIsDark,
 } from "./useWindowStore";
-export type { WindowControlAction } from "./useWindowStore";
+export type { WindowControlAction } from "@/shared/ipc";
 
 export {
   useTabStore,
@@ -18,26 +18,18 @@ export {
 export type { Tab, SidebarItemId } from "./useTabStore";
 
 export {
-  useKnowledgeStore,
-  selectCurrentFolderId,
-  selectViewMode,
-  selectSearchQuery,
-  selectCanGoBack,
-  selectCanGoForward,
-  selectFolderTree,
-  selectDocuments,
-  selectCurrentFolder,
-  selectIsLoading,
-  selectError,
-  findChildrenFolders,
-  buildBreadcrumb,
-} from "./useKnowledgeStore";
-export type {
-  ViewMode,
-  Folder,
-  FolderWithChildren,
-  Document,
-} from "./useKnowledgeStore";
+  useKnowledgeDataStore,
+} from "./useKnowledgeDataStore";
+export {
+  useKnowledgeNavigationStore,
+} from "./useKnowledgeNavigationStore";
+export {
+  useKnowledgeUIStore,
+} from "./useKnowledgeUIStore";
+export {
+  useKnowledgeActionsStore,
+} from "./useKnowledgeActionsStore";
+
 
 export {
   useDocumentViewerStore,
@@ -62,6 +54,7 @@ export {
   selectNotesList,
   selectIsLoading as selectNotesIsLoading,
   selectNotesError,
+  selectHasUnsavedChanges,
 } from "./useNotesStore";
 
 export {
@@ -76,6 +69,19 @@ export type {
   NotesWorkflowActorRef,
   NotesWorkflowSnapshot,
 } from "./notesWorkflowMachine";
+
+export {
+  findChildrenFolders,
+  buildBreadcrumb,
+} from "./useKnowledgeStore";
+export type {
+  ViewMode,
+} from "./useKnowledgeUIStore";
+export type {
+  Folder,
+  FolderWithChildren,
+  Document,
+} from "./useKnowledgeDataStore";
 
 export {
   hasCurrentNoteInStore,

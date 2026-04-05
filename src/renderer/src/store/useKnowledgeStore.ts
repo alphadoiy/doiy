@@ -1,41 +1,14 @@
 import { create } from "zustand";
+import type {
+  Document,
+  Folder,
+  FolderWithChildren,
+  ThumbnailStatusChangedPayload,
+} from "@/shared/ipc";
+export type { Document, Folder, FolderWithChildren } from "@/shared/ipc";
 
 // ── Types (matching electron.d.ts) ────────────────────────────────────────────
-
 export type ViewMode = "grid" | "list";
-
-export interface Folder {
-  id: string;
-  name: string;
-  parentId: string | null;
-  createdAt: number;
-  updatedAt: number;
-  itemCount?: number; // 文件夹统计信息（可选，仅在列表时提供）
-}
-
-export interface FolderWithChildren extends Folder {
-  children: FolderWithChildren[];
-}
-
-export interface Document {
-  id: string;
-  originalName: string;
-  fileType: "pdf" | "md";
-  fileSize: number;
-  storagePath: string;
-  folderId: string;
-  createdAt: number;
-  updatedAt: number;
-  thumbnailPath?: string | null;
-  thumbnailStatus?: "pending" | "generating" | "ready" | "failed";
-}
-
-type ThumbnailStatusChangedPayload = {
-  documentId: string;
-  folderId: string;
-  status: "ready" | "failed";
-};
-
 interface HistoryEntry {
   folderId: string;
 }
@@ -85,6 +58,7 @@ interface KnowledgeActions {
   deleteDocument: (documentId: string) => Promise<void>;
   renameDocument: (documentId: string, newName: string) => Promise<void>;
   createDocumentFromText: (folderId: string, originalName: string, content: string) => Promise<Document | null>;
+  createDocumentFromNote: (noteId: string, folderId: string) => Promise<Document | null>;
 
   // Chat
   submitQuery: (text: string) => void;
@@ -479,6 +453,31 @@ export const useKnowledgeStore = create<KnowledgeState & KnowledgeActions>(
 
       try {
         const res = await api.createDocumentFromText(folderId, originalName, content);
+        if (!res.ok) {
+          set({ error: res.error.message });
+          return null;
+        }
+
+        const document = res.data.document;
+        const { currentFolderId } = get();
+        if (currentFolderId === folderId) {
+          await get().loadDocuments(folderId);
+        }
+
+        return document;
+      } catch (e) {
+        const msg = e instanceof Error ? e.message : "Unknown error";
+        set({ error: msg });
+        return null;
+      }
+    },
+
+    createDocumentFromNote: async (noteId, folderId) => {
+      const api = window.workbench;
+      if (!api) return null;
+
+      try {
+        const res = await api.createDocumentFromNote(noteId, folderId);
         if (!res.ok) {
           set({ error: res.error.message });
           return null;

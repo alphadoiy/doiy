@@ -1,18 +1,9 @@
 import { create } from "zustand";
+import type { SidebarItemId, Tab } from "@/shared/ipc";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
-export type SidebarItemId = "knowledge" | "notes" | "settings";
-
-export type Tab = {
-  id: string;
-  title: string;
-  active?: boolean;
-  /** Which sidebar item this tab belongs to (undefined = home/generic) */
-  sidebarId?: SidebarItemId;
-  /** Document ID for viewer tabs */
-  viewerDocId?: string;
-};
+export type { SidebarItemId, Tab } from "@/shared/ipc";
 
 interface TabState {
   tabs: Tab[];
@@ -23,10 +14,10 @@ interface TabActions {
   addTab: () => Promise<void>;
   closeTab: (id: string) => Promise<void>;
   /** Click a sidebar item: reuse existing tab of this type, or create one */
-  handleSidebarClick: (sidebarId: SidebarItemId) => void;
+  handleSidebarClick: (sidebarId: SidebarItemId) => Promise<void>;
   handleTabContextMenu: (tabId: string) => Promise<void>;
   /** Open a document in a new viewer tab */
-  openDocumentInTab: (documentId: string, documentName: string) => void;
+  openDocumentInTab: (documentId: string, documentName: string) => Promise<void>;
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -81,19 +72,19 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
   addTab: async () => {
     if (!window.workbench) return;
 
-    const result = await window.workbench.newTab();
+    const { tabs } = get();
+    const title = `新建标签 ${tabs.length - 1}`;
+    const result = await window.workbench.newTab({ title });
     if (!result.ok) {
       console.error("[useTabStore] newTab failed:", result.error);
       return;
     }
-    const { tabId } = result.data;
-    const { tabs } = get();
-    const title = `新建标签 ${tabs.length - 1}`;
 
+    const { tab } = result.data;
     set((state) => ({
       tabs: [
         ...state.tabs.map((t) => ({ ...t, active: false })),
-        { id: tabId, title, active: true },
+        { ...tab, active: true },
       ],
     }));
   },
@@ -119,7 +110,7 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
     });
   },
 
-  handleSidebarClick: (sidebarId) => {
+  handleSidebarClick: async (sidebarId) => {
     const { tabs } = get();
     const activeTab = selectActiveTab({ tabs });
 
@@ -135,16 +126,29 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
       return;
     }
 
-    // Create a new dedicated tab
+    if (!window.workbench) {
+      const label = SIDEBAR_LABELS[sidebarId] ?? sidebarId;
+      const newTab: Tab = {
+        id: `tab-${sidebarId}-${Date.now()}`,
+        title: label,
+        active: true,
+        sidebarId,
+      };
+      set({
+        tabs: [...tabs.map((t) => ({ ...t, active: false })), newTab],
+      });
+      return;
+    }
+
     const label = SIDEBAR_LABELS[sidebarId] ?? sidebarId;
-    const newTab: Tab = {
-      id: `tab-${sidebarId}-${Date.now()}`,
-      title: label,
-      active: true,
-      sidebarId,
-    };
+    const result = await window.workbench.newTab({ title: label, sidebarId });
+    if (!result.ok) {
+      console.error("[useTabStore] newTab(sidebar) failed:", result.error);
+      return;
+    }
+
     set({
-      tabs: [...tabs.map((t) => ({ ...t, active: false })), newTab],
+      tabs: [...tabs.map((t) => ({ ...t, active: false })), { ...result.data.tab, active: true }],
     });
   },
 
@@ -174,7 +178,7 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
     }
   },
 
-  openDocumentInTab: (documentId: string, documentName: string) => {
+  openDocumentInTab: async (documentId: string, documentName: string) => {
     const { tabs } = get();
 
     // Check if this document is already open in a tab
@@ -186,16 +190,31 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
       return;
     }
 
-    // Create a new viewer tab
-    const newTab: Tab = {
-      id: `tab-viewer-${documentId}-${Date.now()}`,
+    if (!window.workbench) {
+      const newTab: Tab = {
+        id: `tab-viewer-${documentId}-${Date.now()}`,
+        title: documentName,
+        active: true,
+        viewerDocId: documentId,
+      };
+
+      set({
+        tabs: [...tabs.map((t) => ({ ...t, active: false })), newTab],
+      });
+      return;
+    }
+
+    const result = await window.workbench.newTab({
       title: documentName,
-      active: true,
       viewerDocId: documentId,
-    };
+    });
+    if (!result.ok) {
+      console.error("[useTabStore] newTab(viewer) failed:", result.error);
+      return;
+    }
 
     set({
-      tabs: [...tabs.map((t) => ({ ...t, active: false })), newTab],
+      tabs: [...tabs.map((t) => ({ ...t, active: false })), { ...result.data.tab, active: true }],
     });
   },
 }));

@@ -1,8 +1,7 @@
 import { create } from 'zustand'
+import type { WindowControlAction } from '@/shared/ipc'
 
 // ── Types ────────────────────────────────────────────────────────────────────
-
-export type WindowControlAction = 'minimize' | 'maximize_or_restore' | 'close'
 
 interface WindowState {
   isPinned: boolean

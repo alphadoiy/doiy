@@ -1,13 +1,6 @@
 import { create } from 'zustand'
-
-export interface Note {
-  id: string
-  title: string
-  content: string
-  source_document_id: string | null
-  created_at: number
-  updated_at: number
-}
+import type { IpcResponse, Note } from '@/shared/ipc'
+export type { Note } from '@/shared/ipc'
 
 type NotesStoreError = { message: string }
 
@@ -78,7 +71,7 @@ type StoreSet = {
   (partial: Partial<NotesState & NotesActions> | ((state: NotesState & NotesActions) => Partial<NotesState & NotesActions>)): void
 }
 
-type ApiResult<T> = { ok: true; data: T; error: null } | { ok: false; data: null; error: { code: string; message: string } }
+type ApiResult<T> = IpcResponse<T>
 
 async function handleCreate(
   set: StoreSet,
@@ -256,3 +249,8 @@ export const selectCurrentNote = (s: NotesState & NotesActions) => s.currentNote
 export const selectNotesList = (s: NotesState & NotesActions) => s.notes
 export const selectIsLoading = (s: NotesState & NotesActions) => s.isLoading
 export const selectNotesError = (s: NotesState & NotesActions) => s.error
+export const selectHasUnsavedChanges = (s: NotesState & NotesActions) => {
+  if (!s.currentNote) return false
+  if (!s.persistedNote) return true
+  return s.currentNote.title !== s.persistedNote.title || s.currentNote.content !== s.persistedNote.content
+}

@@ -2,7 +2,7 @@ import { create } from "zustand";
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
-export type FileType = "pdf" | "md";
+export type FileType = "pdf" | "md" | "note";
 
 export interface ViewerDocument {
   id: string;
