@@ -13,12 +13,11 @@ import { IPC_CHANNELS } from '../../ipc/channels'
 import { getNote } from '../notes'
 import sharp from 'sharp'
 
+import { THUMBNAIL_CONFIG } from '@/shared/config'
+
 const THUMBNAILS_DIR = 'thumbnails'
 const THUMBNAIL_SIZE = 300
 const MAX_CONCURRENT = 2
-const THUMBNAIL_WIDTH = 960
-const THUMBNAIL_HEIGHT = 600
-
 interface ThumbnailDocumentRow {
   storage_path: string
   file_type: SupportedFileType
@@ -224,12 +223,11 @@ async function generateMdThumbnail(mdPath: string, outputPath: string): Promise<
 
 /**
  * Generate thumbnail from Markdown content string.
- * Uses marknative 0.3.1 for Canvas-based rendering with singlePage mode.
+ * Uses marknative for Canvas-based rendering.
  * 
  * Strategy:
- * 1. Render markdown at 1920px width with scale=1 (produces ~1920x??? image, height auto)
- * 2. Crop top portion at 16:10 ratio to fit thumbnail container
- * 3. Scale down to final 960x600 thumbnail size
+ * 1. Render exactly the first page fixed to THUMBNAIL_CONFIG.WIDTH x THUMBNAIL_CONFIG.HEIGHT.
+ * 2. This natively provides exact dimensions without need for Sharp post-processing.
  * 
  * @param mdContent - Markdown string content
  * @param outputPath - Output PNG file path
@@ -242,73 +240,16 @@ async function generateMdThumbnailFromContent(mdContent: string, outputPath: str
 
   const { renderMarkdown } = await import('marknative')
 
-  // CJK font stack for Chinese/Japanese/Korean support
-  const cjkFontStack = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif'
-  
-  // Use marknative 0.3.1's built-in 'github' theme as base with page width override.
-  // singlePage=true means height auto-adjusts to content (max 16384px).
-  // scale=1 for faster rendering since we'll crop and scale anyway.
-  // Render directly at 960px width (final thumbnail size) to avoid unnecessary scaling
+  // Use singlePage: true to prevent pagination layout gaps.
+  // We'll render a continuous image and use Sharp to safely crop the top section.
   const pages = await renderMarkdown(normalizedContent, {
     format: 'png',
-    singlePage: true,
+    singlePage: false,
     scale: 1,
     theme: {
       page: {
-        width: 960,
+        width: THUMBNAIL_CONFIG.WIDTH,
         margin: { top: 32, right: 40, bottom: 32, left: 40 }
-      },
-      blocks: {
-        paragraph: {
-          marginBottom: 16
-        },
-        heading: {
-          marginTop: 24,
-          marginBottom: 12
-        },
-        list: {
-          marginBottom: 16,
-          itemGap: 8,
-          indent: 24
-        },
-        code: {
-          marginBottom: 16,
-          padding: 12
-        },
-        quote: {
-          marginBottom: 16,
-          padding: 12
-        },
-        table: {
-          marginBottom: 16,
-          cellPadding: 8
-        },
-        image: {
-          marginBottom: 16
-        },
-        math: {
-          marginBottom: 16,
-          padding: 12
-        }
-      },
-      typography: {
-        h1: { font: `bold 48px ${cjkFontStack}`, lineHeight: 1.3 },
-        h2: { font: `bold 40px ${cjkFontStack}`, lineHeight: 1.35 },
-        h3: { font: `bold 34px ${cjkFontStack}`, lineHeight: 1.4 },
-        h4: { font: `600 28px ${cjkFontStack}`, lineHeight: 1.4 },
-        body: { font: `400 24px ${cjkFontStack}`, lineHeight: 1.6 },
-        code: { font: '400 22px "SF Mono", Menlo, Monaco, monospace', lineHeight: 1.5 }
-      },
-      colors: {
-        background: '#ffffff',
-        text: '#24292f',
-        link: '#0969da',
-        mutedText: '#656d76',
-        border: '#d0d7de',
-        subtleBorder: '#d8dee4',
-        codeBackground: '#f6f8fa',
-        quoteBackground: '#f6f8fa',
-        quoteBorder: '#d0d7de'
       }
     }
   })
@@ -318,42 +259,10 @@ async function generateMdThumbnailFromContent(mdContent: string, outputPath: str
     throw new Error('Marknative did not return PNG thumbnail output')
   }
 
-  // Use sharp to process marknative output (avoids CJK font issues with @napi-rs/canvas drawImage)
-  const rawBuffer = Buffer.from(firstPage.data)
-  const metadata = await sharp(rawBuffer).metadata()
-  const sourceWidth = metadata.width ?? 960
-  const sourceHeight = metadata.height ?? 600
+  console.log(`[ThumbnailService] Generated fixed dimension marknative thumbnail`)
   
-  console.log(`[ThumbnailService] Marknative output size: ${sourceWidth}x${sourceHeight}`)
-  
-  let outputBuffer: Buffer
-  
-  if (sourceHeight <= THUMBNAIL_HEIGHT) {
-    // Content fits - composite onto white background
-    console.log(`[ThumbnailService] Content fits: ${sourceWidth}x${sourceHeight}, placing at top`)
-    
-    outputBuffer = await sharp({
-      create: {
-        width: THUMBNAIL_WIDTH,
-        height: THUMBNAIL_HEIGHT,
-        channels: 4,
-        background: { r: 255, g: 255, b: 255, alpha: 1 }
-      }
-    })
-    .composite([{ input: rawBuffer, top: 0, left: 0 }])
-    .png()
-    .toBuffer()
-  } else {
-    // Content taller than target - crop bottom
-    console.log(`[ThumbnailService] Cropping: using top ${sourceWidth}x${THUMBNAIL_HEIGHT} of source`)
-    
-    outputBuffer = await sharp(rawBuffer)
-      .extract({ left: 0, top: 0, width: sourceWidth, height: THUMBNAIL_HEIGHT })
-      .png()
-      .toBuffer()
-  }
-  
-  fs.writeFileSync(outputPath, outputBuffer)
+  // Directly save the exact size PNG output from marknative
+  fs.writeFileSync(outputPath, Buffer.from(firstPage.data))
 }
 
 

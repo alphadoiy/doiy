@@ -149,21 +149,20 @@ export default function KnowledgeCard({
   const showGenerating = doc?.thumbnailStatus === "generating";
   const showFailed = doc?.thumbnailStatus === "failed";
   // Thumbnail display strategy: object-cover + object-top to fill container, align to top
-  // Container uses 2:1 ratio (shorter than 16:10 source) to crop bottom padding
-  const thumbnailImageClassName = "h-full w-full object-cover object-top";
+  const thumbnailImageClassName = "absolute inset-0 h-full w-full object-cover object-top";
 
   return (
     <div
       data-kb-card="true"
-      className="kb-card group flex h-[178px] cursor-pointer select-none flex-col overflow-hidden rounded-[10px] border border-[var(--kb-card-border)] bg-[var(--kb-card)] transition-[transform,box-shadow,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-[var(--kb-card-border-hover)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.2)] active:scale-[0.98]"
+      className="kb-card group flex w-full cursor-pointer select-none flex-col overflow-hidden rounded-[10px] border border-[var(--kb-card-border)] bg-[var(--kb-card)] transition-[transform,box-shadow,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-[var(--kb-card-border-hover)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.2)] active:scale-[0.98]"
       onClick={handleClick}
       onContextMenu={(e) => onContextMenu(e, item)}
     >
       {isFolder ? (
         // 文件夹卡片：上下两部分结构
         <>
-          {/* 上半部分：图标 + 名称 - 固定高度 120px */}
-          <div className="flex h-[120px] flex-col items-center justify-center gap-3.5 px-4 pb-4 pt-6">
+          {/* 上半部分：图标 + 名称 - 锁定 4:3 比例 */}
+          <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-3.5 px-4 pb-4 pt-6">
             <div
               className="flex h-[72px] w-[72px] flex-shrink-0 items-center justify-center rounded-[14px] transition-transform duration-[180ms] ease-out group-hover:scale-105 [&>svg]:opacity-45"
               style={{ background: thumbnailBg }}
@@ -176,7 +175,7 @@ export default function KnowledgeCard({
           </div>
 
           {/* 下半部分：内容数量 + 更新时间 - 固定高度 58px */}
-          <div className="flex h-[58px] flex-col gap-[7px] border-t border-[var(--kb-border)] bg-[rgba(0,0,0,0.12)] px-3.5 py-3 backdrop-brightness-95">
+          <div className="flex h-[58px] shrink-0 flex-col gap-[7px] border-t border-[var(--kb-border)] bg-[rgba(0,0,0,0.12)] px-3.5 py-3 backdrop-brightness-95">
             <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--on-surface)] [&>svg]:shrink-0 [&>svg]:opacity-65">
               <Files size={12} />
               <span>{folder!.itemCount ?? 0} 项</span>
@@ -189,9 +188,9 @@ export default function KnowledgeCard({
       ) : (
         // 文档卡片：保持原有布局
         <>
-          {/* 缩略图区域 - 固定高度 120px */}
+          {/* 缩略图区域 - 锁定 4:3 比例 */}
           <div
-            className="relative flex h-[120px] w-full items-center justify-center overflow-hidden"
+            className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden"
             style={{ background: thumbnailBg }}
           >
             {showRealThumbnail ? (
@@ -222,7 +221,7 @@ export default function KnowledgeCard({
           </div>
 
           {/* 底部信息区域 - 固定高度 58px */}
-          <div className="flex h-[58px] flex-col gap-1.5 border-t border-[var(--kb-border)] bg-[rgba(0,0,0,0.12)] px-3 py-2 backdrop-brightness-95">
+          <div className="flex h-[58px] shrink-0 flex-col gap-1.5 border-t border-[var(--kb-border)] bg-[rgba(0,0,0,0.12)] px-3 py-2 backdrop-brightness-95">
             <div
               className="truncate text-[12.5px] leading-[1.45] font-medium text-[var(--on-surface)]"
               title={displayName}

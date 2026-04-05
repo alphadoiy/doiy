@@ -388,7 +388,7 @@ export default function KnowledgeGrid() {
       onDragLeave={handleDragLeave}
       onDrop={handleDrop}
     >
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(172px,1fr))] gap-4">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-4">
         {filteredItems.map((item) => (
           <KnowledgeCard
             key={item.type === "folder" ? `f-${item.data.id}` : `d-${item.data.id}`}
