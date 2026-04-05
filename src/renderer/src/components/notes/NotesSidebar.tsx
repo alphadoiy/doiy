@@ -3,7 +3,12 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from 'react'
 import { formatDistance } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
-import { selectFolderTree, useKnowledgeStore, useNotesStore, type FolderWithChildren } from '../../store'
+import {
+  useKnowledgeActionsStore,
+  useKnowledgeDataStore,
+  useNotesStore,
+  type FolderWithChildren,
+} from '../../store'
 import KnowledgeModal from '../knowledge/KnowledgeModal'
 
 interface NotesSidebarProps {
@@ -15,7 +20,6 @@ interface NoteContextMenuState {
   y: number
   noteId: string
   noteTitle: string
-  noteContent: string
 }
 
 interface RenameDialogState {
@@ -31,9 +35,9 @@ export default function NotesSidebar({ onSelectNote }: NotesSidebarProps) {
   const deleteNote = useNotesStore((s) => s.deleteNote)
   const renameNote = useNotesStore((s) => s.renameNote)
 
-  const folderTree = useKnowledgeStore(selectFolderTree)
-  const loadFolders = useKnowledgeStore((s) => s.loadFolders)
-  const createDocumentFromText = useKnowledgeStore((s) => s.createDocumentFromText)
+  const folderTree = useKnowledgeDataStore((s) => s.folderTree)
+  const loadFolders = useKnowledgeActionsStore((s) => s.loadFolders)
+  const createDocumentFromNote = useKnowledgeActionsStore((s) => s.createDocumentFromNote)
 
   const prefersReducedMotion = useReducedMotion()
   const menuRef = useRef<HTMLDivElement>(null)
@@ -66,7 +70,7 @@ export default function NotesSidebar({ onSelectNote }: NotesSidebarProps) {
 
   const handleOpenContextMenu = (
     event: ReactMouseEvent,
-    note: { id: string; title: string; content: string },
+    note: { id: string; title: string },
   ) => {
     event.preventDefault()
     event.stopPropagation()
@@ -81,18 +85,13 @@ export default function NotesSidebar({ onSelectNote }: NotesSidebarProps) {
       y,
       noteId: note.id,
       noteTitle: note.title || '无标题',
-      noteContent: note.content || '',
     })
   }
 
   const handleAddToKnowledge = async (folderId: string) => {
     if (!contextMenu) return
 
-    const document = await createDocumentFromText(
-      folderId,
-      contextMenu.noteTitle,
-      contextMenu.noteContent,
-    )
+    const document = await createDocumentFromNote(contextMenu.noteId, folderId)
 
     if (document) {
       closeContextMenu()
@@ -163,7 +162,7 @@ export default function NotesSidebar({ onSelectNote }: NotesSidebarProps) {
             whileHover={prefersReducedMotion ? undefined : { scale: 1.015 }}
             whileTap={prefersReducedMotion ? undefined : { scale: 0.985 }}
             transition={itemTransition}
-            className="no-drag flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--kb-border)] bg-[color-mix(in_srgb,var(--kb-card)_80%,var(--on-surface)_20%)] px-3 py-2 text-sm font-medium text-[var(--on-surface)] transition-colors hover:bg-[color-mix(in_srgb,var(--kb-card)_72%,var(--on-surface)_28%)]"
+            className="no-drag flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--kb-border)] bg-[var(--kb-card)] px-3 py-2 text-sm font-medium text-[var(--on-surface)] transition-[background-color,border-color,color] duration-150 hover:border-[var(--kb-card-border-hover)] hover:bg-[var(--kb-hover)]"
           >
             <Plus size={16} />
             <span>新建笔记</span>
@@ -204,16 +203,16 @@ export default function NotesSidebar({ onSelectNote }: NotesSidebarProps) {
                           onSelectNote(note.id)
                         }
                       }}
-                      className={`group no-drag relative mb-1 flex w-full box-border items-start gap-2 overflow-hidden rounded-lg border p-3 text-left transition-[background-color,border-color] duration-200 ${
+                      className={`group no-drag relative mb-1 flex w-full box-border items-start gap-2 overflow-hidden rounded-lg border p-3 text-left transition-[background-color,border-color] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--kb-accent)]/30 ${
                         isActive
-                          ? 'border-[var(--kb-border)] bg-transparent'
-                          : 'border-transparent bg-transparent hover:border-[var(--kb-border)]/70 hover:bg-[var(--kb-card)]'
+                          ? 'border-transparent bg-transparent'
+                          : 'border-transparent bg-transparent hover:border-[var(--kb-card-border-hover)] hover:bg-[var(--kb-hover)]'
                       }`}
                     >
                       {isActive && (
                         <motion.div
                           layoutId="active-note-bg"
-                          className="pointer-events-none absolute inset-0 rounded-lg border border-[var(--kb-border)] bg-[color-mix(in_srgb,var(--kb-card)_86%,var(--on-surface)_14%)]"
+                          className="pointer-events-none absolute inset-0 rounded-lg bg-[var(--kb-active)]"
                           transition={layoutTransition}
                         />
                       )}
@@ -227,11 +226,6 @@ export default function NotesSidebar({ onSelectNote }: NotesSidebarProps) {
                             locale: zhCN,
                           })}
                         </div>
-                        {note.content && (
-                          <div className="mt-1 line-clamp-2 text-xs text-[var(--on-surface-variant)] opacity-80">
-                            {note.content.slice(0, 100)}
-                          </div>
-                        )}
                       </div>
                       <button
                         type="button"
@@ -240,8 +234,8 @@ export default function NotesSidebar({ onSelectNote }: NotesSidebarProps) {
                           event.stopPropagation()
                           void handleDeleteNote(note.id)
                         }}
-                        className={`relative z-10 mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-transparent text-[var(--on-surface-variant)] transition-all hover:border-[var(--kb-border)] hover:bg-[var(--kb-card)] hover:text-[var(--on-surface)] ${
-                          isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100'
+                        className={`relative z-10 mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md border border-transparent text-[var(--on-surface-variant)] transition-all hover:border-[var(--kb-card-border-hover)] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)] focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--kb-accent)]/30 ${
+                          isActive ? 'opacity-100' : 'opacity-0 group-hover:opacity-100 group-focus-within:opacity-100'
                         }`}
                       >
                         <Trash2 size={14} />
@@ -258,7 +252,7 @@ export default function NotesSidebar({ onSelectNote }: NotesSidebarProps) {
       {contextMenu && (
         <div
           ref={menuRef}
-          className="fixed z-[1100] min-w-[180px] rounded-lg border border-[var(--kb-menu-border)] bg-[var(--kb-menu-bg)] p-1 shadow-[0_8px_32px_rgba(0,0,0,0.3),0_2px_8px_rgba(0,0,0,0.15)] [animation:menu-in_120ms_ease-out] backdrop-blur-[20px] backdrop-saturate-[1.6]"
+          className="fixed z-[1100] min-w-[180px] rounded-lg border border-[var(--kb-menu-border)] bg-[var(--kb-menu-bg)] p-1 shadow-[0_8px_32px_rgba(0,0,0,0.3),0_2px_8px_rgba(0,0,0,0.15)] [animation:menu-in_120ms_ease-out]"
           style={{ left: contextMenu.x, top: contextMenu.y }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -287,7 +281,7 @@ export default function NotesSidebar({ onSelectNote }: NotesSidebarProps) {
               <ChevronRight size={14} className="opacity-70" />
             </button>
 
-            <div className="pointer-events-none absolute top-[-4px] left-full z-[1101] ml-1 w-[220px] rounded-lg border border-[var(--kb-menu-border)] bg-[var(--kb-menu-bg)] p-1 opacity-0 shadow-[0_8px_32px_rgba(0,0,0,0.3),0_2px_8px_rgba(0,0,0,0.15)] backdrop-blur-[20px] backdrop-saturate-[1.6] transition-opacity duration-100 group-hover/add-to-kb:pointer-events-auto group-hover/add-to-kb:opacity-100">
+            <div className="pointer-events-none absolute top-[-4px] left-full z-[1101] ml-1 w-[220px] rounded-lg border border-[var(--kb-menu-border)] bg-[var(--kb-menu-bg)] p-1 opacity-0 shadow-[0_8px_32px_rgba(0,0,0,0.3),0_2px_8px_rgba(0,0,0,0.15)] transition-opacity duration-100 group-hover/add-to-kb:pointer-events-auto group-hover/add-to-kb:opacity-100">
               {folderTree.length === 0 ? (
                 <div className="px-2.5 py-[7px] text-[12px] text-[var(--on-surface-variant)] opacity-70">
                   暂无文件夹
@@ -302,7 +296,7 @@ export default function NotesSidebar({ onSelectNote }: NotesSidebarProps) {
 
           <button
             type="button"
-            className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[#ef4444] transition-[background,color] duration-75 hover:bg-[rgba(239,68,68,0.1)]"
+            className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--kb-danger-fg)] transition-[background,color] duration-75 hover:bg-[var(--kb-danger-bg)]"
             onClick={() => {
               void handleDeleteNote(contextMenu.noteId)
               closeContextMenu()
