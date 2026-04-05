@@ -1,11 +1,11 @@
 import { ChevronRight, Folder, FolderOpen, Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import {
-  useKnowledgeStore,
-  selectCurrentFolderId,
-  selectFolderTree,
+  useKnowledgeActionsStore,
+  useKnowledgeDataStore,
+  useKnowledgeNavigationStore,
   type FolderWithChildren,
-} from "../../store/useKnowledgeStore";
+} from "../../store";
 import KnowledgeTreeContextMenu from "./KnowledgeTreeContextMenu";
 import KnowledgeModal from "./KnowledgeModal";
 
@@ -18,12 +18,12 @@ interface ContextMenuState {
 }
 
 export default function KnowledgeTree() {
-  const currentFolderId = useKnowledgeStore(selectCurrentFolderId);
-  const folderTree = useKnowledgeStore(selectFolderTree);
-  const navigateTo = useKnowledgeStore((s) => s.navigateTo);
-  const createFolder = useKnowledgeStore((s) => s.createFolder);
-  const renameFolder = useKnowledgeStore((s) => s.renameFolder);
-  const deleteFolder = useKnowledgeStore((s) => s.deleteFolder);
+  const currentFolderId = useKnowledgeNavigationStore((s) => s.currentFolderId);
+  const folderTree = useKnowledgeDataStore((s) => s.folderTree);
+  const navigateTo = useKnowledgeActionsStore((s) => s.navigateTo);
+  const createFolder = useKnowledgeActionsStore((s) => s.createFolder);
+  const renameFolder = useKnowledgeActionsStore((s) => s.renameFolder);
+  const deleteFolder = useKnowledgeActionsStore((s) => s.deleteFolder);
 
   // Local UI state: which folder nodes are expanded in the tree
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());

@@ -10,10 +10,10 @@ import RichInput from "../ui/RichInput";
 import KnowledgeGrid from "./KnowledgeGrid";
 import KnowledgeToolbar from "./KnowledgeToolbar";
 import KnowledgeTree from "./KnowledgeTree";
-import { useKnowledgeStore } from "../../store";
+import { useKnowledgeActionsStore } from "../../store/useKnowledgeActionsStore";
 
 export default function KnowledgePage() {
-  const submitQuery = useKnowledgeStore((s) => s.submitQuery);
+  const submitQuery = useKnowledgeActionsStore((s) => s.submitQuery);
 
   return (
     <div className="flex h-full min-h-0">

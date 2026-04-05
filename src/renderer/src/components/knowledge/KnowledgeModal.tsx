@@ -4,13 +4,17 @@ interface KnowledgeModalProps {
   open: boolean;
   title: string;
   description?: ReactNode;
+  content?: ReactNode;
   inputValue?: string;
   inputPlaceholder?: string;
   onInputChange?: (value: string) => void;
   onInputEnter?: () => void;
   confirmText: string;
   confirmVariant?: "primary" | "danger";
+  confirmDisabled?: boolean;
+  confirmLoading?: boolean;
   cancelText?: string;
+  maxWidthClassName?: string;
   onConfirm: () => void;
   onCancel: () => void;
 }
@@ -19,17 +23,23 @@ export default function KnowledgeModal({
   open,
   title,
   description,
+  content,
   inputValue,
   inputPlaceholder,
   onInputChange,
   onInputEnter,
   confirmText,
   confirmVariant = "primary",
+  confirmDisabled = false,
+  confirmLoading = false,
   cancelText = "取消",
+  maxWidthClassName = "max-w-[420px]",
   onConfirm,
   onCancel,
 }: KnowledgeModalProps) {
   if (!open) return null;
+
+  const isDanger = confirmVariant === "danger";
 
   return (
     <div
@@ -37,7 +47,7 @@ export default function KnowledgeModal({
       onClick={onCancel}
     >
       <div
-        className="w-[calc(100vw-32px)] max-w-[420px] rounded-xl border border-[var(--kb-menu-border)] bg-[var(--kb-menu-bg)] p-4 shadow-[0_20px_40px_rgba(0,0,0,0.25),0_4px_12px_rgba(0,0,0,0.12)]"
+        className={`w-[calc(100vw-32px)] ${maxWidthClassName} rounded-xl border border-[var(--kb-menu-border)] bg-[var(--kb-menu-bg)] p-4 shadow-[0_20px_40px_rgba(0,0,0,0.25),0_4px_12px_rgba(0,0,0,0.12)]`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-3 text-[15px] font-semibold text-[var(--on-surface)]">
@@ -51,7 +61,7 @@ export default function KnowledgeModal({
             value={inputValue}
             onChange={(e) => onInputChange(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Enter") onInputEnter?.();
+              if (e.key === "Enter" && !confirmDisabled && !confirmLoading) onInputEnter?.();
               if (e.key === "Escape") onCancel();
             }}
             placeholder={inputPlaceholder}
@@ -64,22 +74,26 @@ export default function KnowledgeModal({
           </div>
         )}
 
+        {content && <div className="mb-3">{content}</div>}
+
         <div className="mt-3.5 flex justify-end gap-2">
           <button
-            className="h-8 cursor-pointer rounded-lg bg-[var(--kb-hover)] px-3 text-[13px] text-[var(--on-surface)] transition-colors hover:bg-[var(--kb-active)]"
+            className="h-8 cursor-pointer rounded-lg bg-[var(--kb-hover)] px-3 text-[13px] text-[var(--on-surface)] transition-colors hover:bg-[var(--kb-active)] disabled:cursor-default disabled:opacity-60"
             onClick={onCancel}
+            disabled={confirmLoading}
           >
             {cancelText}
           </button>
           <button
-            className={`h-8 cursor-pointer rounded-lg px-3 text-[13px] transition-colors ${
-              confirmVariant === "danger"
-                ? "bg-[rgba(239,68,68,0.12)] text-[#ef4444] hover:bg-[rgba(239,68,68,0.18)]"
+            className={`h-8 cursor-pointer rounded-lg px-3 text-[13px] transition-colors disabled:cursor-default disabled:opacity-60 ${
+              isDanger
+                ? "bg-[var(--kb-danger-bg)] text-[var(--kb-danger-fg)] hover:opacity-90"
                 : "bg-[var(--kb-accent)] text-white hover:opacity-90"
             }`}
             onClick={onConfirm}
+            disabled={confirmDisabled || confirmLoading}
           >
-            {confirmText}
+            {confirmLoading ? "处理中..." : confirmText}
           </button>
         </div>
       </div>

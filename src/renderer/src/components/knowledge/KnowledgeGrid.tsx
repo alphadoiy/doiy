@@ -4,20 +4,18 @@ import {
   Trash2,
   ExternalLink,
   FolderOpen,
-  NotebookPen,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  useKnowledgeStore,
-  selectSearchQuery,
-  selectIsLoading,
-  selectCurrentFolderId,
+  useKnowledgeActionsStore,
+  useKnowledgeDataStore,
+  useKnowledgeNavigationStore,
+  useKnowledgeUIStore,
   findChildrenFolders,
   type Folder,
   type Document,
-} from "../../store/useKnowledgeStore";
+} from "../../store";
 import { useTabStore } from "../../store/useTabStore";
-import { useNotesStore } from "../../store/useNotesStore";
 import KnowledgeCard, { type CardItem } from "./KnowledgeCard";
 import KnowledgeModal from "./KnowledgeModal";
 
@@ -28,16 +26,11 @@ interface ContextMenuState {
 }
 
 export default function KnowledgeGrid() {
-  const folderTree = useKnowledgeStore((s) => s.folderTree);
-  const documents = useKnowledgeStore((s) => s.documents);
-  const currentFolderId = useKnowledgeStore(selectCurrentFolderId);
+  const folderTree = useKnowledgeDataStore((s) => s.folderTree);
+  const documents = useKnowledgeDataStore((s) => s.documents);
+  const currentFolderId = useKnowledgeNavigationStore((s) => s.currentFolderId);
 
-  // Tab store for opening documents in new tabs
   const openDocumentInTab = useTabStore((s) => s.openDocumentInTab);
-  const handleSidebarClick = useTabStore((s) => s.handleSidebarClick);
-
-  // Notes store for creating notes from documents
-  const createNoteFromDocument = useNotesStore((s) => s.createNoteFromDocument);
 
   const items = useMemo(() => {
     const result: Array<{ type: "folder"; data: Folder } | { type: "document"; data: Document }> = [];
@@ -53,16 +46,16 @@ export default function KnowledgeGrid() {
 
     return result;
   }, [folderTree, documents, currentFolderId]);
-  const searchQuery = useKnowledgeStore(selectSearchQuery);
-  const isLoading = useKnowledgeStore(selectIsLoading);
-  const navigateTo = useKnowledgeStore((s) => s.navigateTo);
-  const createFolder = useKnowledgeStore((s) => s.createFolder);
-  const uploadDocuments = useKnowledgeStore((s) => s.uploadDocuments);
-  const setError = useKnowledgeStore((s) => s.setError);
-  const deleteFolder = useKnowledgeStore((s) => s.deleteFolder);
-  const deleteDocument = useKnowledgeStore((s) => s.deleteDocument);
-  const loadFolders = useKnowledgeStore((s) => s.loadFolders);
-  const error = useKnowledgeStore((s) => s.error);
+  const searchQuery = useKnowledgeUIStore((s) => s.searchQuery);
+  const isLoading = useKnowledgeDataStore((s) => s.isLoading);
+  const navigateTo = useKnowledgeActionsStore((s) => s.navigateTo);
+  const createFolder = useKnowledgeActionsStore((s) => s.createFolder);
+  const uploadDocuments = useKnowledgeActionsStore((s) => s.uploadDocuments);
+  const setError = useKnowledgeActionsStore((s) => s.setError);
+  const deleteFolder = useKnowledgeActionsStore((s) => s.deleteFolder);
+  const deleteDocument = useKnowledgeActionsStore((s) => s.deleteDocument);
+  const loadFolders = useKnowledgeActionsStore((s) => s.loadFolders);
+  const error = useKnowledgeDataStore((s) => s.error);
 
   // Local UI state
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -79,7 +72,7 @@ export default function KnowledgeGrid() {
 
   // Subscribe thumbnail completion/failure events and refresh current folder docs.
   useEffect(() => {
-    const unsubscribe = useKnowledgeStore.getState().subscribeThumbnailUpdates();
+    const unsubscribe = useKnowledgeActionsStore.getState().subscribeThumbnailUpdates();
     return () => {
       unsubscribe();
     };
@@ -184,7 +177,7 @@ export default function KnowledgeGrid() {
 
       // Get file paths - note: in Electron, we can access path
       const filePaths = supportedFiles.map((f) => (f as File & { path: string }).path);
-      const uploadFromPaths = useKnowledgeStore.getState().uploadFromPaths;
+      const uploadFromPaths = useKnowledgeActionsStore.getState().uploadFromPaths;
       if (!currentFolderId) {
         setError("请先创建并选择一个文件夹，然后再上传文件。");
         return;
@@ -224,15 +217,6 @@ export default function KnowledgeGrid() {
     setDeleteDialogItem(null);
   }, [deleteDialogItem, deleteDocument, deleteFolder]);
 
-  const handleCreateNoteFromDocument = useCallback(async () => {
-    if (!contextMenu?.targetItem || contextMenu.targetItem.type !== 'document') return;
-    const doc = contextMenu.targetItem.data;
-    const noteTitle = `${doc.originalName} 的笔记`;
-    await createNoteFromDocument(doc.id, noteTitle);
-    setContextMenu(null);
-    // 跳转到笔记页面
-    handleSidebarClick('notes');
-  }, [contextMenu, createNoteFromDocument, handleSidebarClick]);
 
   const renderContextMenu = () => {
     if (!contextMenu) return null;
@@ -272,13 +256,6 @@ export default function KnowledgeGrid() {
                 >
                   <ExternalLink size={15} />
                   打开
-                </button>
-                <button
-                  className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
-                  onClick={handleCreateNoteFromDocument}
-                >
-                  <NotebookPen size={15} />
-                  创建笔记
                 </button>
               </>
             )}
