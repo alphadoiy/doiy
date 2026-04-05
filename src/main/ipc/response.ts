@@ -1,22 +1,11 @@
-export type IpcError = {
-  code: string
-  message: string
-  details?: unknown
-}
+import type { IpcFailure, IpcSuccess } from '@/shared/ipc'
 
-export type IpcSuccess<T> = {
-  ok: true
-  data: T
-  error: null
-}
-
-export type IpcFailure = {
-  ok: false
-  data: null
-  error: IpcError
-}
-
-export type IpcResponse<T> = IpcSuccess<T> | IpcFailure
+export type {
+  IpcError,
+  IpcSuccess,
+  IpcFailure,
+  IpcResponse
+} from '@/shared/ipc'
 
 export function ok<T>(data: T): IpcSuccess<T> {
   return { ok: true, data, error: null }

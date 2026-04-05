@@ -26,6 +26,7 @@ export const IPC_CHANNELS = {
   knowledgeRenameDocument: 'knowledge:rename-document',
   knowledgeReadDocumentContent: 'knowledge:read-document-content',
   knowledgeCreateDocumentFromText: 'knowledge:create-document-from-text',
+  knowledgeCreateDocumentFromNote: 'knowledge:create-document-from-note',
 
   // Thumbnails
   getThumbnailPath: 'thumbnail:get-path',
@@ -41,6 +42,3 @@ export const IPC_CHANNELS = {
   notesGetForDocument: 'notes:get-for-document'
 } as const
 
-export type WindowControlAction = 'minimize' | 'maximize_or_restore' | 'close'
-
-export type TabContextMenuAction = 'reload' | 'close' | 'close-others' | 'close-right' | null

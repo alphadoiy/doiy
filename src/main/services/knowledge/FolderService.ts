@@ -1,22 +1,11 @@
 import { v4 as uuidv4 } from 'uuid'
 import { getDatabase } from '../database'
+import type { Folder, FolderWithChildren } from '@/shared/ipc'
 
-// ── Types ─────────────────────────────────────────────────────────────────────
-
-export interface Folder {
-  id: string
-  name: string
-  parentId: string | null
-  createdAt: number
-  updatedAt: number
-}
+export type { Folder, FolderWithChildren } from '@/shared/ipc'
 
 export interface FolderWithStats extends Folder {
   itemCount: number // 直接子项（文件夹 + 文档）数量
-}
-
-export interface FolderWithChildren extends Folder {
-  children: FolderWithChildren[]
 }
 
 interface FolderRow {
@@ -234,17 +223,17 @@ function getDescendantFolderIds(folderId: string): string[] {
  */
 export function getFolderStats(folderId: string): { itemCount: number } {
   const db = getDatabase()
-  
+
   // Count direct child folders
   const folderCount = (
     db.prepare('SELECT COUNT(*) as count FROM folders WHERE parent_id = ?').get(folderId) as { count: number }
   ).count
-  
+
   // Count documents in this folder
   const documentCount = (
     db.prepare('SELECT COUNT(*) as count FROM documents WHERE folder_id = ?').get(folderId) as { count: number }
   ).count
-  
+
   return { itemCount: folderCount + documentCount }
 }
 

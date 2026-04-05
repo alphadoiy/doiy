@@ -11,6 +11,7 @@ import { getDatabase } from '../database'
 import { getFullFilePath, type SupportedFileType } from '../files'
 import { IPC_CHANNELS } from '../../ipc/channels'
 import { getNote } from '../notes'
+import sharp from 'sharp'
 
 const THUMBNAILS_DIR = 'thumbnails'
 const THUMBNAIL_SIZE = 300
@@ -183,28 +184,24 @@ async function generatePdfThumbnail(pdfPath: string, outputPath: string): Promis
     })
     const pdfDoc = await loadingTask.promise
     const page = await pdfDoc.getPage(1)
+    const targetWidth = 800
     const viewport = page.getViewport({ scale: 1 })
-    const scale = THUMBNAIL_SIZE / Math.max(viewport.width, viewport.height)
+    const scale = targetWidth / viewport.width
     const scaledViewport = page.getViewport({ scale })
     const sourceCanvas = createCanvas(scaledViewport.width, scaledViewport.height)
+    
+    // Fill with white background
+    const ctx = sourceCanvas.getContext('2d')
+    ctx.fillStyle = '#ffffff'
+    ctx.fillRect(0, 0, scaledViewport.width, scaledViewport.height)
 
     await page.render({
-      // pdfjs-dist 在 Node 环境下可使用 @napi-rs/canvas，但其 render 参数类型仍声明为 DOM HTMLCanvasElement。
-      // 这里在库边界做一次局部类型适配，避免把断言扩散到业务逻辑中。
       canvas: sourceCanvas as unknown as HTMLCanvasElement,
-      viewport: scaledViewport
+      viewport: scaledViewport,
+      background: 'white'
     }).promise
 
-    const targetCanvas = createCanvas(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT)
-    const targetCtx = targetCanvas.getContext('2d')
-    targetCtx.fillStyle = '#f7f7f8'
-    targetCtx.fillRect(0, 0, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT)
-
-    const offsetX = (THUMBNAIL_WIDTH - scaledViewport.width) / 2
-    const offsetY = (THUMBNAIL_HEIGHT - scaledViewport.height) / 2
-    targetCtx.drawImage(sourceCanvas, offsetX, offsetY)
-
-    const buffer = targetCanvas.toBuffer('image/png')
+    const buffer = sourceCanvas.toBuffer('image/png')
     fs.writeFileSync(outputPath, buffer)
     await pdfDoc.destroy()
   } catch (error) {
@@ -227,8 +224,12 @@ async function generateMdThumbnail(mdPath: string, outputPath: string): Promise<
 
 /**
  * Generate thumbnail from Markdown content string.
- * Used for in-memory Markdown rendering (e.g., from Lexical notes).
- * Uses marknative (https://github.com/liyown/marknative) for Canvas-based rendering.
+ * Uses marknative 0.3.1 for Canvas-based rendering with singlePage mode.
+ * 
+ * Strategy:
+ * 1. Render markdown at 1920px width with scale=1 (produces ~1920x??? image, height auto)
+ * 2. Crop top portion at 16:10 ratio to fit thumbnail container
+ * 3. Scale down to final 960x600 thumbnail size
  * 
  * @param mdContent - Markdown string content
  * @param outputPath - Output PNG file path
@@ -241,52 +242,73 @@ async function generateMdThumbnailFromContent(mdContent: string, outputPath: str
 
   const { renderMarkdown } = await import('marknative')
 
+  // CJK font stack for Chinese/Japanese/Korean support
+  const cjkFontStack = '"PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans CJK SC", sans-serif'
+  
+  // Use marknative 0.3.1's built-in 'github' theme as base with page width override.
+  // singlePage=true means height auto-adjusts to content (max 16384px).
+  // scale=1 for faster rendering since we'll crop and scale anyway.
+  // Render directly at 960px width (final thumbnail size) to avoid unnecessary scaling
   const pages = await renderMarkdown(normalizedContent, {
     format: 'png',
     singlePage: true,
+    scale: 1,
     theme: {
       page: {
-        width: THUMBNAIL_WIDTH,
-        height: THUMBNAIL_HEIGHT,
-        margin: {
-          top: 48,
-          right: 44,
-          bottom: 48,
-          left: 44
+        width: 960,
+        margin: { top: 32, right: 40, bottom: 32, left: 40 }
+      },
+      blocks: {
+        paragraph: {
+          marginBottom: 16
+        },
+        heading: {
+          marginTop: 24,
+          marginBottom: 12
+        },
+        list: {
+          marginBottom: 16,
+          itemGap: 8,
+          indent: 24
+        },
+        code: {
+          marginBottom: 16,
+          padding: 12
+        },
+        quote: {
+          marginBottom: 16,
+          padding: 12
+        },
+        table: {
+          marginBottom: 16,
+          cellPadding: 8
+        },
+        image: {
+          marginBottom: 16
+        },
+        math: {
+          marginBottom: 16,
+          padding: 12
         }
       },
       typography: {
-        h1: { font: '700 44px Inter, "Noto Sans CJK SC", sans-serif', lineHeight: 1.2 },
-        h2: { font: '650 34px Inter, "Noto Sans CJK SC", sans-serif', lineHeight: 1.24 },
-        h3: { font: '650 28px Inter, "Noto Sans CJK SC", sans-serif', lineHeight: 1.28 },
-        h4: { font: '600 24px Inter, "Noto Sans CJK SC", sans-serif', lineHeight: 1.32 },
-        body: { font: '500 22px Inter, "Noto Sans CJK SC", sans-serif', lineHeight: 1.5 },
-        code: { font: '500 20px "SF Mono", Menlo, monospace', lineHeight: 1.45 }
-      },
-      blocks: {
-        paragraph: { marginBottom: 20 },
-        heading: { marginTop: 10, marginBottom: 16 },
-        list: { marginBottom: 16, itemGap: 10, indent: 24 },
-        code: { marginBottom: 16, padding: 14 },
-        quote: { marginBottom: 16, padding: 14 },
-        table: { marginBottom: 16, cellPadding: 10 },
-        image: { marginBottom: 14 }
+        h1: { font: `bold 48px ${cjkFontStack}`, lineHeight: 1.3 },
+        h2: { font: `bold 40px ${cjkFontStack}`, lineHeight: 1.35 },
+        h3: { font: `bold 34px ${cjkFontStack}`, lineHeight: 1.4 },
+        h4: { font: `600 28px ${cjkFontStack}`, lineHeight: 1.4 },
+        body: { font: `400 24px ${cjkFontStack}`, lineHeight: 1.6 },
+        code: { font: '400 22px "SF Mono", Menlo, Monaco, monospace', lineHeight: 1.5 }
       },
       colors: {
-        background: '#f7f7f8',
-        text: '#2f2f33',
-        link: '#4f46e5',
-        mutedText: '#6b7280',
-        border: 'rgba(0, 0, 0, 0.12)',
-        subtleBorder: 'rgba(0, 0, 0, 0.08)',
-        codeBackground: 'rgba(0, 0, 0, 0.05)',
-        quoteBackground: 'rgba(0, 0, 0, 0.04)',
-        quoteBorder: 'rgba(0, 0, 0, 0.14)',
-        imageBackground: 'rgba(0, 0, 0, 0.05)',
-        imageAccent: 'rgba(0, 0, 0, 0.2)',
-        checkboxChecked: '#4f46e5',
-        checkboxCheckedMark: '#ffffff',
-        checkboxUnchecked: 'rgba(0, 0, 0, 0.22)'
+        background: '#ffffff',
+        text: '#24292f',
+        link: '#0969da',
+        mutedText: '#656d76',
+        border: '#d0d7de',
+        subtleBorder: '#d8dee4',
+        codeBackground: '#f6f8fa',
+        quoteBackground: '#f6f8fa',
+        quoteBorder: '#d0d7de'
       }
     }
   })
@@ -296,27 +318,42 @@ async function generateMdThumbnailFromContent(mdContent: string, outputPath: str
     throw new Error('Marknative did not return PNG thumbnail output')
   }
 
-  const { loadImage } = await import('@napi-rs/canvas')
-  const renderedImage = await loadImage(firstPage.data)
-  const targetCanvas = createCanvas(THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT)
-  const targetCtx = targetCanvas.getContext('2d')
-  targetCtx.fillStyle = '#f7f7f8'
-  targetCtx.fillRect(0, 0, THUMBNAIL_WIDTH, THUMBNAIL_HEIGHT)
-
-  const sourceWidth = renderedImage.width
-  const sourceHeight = renderedImage.height
-  if (sourceWidth <= 0 || sourceHeight <= 0) {
-    throw new Error(`Invalid rendered thumbnail size: ${sourceWidth}x${sourceHeight}`)
+  // Use sharp to process marknative output (avoids CJK font issues with @napi-rs/canvas drawImage)
+  const rawBuffer = Buffer.from(firstPage.data)
+  const metadata = await sharp(rawBuffer).metadata()
+  const sourceWidth = metadata.width ?? 960
+  const sourceHeight = metadata.height ?? 600
+  
+  console.log(`[ThumbnailService] Marknative output size: ${sourceWidth}x${sourceHeight}`)
+  
+  let outputBuffer: Buffer
+  
+  if (sourceHeight <= THUMBNAIL_HEIGHT) {
+    // Content fits - composite onto white background
+    console.log(`[ThumbnailService] Content fits: ${sourceWidth}x${sourceHeight}, placing at top`)
+    
+    outputBuffer = await sharp({
+      create: {
+        width: THUMBNAIL_WIDTH,
+        height: THUMBNAIL_HEIGHT,
+        channels: 4,
+        background: { r: 255, g: 255, b: 255, alpha: 1 }
+      }
+    })
+    .composite([{ input: rawBuffer, top: 0, left: 0 }])
+    .png()
+    .toBuffer()
+  } else {
+    // Content taller than target - crop bottom
+    console.log(`[ThumbnailService] Cropping: using top ${sourceWidth}x${THUMBNAIL_HEIGHT} of source`)
+    
+    outputBuffer = await sharp(rawBuffer)
+      .extract({ left: 0, top: 0, width: sourceWidth, height: THUMBNAIL_HEIGHT })
+      .png()
+      .toBuffer()
   }
-
-  const scale = Math.min(THUMBNAIL_WIDTH / sourceWidth, THUMBNAIL_HEIGHT / sourceHeight)
-  const drawWidth = Math.round(sourceWidth * scale)
-  const drawHeight = Math.round(sourceHeight * scale)
-  const offsetX = Math.floor((THUMBNAIL_WIDTH - drawWidth) / 2)
-  const offsetY = 0
-
-  targetCtx.drawImage(renderedImage, offsetX, offsetY, drawWidth, drawHeight)
-  fs.writeFileSync(outputPath, targetCanvas.toBuffer('image/png'))
+  
+  fs.writeFileSync(outputPath, outputBuffer)
 }
 
 
@@ -370,6 +407,14 @@ async function generateNoteThumbnail(_noteTitle: string, noteContent: string, ou
   }
 
   const markdown = lexicalJsonToMarkdown(noteContent)
+  console.log(`[ThumbnailService] Lexical JSON length: ${noteContent.length}`)
+  console.log(`[ThumbnailService] Converted Markdown length: ${markdown.length}`)
+  console.log(`[ThumbnailService] Markdown preview: ${markdown.slice(0, 200)}...`)
+  
+  if (!markdown.trim()) {
+    throw new Error('Lexical to Markdown conversion produced empty result')
+  }
+  
   await generateMdThumbnailFromContent(markdown, outputPath)
 }
 

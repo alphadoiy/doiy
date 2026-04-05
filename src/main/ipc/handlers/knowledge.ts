@@ -18,6 +18,7 @@ import {
   moveDocument,
   renameDocument,
   createDocumentFromText,
+  createDocumentFromNote,
   type Folder,
   type FolderWithChildren,
   type Document
@@ -73,6 +74,11 @@ interface RenameDocumentPayload {
 
 interface ReadDocumentContentPayload {
   documentId: string
+}
+
+interface CreateDocumentFromNotePayload {
+  noteId: string
+  folderId: string
 }
 
 interface CreateDocumentFromTextPayload {
@@ -313,6 +319,26 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'
         return fail('CREATE_DOCUMENT_FROM_TEXT_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeCreateDocumentFromNote,
+    (_event, payload?: CreateDocumentFromNotePayload) => {
+      if (!payload?.noteId) {
+        return fail('INVALID_PAYLOAD', 'Note ID is required.')
+      }
+      if (!payload?.folderId) {
+        return fail('INVALID_PAYLOAD', 'Folder ID is required.')
+      }
+
+      try {
+        const document = createDocumentFromNote(payload.noteId, payload.folderId)
+        return ok({ document })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('CREATE_DOCUMENT_FROM_NOTE_FAILED', msg)
       }
     }
   )

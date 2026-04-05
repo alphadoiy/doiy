@@ -2,27 +2,10 @@ import { randomUUID } from 'node:crypto'
 import { createEditor } from 'lexical'
 import { $convertFromMarkdownString } from '@lexical/markdown'
 import { notesEditorNodes, notesMarkdownTransformers } from '@/shared/editor/config'
+import type { CreateNoteInput, Note, UpdateNoteInput } from '@/shared/ipc'
 import { getDatabase } from '../database/DatabaseService'
 
-export interface Note {
-  id: string
-  title: string
-  content: string
-  source_document_id: string | null
-  created_at: number
-  updated_at: number
-}
-
-export interface CreateNoteInput {
-  title: string
-  content?: string
-  source_document_id?: string
-}
-
-export interface UpdateNoteInput {
-  title?: string
-  content?: string
-}
+export type { CreateNoteInput, Note, UpdateNoteInput } from '@/shared/ipc'
 
 let emptyEditorStateJsonCache: string | null = null
 

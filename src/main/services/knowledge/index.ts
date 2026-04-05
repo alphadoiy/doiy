@@ -27,6 +27,7 @@ export {
   moveDocument,
   renameDocument,
   createDocumentFromText,
+  createDocumentFromNote,
   openFileDialogAndUpload,
   type Document
 } from './DocumentService'

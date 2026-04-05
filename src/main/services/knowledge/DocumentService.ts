@@ -6,25 +6,13 @@ import {
   copyFileToStorage,
   deleteFileFromStorage,
   getFullFilePath,
-  type SupportedFileType
 } from '../files'
+import type { Document, SupportedFileType } from '@/shared/ipc'
 import { getFolderById } from './FolderService'
 import { addToQueue as addThumbnailToQueue, deleteThumbnail } from '../thumbnail'
+import { getNote } from '../notes'
 
-// ── Types ─────────────────────────────────────────────────────────────────────
-
-export interface Document {
-  id: string
-  originalName: string
-  fileType: SupportedFileType
-  fileSize: number
-  storagePath: string
-  folderId: string
-  createdAt: number
-  updatedAt: number
-  thumbnailPath?: string | null
-  thumbnailStatus?: 'pending' | 'generating' | 'ready' | 'failed'
-}
+export type { Document } from '@/shared/ipc'
 
 interface DocumentRow {
   id: string
@@ -99,12 +87,14 @@ export function getDocumentFilePath(doc: Document): string {
  */
 const MIME_TYPES: Record<SupportedFileType, string> = {
   pdf: 'application/pdf',
-  md: 'text/markdown'
+  md: 'text/markdown',
+  note: 'application/x-doiy-note'
 }
 
 /**
  * Read document content by ID.
- * Returns ArrayBuffer for binary files (PDF), string for text files (MD).
+ * Returns ArrayBuffer for binary files (PDF), string for text/note files.
+ * For 'note' type, content is read directly from the notes DB (storage_path = noteId).
  */
 export function readDocumentContent(id: string): { content: ArrayBuffer | string; mimeType: string } {
   const doc = getDocumentById(id)
@@ -112,8 +102,17 @@ export function readDocumentContent(id: string): { content: ArrayBuffer | string
     throw new Error(`Document not found: ${id}`)
   }
 
-  const filePath = getDocumentFilePath(doc)
   const mimeType = MIME_TYPES[doc.fileType]
+
+  if (doc.fileType === 'note') {
+    const note = getNote(doc.storagePath)
+    if (!note) {
+      throw new Error(`Linked note not found: ${doc.storagePath}`)
+    }
+    return { content: note.content, mimeType }
+  }
+
+  const filePath = getDocumentFilePath(doc)
 
   if (doc.fileType === 'pdf') {
     const buffer = fs.readFileSync(filePath)
@@ -206,6 +205,9 @@ export function createDocumentFromText(
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(id, finalOriginalName, 'md', stats.size, storagePath, folderId, now, now)
 
+  // Add to thumbnail generation queue (async, non-blocking)
+  addThumbnailToQueue(id)
+
   return {
     id,
     originalName: finalOriginalName,
@@ -290,6 +292,48 @@ export function renameDocument(id: string, newName: string): Document {
   )
 
   return { ...doc, originalName: newName, updatedAt: now }
+}
+
+/**
+ * Create a document record linked to an existing note.
+ * No file is written to disk; storage_path stores the note ID as a reference.
+ */
+export function createDocumentFromNote(noteId: string, folderId: string): Document {
+  const db = getDatabase()
+
+  const folder = getFolderById(folderId)
+  if (!folder) {
+    throw new Error(`Folder not found: ${folderId}`)
+  }
+
+  const note = getNote(noteId)
+  if (!note) {
+    throw new Error(`Note not found: ${noteId}`)
+  }
+
+  const id = uuidv4()
+  const now = Date.now()
+  const originalName = (note.title || '未命名笔记').trim() || '未命名笔记'
+
+  db.prepare(`
+    INSERT INTO documents (id, original_name, file_type, file_size, storage_path, folder_id, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, originalName, 'note', note.content.length, noteId, folderId, now, now)
+
+  addThumbnailToQueue(id)
+
+  return {
+    id,
+    originalName,
+    fileType: 'note',
+    fileSize: note.content.length,
+    storagePath: noteId,
+    folderId,
+    createdAt: now,
+    updatedAt: now,
+    thumbnailPath: null,
+    thumbnailStatus: 'pending'
+  }
 }
 
 // ── Dialog Integration ────────────────────────────────────────────────────────

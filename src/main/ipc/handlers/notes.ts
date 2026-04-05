@@ -2,7 +2,7 @@ import type { IpcMain } from 'electron'
 import { IPC_CHANNELS } from '../channels'
 import { fail, ok } from '../response'
 import * as NoteService from '../../services/notes'
-import type { CreateNoteInput, UpdateNoteInput } from '../../services/notes'
+import type { CreateNoteInput, UpdateNoteInput } from '@/shared/ipc'
 
 export function registerNotesHandlers(ipcMain: IpcMain): void {
   ipcMain.handle(IPC_CHANNELS.notesList, async () => {

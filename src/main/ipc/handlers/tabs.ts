@@ -1,17 +1,17 @@
 import { type IpcMain, Menu, BrowserWindow } from 'electron'
-import { IPC_CHANNELS, type TabContextMenuAction } from '../channels'
+import { IPC_CHANNELS } from '../channels'
+import type { TabContextMenuAction, TabCreateInput } from '@/shared/ipc'
 import { fail, ok } from '../response'
 import { activateTab, closeTab, createTab } from '../../services/tabs/TabService'
 
 export function registerTabHandlers(ipcMain: IpcMain): void {
-  ipcMain.handle(IPC_CHANNELS.tabsNew, () => ok(createTab()))
+  ipcMain.handle(IPC_CHANNELS.tabsNew, (_event, payload?: TabCreateInput) => ok(createTab(payload)))
 
   ipcMain.handle(IPC_CHANNELS.tabsActivate, (_event, payload?: { tabId?: string }) => {
     if (typeof payload?.tabId !== 'string') {
       return fail('INVALID_PAYLOAD', 'Payload.tabId must be a string.')
     }
-    activateTab(payload.tabId)
-    return ok({ tabId: payload.tabId })
+    return ok(activateTab(payload.tabId))
   })
 
   ipcMain.handle(IPC_CHANNELS.tabsClose, (_event, payload?: { tabId?: string }) => {
@@ -21,8 +21,7 @@ export function registerTabHandlers(ipcMain: IpcMain): void {
     if (payload.tabId === 'tab-home') {
       return fail('TAB_PROTECTED', 'tab-home cannot be closed.')
     }
-    closeTab(payload.tabId)
-    return ok({ tabId: payload.tabId })
+    return ok(closeTab(payload.tabId))
   })
 
   ipcMain.handle(IPC_CHANNELS.tabsContextMenu, (event, payload?: { tabId?: string; isHome?: boolean }) => {
