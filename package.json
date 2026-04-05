@@ -22,20 +22,22 @@
     "@lexical/selection": "^0.42.0",
     "@napi-rs/canvas": "^0.1.97",
     "@radix-ui/react-tooltip": "^1.2.8",
+    "@xstate/react": "^5.0.5",
     "better-sqlite3": "^12.8.0",
     "date-fns": "^4.1.0",
     "framer-motion": "^12.23.12",
     "lexical": "^0.42.0",
     "lucide-react": "^0.542.0",
+    "marknative": "^0.3.1",
     "pdfjs-dist": "5.4.296",
     "react": "^19.1.1",
     "react-dom": "^19.1.1",
     "react-markdown": "^10.1.0",
     "react-pdf": "^10.4.1",
     "remark-gfm": "^4.0.1",
+    "sharp": "^0.34.5",
     "uuid": "^13.0.0",
     "xstate": "^5.23.0",
-    "@xstate/react": "^5.0.5",
     "zustand": "^5.0.12"
   },
   "devDependencies": {
@@ -44,12 +46,14 @@
     "@types/better-sqlite3": "^7.6.13",
     "@types/react": "^19.1.13",
     "@types/react-dom": "^19.1.9",
+    "@types/sharp": "^0.32.0",
     "@types/uuid": "^11.0.0",
     "@vitejs/plugin-react": "^5.0.4",
     "electron": "^37.10.3",
     "electron-vite": "^3.1.0",
     "rimraf": "^6.0.1",
     "tailwindcss": "^4.2.2",
+    "tsx": "^4.21.0",
     "typescript": "^5.9.2",
     "vite": "^6.0.0"
   },
@@ -57,7 +61,8 @@
     "onlyBuiltDependencies": [
       "better-sqlite3",
       "electron",
-      "esbuild"
+      "esbuild",
+      "sharp"
     ],
     "overrides": {
       "pdfjs-dist": "5.4.296"
