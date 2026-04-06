@@ -36,7 +36,7 @@ export default function NotesPage() {
     <div className="flex h-full bg-[var(--surface)]">
       <NotesSidebar onSelectNote={(noteId) => send({ type: 'SWITCH_NOTE_REQUEST', noteId })} />
 
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
         {currentNote ? (
           <NotesEditor workflowRef={workflowRef} />
         ) : (

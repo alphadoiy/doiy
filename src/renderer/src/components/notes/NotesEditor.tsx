@@ -112,7 +112,7 @@ export default function NotesEditor({ workflowRef }: NotesEditorProps) {
   const saveStatus = isLoading ? null : resolveSaveStatus(workflowStatus, hasUnsavedChanges)
 
   return (
-    <div className="flex-1 flex flex-col">
+    <div className="flex-1 flex flex-col min-h-0">
       <NotesEditorShell
         noteId={currentNote.id}
         initialContent={currentNote.content}

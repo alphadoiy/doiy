@@ -5,10 +5,11 @@ import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import type { EditorState } from 'lexical'
-import { createNotesEditorCommands, getToolbarState } from './commands'
+import { getToolbarState, createNotesEditorCommands } from './commands'
 import { NotesEditorContext } from './context'
 import { notesEditorPlugins, notesMarkdownTransformers } from './features'
-import { notesEditorNodes, notesEditorTheme } from './theme'
+import { notesEditorTheme, notesEditorNodes } from './theme'
+import { CodeNode, $isCodeNode } from '@lexical/code'
 
 interface NotesEditorShellProps {
   noteId: string
@@ -52,6 +53,24 @@ function NotesEditorRuntime({
 
     return editor.registerUpdateListener(() => {
       setToolbarState(getToolbarState(editor))
+    })
+  }, [editor])
+
+  useEffect(() => {
+    // 【Lexical 标准拦截/净化协议】
+    // 注册基于 Lexical AST 规范的 Node 节点转换器，遇到任何 CodeNode 套 CodeNode 行为实时拍扁
+    return editor.registerNodeTransform(CodeNode, (codeNode) => {
+      const parent = codeNode.getParent()
+      // 如果发生 DOM 到 JSON 解析异常，导致老外包内（都是 CodeNode）
+      if ($isCodeNode(parent)) {
+        // 将内部节点平级提升到上一层
+        const children = codeNode.getChildren()
+        for (const child of children) {
+          codeNode.insertBefore(child)
+        }
+        // 清除无效的多余皮层
+        codeNode.remove()
+      }
     })
   }, [editor])
 
