@@ -235,6 +235,7 @@ body,
 }
 
 .notes-code {
+  display: block;
   background: var(--kb-card);
   border: 1px solid var(--kb-border);
   border-radius: 6px;
@@ -242,12 +243,14 @@ body,
   margin: 1em 0;
   font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Courier New', monospace;
   font-size: 0.9em;
+  line-height: 1.5;
+  min-height: calc(1.5em + 2em);
   overflow-x: auto;
   white-space: pre;
   color: var(--on-surface);
 }
 
-code {
+:not(pre) > code {
   background: var(--kb-card);
   padding: 0.2em 0.4em;
   border-radius: 3px;

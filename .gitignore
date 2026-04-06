@@ -7,7 +7,6 @@ out/
 # Legacy outputs from old build systems
 dist/
 dist-electron/
-test-thumbnail/
 
 # Logs
 npm-debug.log*
