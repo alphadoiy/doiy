@@ -6,7 +6,7 @@ import * as Tooltip from "@radix-ui/react-tooltip";
 import HomePage from "./components/home/HomePage";
 import KnowledgePage from "./components/knowledge/KnowledgePage";
 import NotesPage from "./components/notes/NotesPage";
-import { DocumentViewer } from "./components/document-viewer";
+import { DocumentViewer, WebViewer } from "./components/document-viewer";
 import "./components/document-viewer/document-viewer.css";
 import {
   useWindowStore,
@@ -18,6 +18,7 @@ import {
   selectActiveTab,
   selectActiveSidebarItem,
   selectActiveViewerDocId,
+  selectActiveViewerUrl,
   selectTabs,
 } from "./store";
 import type { SidebarItemId } from "./store";
@@ -64,6 +65,7 @@ export default function App() {
   const activeTab = useTabStore(selectActiveTab);
   const activeSidebarItem = useTabStore(selectActiveSidebarItem);
   const activeViewerDocId = useTabStore(selectActiveViewerDocId);
+  const activeViewerUrl = useTabStore(selectActiveViewerUrl);
   const activateTab = useTabStore((s) => s.activateTab);
   const addTab = useTabStore((s) => s.addTab);
   const closeTab = useTabStore((s) => s.closeTab);
@@ -302,6 +304,8 @@ export default function App() {
               <HomePage />
             ) : activeViewerDocId ? (
               <DocumentViewer documentId={activeViewerDocId} />
+            ) : activeViewerUrl ? (
+              <WebViewer url={activeViewerUrl} />
             ) : activeSidebarItem === "knowledge" ? (
               <KnowledgePage />
             ) : activeSidebarItem === "notes" ? (

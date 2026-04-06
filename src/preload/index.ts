@@ -19,6 +19,8 @@ import type {
   DocumentsResult,
   DocumentDeleteResult,
   DocumentContentResult,
+  TwitterImportPrepareResult,
+  OpenWebDocumentResult,
   NoteResult,
   NoteDeleteResult,
   NotesResult,
@@ -81,6 +83,12 @@ const api: WorkbenchApi = {
     ipcRenderer.invoke(IPC_CHANNELS.knowledgeCreateDocumentFromText, { folderId, originalName, content }),
   createDocumentFromNote: (noteId: string, folderId: string): Promise<IpcResponse<DocumentResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.knowledgeCreateDocumentFromNote, { noteId, folderId }),
+  createDocumentFromWebLink: (folderId: string, url: string): Promise<IpcResponse<DocumentResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeCreateDocumentFromWebLink, { folderId, url }),
+  prepareTwitterImport: (url: string): Promise<IpcResponse<TwitterImportPrepareResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgePrepareTwitterImport, { url }),
+  openWebDocument: (documentId: string): Promise<IpcResponse<OpenWebDocumentResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeOpenWebDocument, { documentId }),
 
   // Thumbnails API
   getThumbnailPath: (documentId: string): Promise<IpcResponse<ThumbnailPathResult>> =>

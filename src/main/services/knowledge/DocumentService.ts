@@ -7,7 +7,7 @@ import {
   deleteFileFromStorage,
   getFullFilePath,
 } from '../files'
-import type { Document, SupportedFileType } from '@/shared/ipc'
+import type { Document, SupportedFileType, TwitterImportPrepareResult, OpenWebDocumentResult } from '@/shared/ipc'
 import { getFolderById } from './FolderService'
 import { addToQueue as addThumbnailToQueue, deleteThumbnail } from '../thumbnail'
 import { getNote } from '../notes'
@@ -29,6 +29,62 @@ interface DocumentRow {
 
 // ── Queries ───────────────────────────────────────────────────────────────────
 
+function isTwitterUrl(rawUrl: string): boolean {
+  try {
+    const { hostname } = new URL(rawUrl)
+    const host = hostname.toLowerCase()
+    return host === 'twitter.com' || host === 'www.twitter.com' || host === 'x.com' || host === 'www.x.com'
+  } catch {
+    return false
+  }
+}
+
+function sanitizeFileName(input: string): string {
+  const trimmed = input.trim()
+  if (!trimmed) return '网页内容'
+  return trimmed.replace(/[\\/:*?"<>|]+/g, '_')
+}
+
+function makeWebDocumentNameFromUrl(rawUrl: string): string {
+  try {
+    const parsed = new URL(rawUrl)
+    const host = parsed.hostname.replace(/^www\./, '')
+    const pathname = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname : ''
+    const base = `${host}${pathname}`.replace(/\/+/g, '_')
+    const name = sanitizeFileName(base || '网页内容')
+    return name.endsWith('.md') ? name : `${name}.md`
+  } catch {
+    return '网页内容.md'
+  }
+}
+
+function extractFirstAbsoluteUrl(content: string): string | null {
+  const match = content.match(/https?:\/\/[^\s)]+/)
+  return match?.[0] ?? null
+}
+
+function extractWebDocumentUrl(document: Document): string {
+  const filePath = getDocumentFilePath(document)
+  const content = fs.readFileSync(filePath, 'utf-8')
+  const rawUrl = extractFirstAbsoluteUrl(content)
+  if (!rawUrl) {
+    throw new Error('WEB_DOCUMENT_URL_NOT_FOUND')
+  }
+
+  try {
+    return new URL(rawUrl).toString()
+  } catch {
+    throw new Error('WEB_DOCUMENT_URL_INVALID')
+  }
+}
+
+export function prepareTwitterImport(_url: string): TwitterImportPrepareResult {
+  return {
+    supported: false,
+    reason: 'NOT_IMPLEMENTED'
+  }
+}
+
 function rowToDocument(row: DocumentRow): Document {
   return {
     id: row.id,
@@ -44,9 +100,6 @@ function rowToDocument(row: DocumentRow): Document {
   }
 }
 
-/**
- * Get all documents in a folder.
- */
 export function getDocumentsByFolder(folderId: string): Document[] {
   const db = getDatabase()
   const rows = db
@@ -88,7 +141,8 @@ export function getDocumentFilePath(doc: Document): string {
 const MIME_TYPES: Record<SupportedFileType, string> = {
   pdf: 'application/pdf',
   md: 'text/markdown',
-  note: 'application/x-doiy-note'
+  note: 'application/x-doiy-note',
+  web: 'text/markdown'
 }
 
 /**
@@ -238,7 +292,7 @@ export function deleteDocument(id: string): boolean {
 
   // Then delete from file storage
   deleteFileFromStorage(doc.storagePath)
-  
+
   // Delete thumbnail if exists
   if (doc.thumbnailPath) {
     deleteThumbnail(doc.thumbnailPath)
@@ -333,6 +387,68 @@ export function createDocumentFromNote(noteId: string, folderId: string): Docume
     updatedAt: now,
     thumbnailPath: null,
     thumbnailStatus: 'pending'
+  }
+}
+
+export function createDocumentFromWebLink(folderId: string, url: string): Document {
+  const db = getDatabase()
+
+  const folder = getFolderById(folderId)
+  if (!folder) {
+    throw new Error(`Folder not found: ${folderId}`)
+  }
+
+  const normalizedUrl = new URL(url).toString()
+  if (isTwitterUrl(normalizedUrl)) {
+    const prepareResult = prepareTwitterImport(normalizedUrl)
+    if (!prepareResult.supported) {
+      throw new Error('TWITTER_IMPORT_NOT_IMPLEMENTED')
+    }
+  }
+
+  const id = uuidv4()
+  const now = Date.now()
+  const originalName = makeWebDocumentNameFromUrl(normalizedUrl)
+  const storagePath = `${uuidv4()}.md`
+  const fullPath = getFullFilePath(storagePath)
+  const content = `# 网页链接\n\n- 链接：${normalizedUrl}\n- 添加时间：${new Date(now).toLocaleString('zh-CN')}\n\n> 当前版本仅保存链接占位内容，后续会补充网页抓取与解析。\n`
+
+  fs.writeFileSync(fullPath, content, 'utf-8')
+  const stats = fs.statSync(fullPath)
+
+  db.prepare(`
+    INSERT INTO documents (id, original_name, file_type, file_size, storage_path, folder_id, created_at, updated_at)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+  `).run(id, originalName, 'web', stats.size, storagePath, folderId, now, now)
+
+  return {
+    id,
+    originalName,
+    fileType: 'web',
+    fileSize: stats.size,
+    storagePath,
+    folderId,
+    createdAt: now,
+    updatedAt: now,
+    thumbnailPath: null,
+    thumbnailStatus: 'pending'
+  }
+}
+
+export function openWebDocument(documentId: string): OpenWebDocumentResult {
+  const document = getDocumentById(documentId)
+  if (!document) {
+    throw new Error('DOCUMENT_NOT_FOUND')
+  }
+  if (document.fileType !== 'web') {
+    throw new Error('DOCUMENT_IS_NOT_WEB')
+  }
+
+  const url = extractWebDocumentUrl(document)
+
+  return {
+    documentId,
+    url
   }
 }
 

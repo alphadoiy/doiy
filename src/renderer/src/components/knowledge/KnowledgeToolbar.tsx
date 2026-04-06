@@ -5,6 +5,7 @@ import {
   FileText,
   Grid3x3,
   List,
+  Link2,
   Search,
   Upload,
 } from "lucide-react";
@@ -47,6 +48,7 @@ export default function KnowledgeToolbar() {
   const setSearchQuery = useKnowledgeActionsStore((s) => s.setSearchQuery);
   const uploadDocuments = useKnowledgeActionsStore((s) => s.uploadDocuments);
   const createDocumentFromNote = useKnowledgeActionsStore((s) => s.createDocumentFromNote);
+  const createDocumentFromWebLink = useKnowledgeActionsStore((s) => s.createDocumentFromWebLink);
   const setError = useKnowledgeActionsStore((s) => s.setError);
 
   const notes = useNotesStore((s) => s.notes);
@@ -56,6 +58,9 @@ export default function KnowledgeToolbar() {
   const [searchExpanded, setSearchExpanded] = useState(false);
   const [importMenuOpen, setImportMenuOpen] = useState(false);
   const [importNotesModalOpen, setImportNotesModalOpen] = useState(false);
+  const [importLinkModalOpen, setImportLinkModalOpen] = useState(false);
+  const [webLinkInput, setWebLinkInput] = useState("");
+  const [isImportingWebLink, setIsImportingWebLink] = useState(false);
   const [selectedNoteIds, setSelectedNoteIds] = useState<Set<string>>(new Set());
   const [isImportingNotes, setIsImportingNotes] = useState(false);
   const [importSummary, setImportSummary] = useState<string | null>(null);
@@ -85,6 +90,12 @@ export default function KnowledgeToolbar() {
     setImportSummary(null);
     setSelectedNoteIds(new Set());
   }, [isImportingNotes]);
+
+  const closeImportLinkModal = useCallback(() => {
+    if (isImportingWebLink) return;
+    setImportLinkModalOpen(false);
+    setWebLinkInput("");
+  }, [isImportingWebLink]);
 
   const openImportNotesModal = useCallback(async () => {
     setImportMenuOpen(false);
@@ -149,6 +160,24 @@ export default function KnowledgeToolbar() {
       `已导入 ${successCount} 条，失败 ${failed.length} 条${preview ? `（${preview}${failed.length > 3 ? " 等" : ""}）` : ""}`,
     );
   }, [createDocumentFromNote, currentFolderId, isImportingNotes, notes, selectedNoteIds]);
+
+  const importWebLink = useCallback(async () => {
+    if (!currentFolderId || isImportingWebLink) return;
+    const value = webLinkInput.trim();
+    if (!value) {
+      setError("请输入网页链接。");
+      return;
+    }
+
+    setIsImportingWebLink(true);
+    const document = await createDocumentFromWebLink(currentFolderId, value);
+    setIsImportingWebLink(false);
+
+    if (document) {
+      setImportLinkModalOpen(false);
+      setWebLinkInput("");
+    }
+  }, [createDocumentFromWebLink, currentFolderId, isImportingWebLink, setError, webLinkInput]);
 
   // Close search on Escape
   useEffect(() => {
@@ -342,6 +371,22 @@ export default function KnowledgeToolbar() {
                 type="button"
                 className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] text-[var(--on-surface)] transition-colors hover:bg-[var(--kb-hover)]"
                 onClick={() => {
+                  setImportMenuOpen(false);
+                  if (!currentFolderId) {
+                    setError("请先创建并选择一个文件夹，然后再导入网页链接。");
+                    return;
+                  }
+                  setWebLinkInput("");
+                  setImportLinkModalOpen(true);
+                }}
+              >
+                <Link2 size={14} />
+                <span>导入网页链接</span>
+              </button>
+              <button
+                type="button"
+                className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] text-[var(--on-surface)] transition-colors hover:bg-[var(--kb-hover)]"
+                onClick={() => {
                   void openImportNotesModal();
                 }}
               >
@@ -352,6 +397,25 @@ export default function KnowledgeToolbar() {
           )}
         </div>
       </div>
+
+      <KnowledgeModal
+        open={importLinkModalOpen}
+        title="导入网页链接"
+        description="输入网页 URL 后，将生成与其他知识卡片一致的网页文档卡片。Twitter/X 链接暂未支持。"
+        inputValue={webLinkInput}
+        inputPlaceholder="https://example.com/article"
+        onInputChange={setWebLinkInput}
+        onInputEnter={() => {
+          void importWebLink();
+        }}
+        confirmText="导入"
+        confirmDisabled={!webLinkInput.trim()}
+        confirmLoading={isImportingWebLink}
+        onConfirm={() => {
+          void importWebLink();
+        }}
+        onCancel={closeImportLinkModal}
+      />
 
       <KnowledgeModal
         open={importNotesModalOpen}

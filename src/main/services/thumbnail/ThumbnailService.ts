@@ -158,7 +158,7 @@ function notifyThumbnailStatusChanged(
 async function generateThumbnailByType(sourcePath: string, fileType: SupportedFileType, outputPath: string): Promise<void> {
   if (fileType === 'pdf') {
     await generatePdfThumbnail(sourcePath, outputPath)
-  } else if (fileType === 'md') {
+  } else if (fileType === 'md' || fileType === 'web') {
     await generateMdThumbnail(sourcePath, outputPath)
   } else {
     throw new Error(`Unsupported file type: ${fileType}`)

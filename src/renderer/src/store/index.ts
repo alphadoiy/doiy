@@ -13,6 +13,7 @@ export {
   selectActiveTabId,
   selectActiveSidebarItem,
   selectActiveViewerDocId,
+  selectActiveViewerUrl,
   selectTabs,
 } from "./useTabStore";
 export type { Tab, SidebarItemId } from "./useTabStore";

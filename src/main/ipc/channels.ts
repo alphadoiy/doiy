@@ -27,6 +27,9 @@ export const IPC_CHANNELS = {
   knowledgeReadDocumentContent: 'knowledge:read-document-content',
   knowledgeCreateDocumentFromText: 'knowledge:create-document-from-text',
   knowledgeCreateDocumentFromNote: 'knowledge:create-document-from-note',
+  knowledgeCreateDocumentFromWebLink: 'knowledge:create-document-from-web-link',
+  knowledgePrepareTwitterImport: 'knowledge:prepare-twitter-import',
+  knowledgeOpenWebDocument: 'knowledge:open-web-document',
 
   // Thumbnails
   getThumbnailPath: 'thumbnail:get-path',

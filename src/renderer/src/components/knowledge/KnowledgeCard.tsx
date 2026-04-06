@@ -17,7 +17,7 @@ interface KnowledgeCardProps {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function getTagStyle(fileType: "pdf" | "md" | "note"): { bg: string; text: string; label: string } {
+function getTagStyle(fileType: "pdf" | "md" | "note" | "web"): { bg: string; text: string; label: string } {
   switch (fileType) {
     case "pdf":
       return { bg: "rgba(239, 68, 68, 0.15)", text: "#f87171", label: "PDF" };
@@ -25,6 +25,8 @@ function getTagStyle(fileType: "pdf" | "md" | "note"): { bg: string; text: strin
       return { bg: "rgba(168, 85, 247, 0.15)", text: "#c084fc", label: "Markdown" };
     case "note":
       return { bg: "rgba(99, 102, 241, 0.15)", text: "#818cf8", label: "笔记" };
+    case "web":
+      return { bg: "rgba(16, 185, 129, 0.16)", text: "#34d399", label: "网页" };
     default:
       return { bg: "rgba(255,255,255,0.08)", text: "#a8a29e", label: "文件" };
   }
@@ -142,7 +144,11 @@ export default function KnowledgeCard({
   }, [isFolder, doc]);
 
   const displayName = isFolder ? folder!.name : doc!.originalName;
-  const meta = doc ? formatFileSize(doc.fileSize) : null;
+  const meta = doc
+    ? doc.fileType === "web"
+      ? formatTimestamp(doc.createdAt)
+      : formatFileSize(doc.fileSize)
+    : null;
 
   // Determine thumbnail content
   const showRealThumbnail = thumbnailUrl && !thumbnailError;

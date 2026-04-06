@@ -33,7 +33,7 @@ export function getFilesPath(): string {
 /**
  * Supported file types for upload.
  */
-export type SupportedFileType = 'pdf' | 'md' | 'note'
+export type SupportedFileType = 'pdf' | 'md' | 'note' | 'web'
 
 /**
  * Detect file type from extension.

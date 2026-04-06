@@ -38,6 +38,7 @@
   - [Notes XState 重构记录（2026-04-03）](./iterations/2026-04/notes-xstate-refactor-2026-04-03.md)
   - [Notes 实施总结（2026-04-03）](./iterations/2026-04/notes-implementation-summary-2026-04-03.md)
   - [Notes 侧栏上下文操作（2026-04-04）](./iterations/2026-04/notes-sidebar-context-actions-2026-04-04.md)
+  - [Agent Editor 可行性与实施清单（2026-04-06）](./iterations/2026-04/agent-editor-feasibility-checklist-2026-04-06.md)
 
 - [archive/](./archive/)
   - 历史归档与已替代内容

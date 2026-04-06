@@ -3,6 +3,7 @@ import type { Document, ThumbnailStatusChangedPayload } from "@/shared/ipc";
 import { useKnowledgeDataStore } from "./useKnowledgeDataStore";
 import { useKnowledgeNavigationStore } from "./useKnowledgeNavigationStore";
 import { useKnowledgeUIStore, type ViewMode } from "./useKnowledgeUIStore";
+import { useTabStore } from "./useTabStore";
 
 interface KnowledgeActions {
   loadFolders: () => Promise<void>;
@@ -27,6 +28,8 @@ interface KnowledgeActions {
   renameDocument: (documentId: string, newName: string) => Promise<void>;
   createDocumentFromText: (folderId: string, originalName: string, content: string) => Promise<Document | null>;
   createDocumentFromNote: (noteId: string, folderId: string) => Promise<Document | null>;
+  createDocumentFromWebLink: (folderId: string, url: string) => Promise<Document | null>;
+  openWebDocument: (documentId: string) => Promise<void>;
 
   submitQuery: (text: string) => void;
 }
@@ -373,7 +376,66 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
     }
   },
 
-  submitQuery: (text) => {
+  createDocumentFromWebLink: async (folderId, url) => {
+    const api = window.workbench;
+    if (!api) return null;
+
+    try {
+      const parsed = new URL(url);
+      const host = parsed.hostname.toLowerCase();
+      const isTwitter = host === "twitter.com" || host === "www.twitter.com" || host === "x.com" || host === "www.x.com";
+
+      if (isTwitter) {
+        const prepareRes = await api.prepareTwitterImport(parsed.toString());
+        if (!prepareRes.ok || !prepareRes.data.supported) {
+          useKnowledgeDataStore.setState({ error: "Twitter/X 链接导入暂未支持，接口已预留。" });
+          return null;
+        }
+      }
+
+      const res = await api.createDocumentFromWebLink(folderId, parsed.toString());
+      if (!res.ok) {
+        useKnowledgeDataStore.setState({ error: res.error.message });
+        return null;
+      }
+
+      const document = res.data.document;
+      const { currentFolderId } = useKnowledgeNavigationStore.getState();
+      if (currentFolderId === folderId) {
+        await get().loadDocuments(folderId);
+      }
+
+      return document;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Unknown error";
+      useKnowledgeDataStore.setState({ error: msg === "Invalid URL" ? "请输入有效的网页链接。" : msg });
+      return null;
+    }
+  },
+
+  openWebDocument: async (documentId) => {
+    const api = window.workbench;
+    if (!api) return;
+
+    try {
+      const res = await api.openWebDocument(documentId);
+      if (!res.ok) {
+        useKnowledgeDataStore.setState({ error: res.error.message });
+        return;
+      }
+
+      const { url } = res.data;
+      const { documents } = useKnowledgeDataStore.getState();
+      const doc = documents.find((d) => d.id === documentId);
+      const tabTitle = doc?.originalName ?? "网页";
+      await useTabStore.getState().openWebLinkInTab(url, tabTitle);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Unknown error";
+      useKnowledgeDataStore.setState({ error: msg });
+    }
+  },
+
+  submitQuery: (text: string) => {
     const { currentFolderId } = useKnowledgeNavigationStore.getState();
     if (!text.trim()) return;
     console.log("[useKnowledgeActionsStore] submitQuery:", text, "in:", currentFolderId);

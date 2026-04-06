@@ -19,6 +19,8 @@ import {
   renameDocument,
   createDocumentFromText,
   createDocumentFromNote,
+  createDocumentFromWebLink,
+  openWebDocument,
   type Folder,
   type FolderWithChildren,
   type Document
@@ -85,6 +87,19 @@ interface CreateDocumentFromTextPayload {
   folderId: string
   originalName: string
   content: string
+}
+
+interface CreateDocumentFromWebLinkPayload {
+  folderId: string
+  url: string
+}
+
+interface PrepareTwitterImportPayload {
+  url: string
+}
+
+interface OpenWebDocumentPayload {
+  documentId: string
 }
 
 // ── Handler Registration ──────────────────────────────────────────────────────
@@ -339,6 +354,44 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'
         return fail('CREATE_DOCUMENT_FROM_NOTE_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeCreateDocumentFromWebLink,
+    (_event, payload?: CreateDocumentFromWebLinkPayload) => {
+      if (!payload?.folderId) {
+        return fail('INVALID_PAYLOAD', 'Folder ID is required.')
+      }
+      if (!payload?.url || typeof payload.url !== 'string') {
+        return fail('INVALID_PAYLOAD', 'URL is required.')
+      }
+
+      try {
+        const parsed = new URL(payload.url)
+        const document = createDocumentFromWebLink(payload.folderId, parsed.toString())
+        return ok({ document })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('CREATE_DOCUMENT_FROM_WEB_LINK_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeOpenWebDocument,
+    (_event, payload?: OpenWebDocumentPayload) => {
+      if (!payload?.documentId) {
+        return fail('INVALID_PAYLOAD', 'Document ID is required.')
+      }
+
+      try {
+        const result = openWebDocument(payload.documentId)
+        return ok(result)
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('OPEN_WEB_DOCUMENT_FAILED', msg)
       }
     }
   )

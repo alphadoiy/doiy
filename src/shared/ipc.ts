@@ -1,4 +1,4 @@
-export type SupportedFileType = 'pdf' | 'md' | 'note'
+export type SupportedFileType = 'pdf' | 'md' | 'note' | 'web'
 
 export type IpcError = {
   code: string
@@ -41,12 +41,14 @@ export type Tab = {
   active?: boolean
   sidebarId?: SidebarItemId
   viewerDocId?: string
+  viewerUrl?: string
 }
 
 export type TabCreateInput = {
   title?: string
   sidebarId?: SidebarItemId
   viewerDocId?: string
+  viewerUrl?: string
 }
 
 export type TabCreateResult = { tab: Tab }
@@ -87,6 +89,8 @@ export type DocumentResult = { document: Document }
 export type DocumentsResult = { documents: Document[] }
 export type DocumentDeleteResult = { success: boolean; documentId: string }
 export type DocumentContentResult = { content: ArrayBuffer | string; mimeType: string; document: Document }
+export type TwitterImportPrepareResult = { supported: boolean; reason?: string }
+export type OpenWebDocumentResult = { documentId: string; url: string }
 
 export type ThumbnailPathResult = { path: string; dataUrl?: string }
 export type ThumbnailStatusChangedPayload = {
@@ -148,6 +152,9 @@ export interface WorkbenchApi {
     content: string
   ) => Promise<IpcResponse<DocumentResult>>
   createDocumentFromNote: (noteId: string, folderId: string) => Promise<IpcResponse<DocumentResult>>
+  createDocumentFromWebLink: (folderId: string, url: string) => Promise<IpcResponse<DocumentResult>>
+  prepareTwitterImport: (url: string) => Promise<IpcResponse<TwitterImportPrepareResult>>
+  openWebDocument: (documentId: string) => Promise<IpcResponse<OpenWebDocumentResult>>
 
   getThumbnailPath: (documentId: string) => Promise<IpcResponse<ThumbnailPathResult>>
   onThumbnailStatusChanged: (listener: (payload: ThumbnailStatusChangedPayload) => void) => (() => void)

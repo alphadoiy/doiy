@@ -31,6 +31,7 @@ export default function KnowledgeGrid() {
   const currentFolderId = useKnowledgeNavigationStore((s) => s.currentFolderId);
 
   const openDocumentInTab = useTabStore((s) => s.openDocumentInTab);
+  const openWebDocument = useKnowledgeActionsStore((s) => s.openWebDocument);
 
   const items = useMemo(() => {
     const result: Array<{ type: "folder"; data: Folder } | { type: "document"; data: Document }> = [];
@@ -125,12 +126,17 @@ export default function KnowledgeGrid() {
     (item: CardItem) => {
       if (item.type === "folder") {
         navigateTo(item.data.id);
-      } else {
-        // Open document in a new viewer tab
-        openDocumentInTab(item.data.id, item.data.originalName);
+        return;
       }
+
+      if (item.data.fileType === "web") {
+        void openWebDocument(item.data.id);
+        return;
+      }
+
+      openDocumentInTab(item.data.id, item.data.originalName);
     },
-    [navigateTo, openDocumentInTab],
+    [navigateTo, openDocumentInTab, openWebDocument],
   );
 
   // Drag and drop handlers
@@ -252,7 +258,20 @@ export default function KnowledgeGrid() {
               <>
                 <button
                   className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
-                  onClick={() => setContextMenu(null)}
+                  onClick={() => {
+                    const targetItem = contextMenu.targetItem;
+                    if (!targetItem || targetItem.type !== "document") {
+                      setContextMenu(null);
+                      return;
+                    }
+
+                    if (targetItem.data.fileType === "web") {
+                      void openWebDocument(targetItem.data.id);
+                    } else {
+                      void openDocumentInTab(targetItem.data.id, targetItem.data.originalName);
+                    }
+                    setContextMenu(null);
+                  }}
                 >
                   <ExternalLink size={15} />
                   打开

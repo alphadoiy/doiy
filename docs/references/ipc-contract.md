@@ -1,7 +1,7 @@
 # IPC Contract（当前实现）
 
-版本：v0.5  
-更新时间：2026-04-03
+版本：v0.6  
+更新时间：2026-04-06
 
 ## 通用约定
 
@@ -157,7 +157,7 @@ type FolderWithChildren = Folder & {
 type Document = {
   id: string
   originalName: string
-  fileType: 'pdf' | 'md'
+  fileType: 'pdf' | 'md' | 'note' | 'web'
   fileSize: number
   storagePath: string
   folderId: string
@@ -376,6 +376,79 @@ const res = await window.workbench.createDocumentFromText(folderId, '会议纪�
 - 失败错误码：
   - `INVALID_PAYLOAD`
   - `CREATE_DOCUMENT_FROM_TEXT_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:create-document-from-note
+
+- 请求：
+```ts
+{ noteId: string; folderId: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.createDocumentFromNote(noteId, folderId)
+```
+- 行为：为已有笔记创建知识库文档映射（`fileType='note'`）。
+- 成功返回（`IpcResponse<{ document: Document }>`）
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `CREATE_DOCUMENT_FROM_NOTE_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:create-document-from-web-link
+
+- 请求：
+```ts
+{ folderId: string; url: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.createDocumentFromWebLink(folderId, 'https://example.com/post')
+```
+- 行为：创建网页链接文档（`fileType='web'`），当前先写入链接占位内容并沿用现有卡片渲染。
+- 成功返回（`IpcResponse<{ document: Document }>`）
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `CREATE_DOCUMENT_FROM_WEB_LINK_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:prepare-twitter-import
+
+- 请求：
+```ts
+{ url: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.prepareTwitterImport('https://x.com/...')
+```
+- 行为：Twitter/X 导入预留接口；当前返回未实现状态。
+- 成功返回（`IpcResponse<{ supported: boolean; reason?: string }>`）
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `PREPARE_TWITTER_IMPORT_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:open-web-document
+
+- 请求：
+```ts
+{ documentId: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.openWebDocument(documentId)
+```
+- 行为：从网页文档占位内容中解析真实 URL，返回给渲染层用于应用内新标签页打开。
+- 成功返回（`IpcResponse<{ documentId: string; url: string }>`）
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `OPEN_WEB_DOCUMENT_FAILED`
+- 常见错误消息：
+  - `DOCUMENT_NOT_FOUND`
+  - `DOCUMENT_IS_NOT_WEB`
+  - `WEB_DOCUMENT_URL_NOT_FOUND`
+  - `WEB_DOCUMENT_URL_INVALID`
 - 处理位置：`src/main/ipc/handlers/knowledge.ts`
 
 ---

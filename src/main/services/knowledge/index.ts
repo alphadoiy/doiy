@@ -28,6 +28,9 @@ export {
   renameDocument,
   createDocumentFromText,
   createDocumentFromNote,
+  createDocumentFromWebLink,
+  prepareTwitterImport,
+  openWebDocument,
   openFileDialogAndUpload,
   type Document
 } from './DocumentService'

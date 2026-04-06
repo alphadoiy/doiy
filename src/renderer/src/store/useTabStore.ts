@@ -18,6 +18,8 @@ interface TabActions {
   handleTabContextMenu: (tabId: string) => Promise<void>;
   /** Open a document in a new viewer tab */
   openDocumentInTab: (documentId: string, documentName: string) => Promise<void>;
+  /** Open a web link in a new in-app tab */
+  openWebLinkInTab: (url: string, title: string) => Promise<void>;
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -43,6 +45,9 @@ export const selectActiveSidebarItem = (s: TabState): SidebarItemId | null =>
 
 export const selectActiveViewerDocId = (s: TabState): string | undefined =>
   selectActiveTab(s)?.viewerDocId;
+
+export const selectActiveViewerUrl = (s: TabState): string | undefined =>
+  selectActiveTab(s)?.viewerUrl;
 
 export const selectTabs = (s: TabState): Tab[] => s.tabs;
 
@@ -210,6 +215,45 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
     });
     if (!result.ok) {
       console.error("[useTabStore] newTab(viewer) failed:", result.error);
+      return;
+    }
+
+    set({
+      tabs: [...tabs.map((t) => ({ ...t, active: false })), { ...result.data.tab, active: true }],
+    });
+  },
+
+  openWebLinkInTab: async (url: string, title: string) => {
+    const { tabs } = get();
+
+    const existingTab = tabs.find((t) => t.viewerUrl === url);
+    if (existingTab) {
+      set({
+        tabs: tabs.map((t) => ({ ...t, active: t.id === existingTab.id })),
+      });
+      return;
+    }
+
+    if (!window.workbench) {
+      const newTab: Tab = {
+        id: `tab-web-${Date.now()}`,
+        title,
+        active: true,
+        viewerUrl: url,
+      };
+
+      set({
+        tabs: [...tabs.map((t) => ({ ...t, active: false })), newTab],
+      });
+      return;
+    }
+
+    const result = await window.workbench.newTab({
+      title,
+      viewerUrl: url,
+    });
+    if (!result.ok) {
+      console.error("[useTabStore] newTab(web) failed:", result.error);
       return;
     }
 
