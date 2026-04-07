@@ -27,7 +27,7 @@
     - Twitter/X：进入预留分支（当前未实现）
   - `openWebDocument`：
     - 从网页占位 Markdown 中提取真实 URL
-    - 通过主进程 `shell.openExternal` 打开系统默认浏览器
+    - 返回 URL 给渲染层，由应用内 WebTab 打开
 - `MIME_TYPES` 增加 `web -> text/markdown`
 - 服务导出补充：`src/main/services/knowledge/index.ts`
 
@@ -54,6 +54,17 @@
 - 缩略图服务允许 `web` 复用 markdown 缩略图流程
   - 文件：`src/main/services/thumbnail/ThumbnailService.ts`
 
+### 6) 应用内 WebTab
+- Tabs 增加 `viewerUrl` 字段，用于标记网页标签页。
+- `useTabStore` 新增 `openWebLinkInTab(url, title)`，支持按 URL 复用已有标签页。
+- `App.tsx` 内容区新增 `WebViewer` 渲染分支；网页标签页不显示额外顶栏 URL。
+- 文件：
+  - `src/shared/ipc.ts`
+  - `src/main/services/tabs/TabService.ts`
+  - `src/renderer/src/store/useTabStore.ts`
+  - `src/renderer/src/App.tsx`
+  - `src/renderer/src/components/document-viewer/WebViewer.tsx`
+
 ## 结果说明
 - 已支持在知识库中导入普通网页链接。
 - 点击网页卡片时会在应用内新开标签页展示真实 URL，而不是仅打开占位文档。
@@ -61,9 +72,10 @@
 - 网页卡片样式与现有卡片保持一致，预览先占位，底部可显示类型与添加时间。
 
 ## 验证
-- 建议执行：`pnpm typecheck`
+- 已执行：`pnpm typecheck`（通过）
 - 建议手测：
   1. 导入普通网页链接，验证卡片生成与展示。
   2. 点击网页卡片，验证应用内新标签页打开真实网页且不创建文档 viewer tab。
-  3. 导入 Twitter/X 链接，验证预留提示且不产生异常。
-  4. 回归导入文件/导入笔记/拖拽上传。
+  3. 同一网页重复打开，验证复用已有 WebTab（不重复创建）。
+  4. 导入 Twitter/X 链接，验证预留提示且不产生异常。
+  5. 回归导入文件/导入笔记/拖拽上传。

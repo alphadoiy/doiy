@@ -123,9 +123,11 @@ doiy/
 
 - `src/main/index.ts`：入口组装（窗口创建 + IPC 注册）
 - `src/main/ipc/handlers/*`：IPC 处理
-- `src/main/services/*`：窗口、偏好、tabs 领域服务
+- `src/main/services/*`：窗口、偏好、tabs、knowledge、notes 等领域服务
 - `src/preload/index.ts`：桥接 API 暴露
-- `src/renderer/src/App.tsx`：UI + 状态 + IPC 调用
+- `src/renderer/src/App.tsx`：工作区布局编排（标签栏 + 侧边栏 + 内容区路由）
+- `src/renderer/src/store/*`：zustand 状态与 IPC action 封装
+- `src/renderer/src/components/document-viewer/*`：文档查看器（含 PDF / Markdown / Note / WebTab）
 
 近期拆分建议：
 

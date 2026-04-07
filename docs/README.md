@@ -39,6 +39,7 @@
   - [Notes 实施总结（2026-04-03）](./iterations/2026-04/notes-implementation-summary-2026-04-03.md)
   - [Notes 侧栏上下文操作（2026-04-04）](./iterations/2026-04/notes-sidebar-context-actions-2026-04-04.md)
   - [Agent Editor 可行性与实施清单（2026-04-06）](./iterations/2026-04/agent-editor-feasibility-checklist-2026-04-06.md)
+  - [知识库网页链接导入（含 Twitter 接口预留）（2026-04-06）](./iterations/2026-04/knowledge-web-link-import-2026-04-06.md)
 
 - [archive/](./archive/)
   - 历史归档与已替代内容

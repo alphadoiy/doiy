@@ -90,16 +90,39 @@ const res = await window.workbench.controlWindow('minimize')
 
 ## Tabs 相关
 
+### 数据类型
+
+```ts
+type Tab = {
+  id: string
+  title: string
+  active?: boolean
+  sidebarId?: 'knowledge' | 'notes' | 'settings'
+  viewerDocId?: string
+  viewerUrl?: string
+}
+```
+
 ### tabs:new
 
-- 请求：无
+- 请求（可选）：
+```ts
+{
+  title?: string
+  sidebarId?: 'knowledge' | 'notes' | 'settings'
+  viewerDocId?: string
+  viewerUrl?: string
+}
+```
 - 示例调用：
 ```ts
 const res = await window.workbench.newTab()
+const res2 = await window.workbench.newTab({ title: '知识库', sidebarId: 'knowledge' })
+const res3 = await window.workbench.newTab({ title: '网页', viewerUrl: 'https://example.com' })
 ```
-- 成功返回（`IpcResponse<{ tabId: string }>`）：
+- 成功返回（`IpcResponse<{ tab: Tab }>`）：
 ```ts
-{ ok: true, data: { tabId: string }, error: null }
+{ ok: true, data: { tab: Tab }, error: null }
 ```
 - 处理位置：`src/main/ipc/handlers/tabs.ts`
 
