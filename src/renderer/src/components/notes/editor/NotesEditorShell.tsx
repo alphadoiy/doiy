@@ -4,12 +4,19 @@ import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import type { EditorState } from 'lexical'
+import {
+  type EditorState,
+  $getSelection,
+  $isRangeSelection,
+  $isParagraphNode,
+  KEY_SPACE_COMMAND,
+  COMMAND_PRIORITY_HIGH,
+} from 'lexical'
 import { getToolbarState, createNotesEditorCommands } from './commands'
 import { NotesEditorContext } from './context'
 import { notesEditorPlugins, notesMarkdownTransformers } from './features'
 import { notesEditorTheme, notesEditorNodes } from './theme'
-import { CodeNode, $isCodeNode } from '@lexical/code'
+import { CodeNode, $isCodeNode, $createCodeNode } from '@lexical/code'
 
 interface NotesEditorShellProps {
   noteId: string
@@ -72,6 +79,46 @@ function NotesEditorRuntime({
         codeNode.remove()
       }
     })
+  }, [editor])
+
+  useEffect(() => {
+    return editor.registerCommand(
+      KEY_SPACE_COMMAND,
+      (event) => {
+        let handled = false
+
+        editor.update(() => {
+          const selection = $getSelection()
+          if (!$isRangeSelection(selection) || !selection.isCollapsed()) {
+            return
+          }
+
+          const anchorNode = selection.anchor.getNode()
+          const paragraph = $isParagraphNode(anchorNode) ? anchorNode : anchorNode.getParent()
+
+          if (!$isParagraphNode(paragraph)) {
+            return
+          }
+
+          const text = paragraph.getTextContent()
+          if (text !== '```') {
+            return
+          }
+
+          const codeNode = $createCodeNode()
+          paragraph.replace(codeNode)
+          codeNode.selectStart()
+          handled = true
+        })
+
+        if (handled) {
+          event?.preventDefault()
+        }
+
+        return handled
+      },
+      COMMAND_PRIORITY_HIGH,
+    )
   }, [editor])
 
   const handleChange = (editorState: EditorState) => {
