@@ -6,6 +6,7 @@ import type {
   ThumbnailStatusChangedPayload,
 } from "@/shared/ipc";
 export type { Document, Folder, FolderWithChildren } from "@/shared/ipc";
+import { createDocumentFromNoteAndRefresh } from "./knowledgeDocumentActions";
 
 // ── Types (matching electron.d.ts) ────────────────────────────────────────────
 export type ViewMode = "grid" | "list";
@@ -473,28 +474,15 @@ export const useKnowledgeStore = create<KnowledgeState & KnowledgeActions>(
     },
 
     createDocumentFromNote: async (noteId, folderId) => {
-      const api = window.workbench;
-      if (!api) return null;
-
-      try {
-        const res = await api.createDocumentFromNote(noteId, folderId);
-        if (!res.ok) {
-          set({ error: res.error.message });
-          return null;
-        }
-
-        const document = res.data.document;
-        const { currentFolderId } = get();
-        if (currentFolderId === folderId) {
-          await get().loadDocuments(folderId);
-        }
-
-        return document;
-      } catch (e) {
-        const msg = e instanceof Error ? e.message : "Unknown error";
-        set({ error: msg });
-        return null;
-      }
+      return createDocumentFromNoteAndRefresh({
+        noteId,
+        folderId,
+        setError: (message) => {
+          set({ error: message });
+        },
+        loadDocuments: get().loadDocuments,
+        getCurrentFolderId: () => get().currentFolderId,
+      });
     },
 
     // ── chat ──

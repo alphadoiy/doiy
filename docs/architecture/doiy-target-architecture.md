@@ -161,7 +161,7 @@ doiy/
 2. 先保障单机可靠性（本地存储、错误恢复），再做高级特性。
 3. 先实现核心链路闭环：模型配置 -> 问答 -> 引用 -> 可追溯。
 
-## 8. Notes 编辑器架构（2026-04-03 补充）
+## 8. Notes 编辑器架构（2026-04-08 更新）
 
 当前 Notes 编辑器采用以下分层：
 
@@ -169,8 +169,15 @@ doiy/
 2. `editor/*`（commands / context / theme / markdown / features）
 3. `notesWorkflowMachine.ts`（自动保存与切换编排）
 4. `useNotesStore.ts`（笔记数据与 IPC 边界）
+5. `useNotesEditorBridge.ts`（编辑事件桥接，UI 与流程解耦）
 
-该设计已满足现阶段可维护性目标。  
-后续若要进一步对齐 tiptap 的扩展架构，建议引入 `Extension Registry`：统一声明并注册 nodes、plugins、commands、transformers，避免功能增长后出现多点手工拼接。
+并补充两条运行边界：
 
-详见：`docs/iterations/2026-04/notes-editor-architecture-review-2026-04-03.md`
+- 内容编解码统一复用 `src/shared/editor/config.ts` 中的 notes codec（`normalizeNoteContent` / `lexicalJsonToMarkdown` 等）。
+- 历史 notes 内容迁移在 DB 启动迁移阶段执行（V4），读取链路不承担写库副作用。
+
+后续若继续对齐 tiptap 风格扩展架构，建议推进 `Extension Registry`：统一声明并注册 nodes、plugins、commands、transformers，避免功能增长后出现多点手工拼接。
+
+详见：
+- `docs/iterations/2026-04/notes-editor-architecture-review-2026-04-03.md`
+- `docs/iterations/2026-04/notes-editor-architecture-refactor-2026-04-08.md`

@@ -2,9 +2,9 @@ import path from 'node:path'
 import fs from 'node:fs'
 import Database from 'better-sqlite3'
 import type { App } from 'electron'
+import { normalizeNoteContent } from '@/shared/editor/config'
 
 const DB_FILE = 'doiy.db'
-const SCHEMA_VERSION = 3
 
 let db: Database.Database | null = null
 
@@ -66,8 +66,12 @@ function runMigrations(database: Database.Database): void {
     migrateToV3(database)
   }
 
+  if (userVersion < 4) {
+    migrateToV4(database)
+  }
+
   // Add future migrations here:
-  // if (userVersion < 4) { migrateToV4(database) }
+  // if (userVersion < 5) { migrateToV5(database) }
 }
 
 function migrateToV1(database: Database.Database): void {
@@ -111,7 +115,7 @@ function migrateToV2(database: Database.Database): void {
     -- Add thumbnail columns to documents table
     ALTER TABLE documents ADD COLUMN thumbnail_path TEXT;
     ALTER TABLE documents ADD COLUMN thumbnail_status TEXT DEFAULT 'pending';
-    
+
     -- Create index for thumbnail status queries
     CREATE INDEX IF NOT EXISTS idx_documents_thumbnail_status ON documents(thumbnail_status);
   `)
@@ -137,10 +141,36 @@ function migrateToV3(database: Database.Database): void {
 
     -- Index for querying notes by update time
     CREATE INDEX IF NOT EXISTS idx_notes_updated ON notes(updated_at DESC);
-    
+
     -- Index for querying notes linked to documents
     CREATE INDEX IF NOT EXISTS idx_notes_source ON notes(source_document_id);
   `)
 
   database.pragma(`user_version = 3`)
+}
+
+/**
+ * Migration to V4: Normalize legacy note content to Lexical JSON at startup.
+ */
+function migrateToV4(database: Database.Database): void {
+  type LegacyNoteRow = { id: string; content: string }
+
+  const rows = database.prepare('SELECT id, content FROM notes').all() as LegacyNoteRow[]
+  const updateStmt = database.prepare('UPDATE notes SET content = ? WHERE id = ?')
+
+  const migrateRows = database.transaction((items: LegacyNoteRow[]) => {
+    for (const item of items) {
+      try {
+        const normalized = normalizeNoteContent(item.content)
+        if (normalized !== item.content) {
+          updateStmt.run(normalized, item.id)
+        }
+      } catch (error) {
+        console.warn('[DatabaseService] Skip note content migration for row:', item.id, error)
+      }
+    }
+  })
+
+  migrateRows(rows)
+  database.pragma(`user_version = 4`)
 }

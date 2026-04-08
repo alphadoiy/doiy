@@ -13,6 +13,7 @@ import {
 } from '../../store'
 import NotesToolbar from './NotesToolbar'
 import { NotesEditorShell } from './editor/NotesEditorShell'
+import { useNotesEditorBridge } from './editor/useNotesEditorBridge'
 
 type SaveStatus = 'unsaved' | 'saving' | 'saved'
 
@@ -107,6 +108,8 @@ export default function NotesEditor({ workflowRef }: NotesEditorProps) {
     getNotesWorkflowStatus(String(state.value)),
   )
 
+  const { onTitleChange, onContentChange } = useNotesEditorBridge({ workflowRef, updateDraft })
+
   if (!currentNote) return null
 
   const saveStatus = isLoading ? null : resolveSaveStatus(workflowStatus, hasUnsavedChanges)
@@ -116,18 +119,13 @@ export default function NotesEditor({ workflowRef }: NotesEditorProps) {
       <NotesEditorShell
         noteId={currentNote.id}
         initialContent={currentNote.content}
-        onContentChange={(lexicalJson) => {
-          updateDraft({ content: lexicalJson })
-          workflowRef.send({ type: 'EDIT_CONTENT' })
-        }}
+        onContentChange={onContentChange}
+
         toolbar={
           <NotesEditorHeader
             title={currentNote.title}
             saveStatus={saveStatus}
-            onTitleChange={(title) => {
-              updateDraft({ title })
-              workflowRef.send({ type: 'EDIT_TITLE' })
-            }}
+            onTitleChange={onTitleChange}
           />
         }
       />

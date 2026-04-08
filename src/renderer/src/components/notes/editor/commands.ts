@@ -9,29 +9,31 @@ import {
 } from 'lexical'
 import { $setBlocksType } from '@lexical/selection'
 import { $createHeadingNode, $createQuoteNode, type HeadingTagType } from '@lexical/rich-text'
-import { $createCodeNode, $isCodeNode } from '@lexical/code'
+import { $createCodeNode, $isCodeNode, type CodeNode } from '@lexical/code'
 import { INSERT_ORDERED_LIST_COMMAND, INSERT_UNORDERED_LIST_COMMAND } from '@lexical/list'
 import { normalizeCodeLanguage } from '@/shared/editor/code-languages'
 import type { NotesEditorCommands, NotesEditorToolbarState } from './context'
 
+function getCodeNodeFromCurrentSelection(): CodeNode | null {
+  const selection = $getSelection()
+  if (!$isRangeSelection(selection)) {
+    return null
+  }
+
+  const anchorNode = selection.anchor.getNode()
+  const anchorCodeNode = $isCodeNode(anchorNode) ? anchorNode : anchorNode.getParent()
+  const focusNode = selection.focus.getNode()
+  const focusCodeNode = $isCodeNode(focusNode) ? focusNode : focusNode.getParent()
+
+  if ($isCodeNode(anchorCodeNode)) {
+    return anchorCodeNode
+  }
+
+  return $isCodeNode(focusCodeNode) ? focusCodeNode : null
+}
+
 function getActiveCodeNodeFromSelection(editor: LexicalEditor) {
-  return editor.getEditorState().read(() => {
-    const selection = $getSelection()
-    if (!$isRangeSelection(selection)) {
-      return null
-    }
-
-    const anchorNode = selection.anchor.getNode()
-    const anchorCodeNode = $isCodeNode(anchorNode) ? anchorNode : anchorNode.getParent()
-    const focusNode = selection.focus.getNode()
-    const focusCodeNode = $isCodeNode(focusNode) ? focusNode : focusNode.getParent()
-
-    if ($isCodeNode(anchorCodeNode)) {
-      return anchorCodeNode
-    }
-
-    return $isCodeNode(focusCodeNode) ? focusCodeNode : null
-  })
+  return editor.getEditorState().read(() => getCodeNodeFromCurrentSelection())
 }
 
 export function getToolbarState(editor: LexicalEditor): NotesEditorToolbarState {
@@ -49,15 +51,7 @@ export function getToolbarState(editor: LexicalEditor): NotesEditorToolbarState 
       }
     }
 
-    const anchorNode = selection.anchor.getNode()
-    const anchorCodeNode = $isCodeNode(anchorNode) ? anchorNode : anchorNode.getParent()
-    const focusNode = selection.focus.getNode()
-    const focusCodeNode = $isCodeNode(focusNode) ? focusNode : focusNode.getParent()
-    const codeNode = $isCodeNode(anchorCodeNode)
-      ? anchorCodeNode
-      : $isCodeNode(focusCodeNode)
-        ? focusCodeNode
-        : null
+    const codeNode = getCodeNodeFromCurrentSelection()
 
     return {
       isBold: selection.hasFormat('bold'),

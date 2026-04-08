@@ -4,6 +4,7 @@ import { useKnowledgeDataStore } from "./useKnowledgeDataStore";
 import { useKnowledgeNavigationStore } from "./useKnowledgeNavigationStore";
 import { useKnowledgeUIStore, type ViewMode } from "./useKnowledgeUIStore";
 import { useTabStore } from "./useTabStore";
+import { createDocumentFromNoteAndRefresh } from "./knowledgeDocumentActions";
 
 interface KnowledgeActions {
   loadFolders: () => Promise<void>;
@@ -352,28 +353,15 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
   },
 
   createDocumentFromNote: async (noteId, folderId) => {
-    const api = window.workbench;
-    if (!api) return null;
-
-    try {
-      const res = await api.createDocumentFromNote(noteId, folderId);
-      if (!res.ok) {
-        useKnowledgeDataStore.setState({ error: res.error.message });
-        return null;
-      }
-
-      const document = res.data.document;
-      const { currentFolderId } = useKnowledgeNavigationStore.getState();
-      if (currentFolderId === folderId) {
-        await get().loadDocuments(folderId);
-      }
-
-      return document;
-    } catch (e) {
-      const msg = e instanceof Error ? e.message : "Unknown error";
-      useKnowledgeDataStore.setState({ error: msg });
-      return null;
-    }
+    return createDocumentFromNoteAndRefresh({
+      noteId,
+      folderId,
+      setError: (message) => {
+        useKnowledgeDataStore.setState({ error: message });
+      },
+      loadDocuments: get().loadDocuments,
+      getCurrentFolderId: () => useKnowledgeNavigationStore.getState().currentFolderId,
+    });
   },
 
   createDocumentFromWebLink: async (folderId, url) => {

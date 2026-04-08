@@ -1,74 +1,23 @@
 import { randomUUID } from 'node:crypto'
-import { createEditor } from 'lexical'
-import { $convertFromMarkdownString } from '@lexical/markdown'
-import { notesEditorNodes, notesMarkdownTransformers } from '@/shared/editor/config'
+import { normalizeNoteContent } from '@/shared/editor/config'
 import type { CreateNoteInput, Note, UpdateNoteInput } from '@/shared/ipc'
 import { getDatabase } from '../database/DatabaseService'
 
 export type { CreateNoteInput, Note, UpdateNoteInput } from '@/shared/ipc'
 
-let emptyEditorStateJsonCache: string | null = null
-
-function getEmptyEditorStateJson(): string {
-  if (emptyEditorStateJsonCache) return emptyEditorStateJsonCache
-
-  const editor = createEditor({
-    nodes: notesEditorNodes,
-    onError: (error) => {
-      throw error
-    }
-  })
-
-  emptyEditorStateJsonCache = JSON.stringify(editor.getEditorState().toJSON())
-  return emptyEditorStateJsonCache
-}
-
-function isLexicalEditorStateJson(content: string): boolean {
+function normalizeNoteForRead(note: Note): Note {
   try {
-    const parsed = JSON.parse(content) as { root?: { type?: string } }
-    return parsed.root?.type === 'root'
-  } catch {
-    return false
-  }
-}
-
-function markdownToLexicalJson(markdown: string): string {
-  const editor = createEditor({
-    nodes: notesEditorNodes,
-    onError: (error) => {
-      throw error
+    const normalizedContent = normalizeNoteContent(note.content)
+    if (normalizedContent === note.content) {
+      return note
     }
-  })
 
-  let serialized = ''
-  editor.update(() => {
-    $convertFromMarkdownString(markdown, notesMarkdownTransformers)
-    serialized = JSON.stringify(editor.getEditorState().toJSON())
-  })
-
-  if (!serialized) {
-    throw new Error('Failed to convert markdown to Lexical JSON')
-  }
-
-  return serialized
-}
-
-function normalizeNoteContent(content?: string): string {
-  const raw = (content ?? '').trim()
-  if (!raw) return getEmptyEditorStateJson()
-  if (isLexicalEditorStateJson(raw)) return raw
-  return markdownToLexicalJson(raw)
-}
-
-function maybeMigrateNoteContent(note: Note): Note {
-  const normalizedContent = normalizeNoteContent(note.content)
-  if (normalizedContent === note.content) return note
-
-  const db = getDatabase()
-  db.prepare('UPDATE notes SET content = ? WHERE id = ?').run(normalizedContent, note.id)
-  return {
-    ...note,
-    content: normalizedContent
+    return {
+      ...note,
+      content: normalizedContent,
+    }
+  } catch {
+    return note
   }
 }
 
@@ -82,7 +31,7 @@ export function listNotes(): Note[] {
     ORDER BY updated_at DESC
   `)
   const rows = stmt.all() as Note[]
-  return rows.map(maybeMigrateNoteContent)
+  return rows.map(normalizeNoteForRead)
 }
 
 /**
@@ -93,7 +42,7 @@ export function getNote(id: string): Note | null {
   const stmt = db.prepare('SELECT * FROM notes WHERE id = ?')
   const note = (stmt.get(id) as Note) || null
   if (!note) return null
-  return maybeMigrateNoteContent(note)
+  return normalizeNoteForRead(note)
 }
 
 /**
@@ -176,5 +125,5 @@ export function getNotesForDocument(documentId: string): Note[] {
     ORDER BY updated_at DESC
   `)
   const rows = stmt.all(documentId) as Note[]
-  return rows.map(maybeMigrateNoteContent)
+  return rows.map(normalizeNoteForRead)
 }

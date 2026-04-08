@@ -28,6 +28,7 @@ export function CodeBlockLanguageMenuPlugin() {
   const [openMenuKey, setOpenMenuKey] = useState<string | null>(null)
   const [copiedKey, setCopiedKey] = useState<string | null>(null)
   const containerRefs = useRef<Record<string, HTMLDivElement | null>>({})
+  const codeBlocksSignatureRef = useRef('')
 
   useEffect(() => {
     const syncCodeBlocks = () => {
@@ -56,10 +57,30 @@ export function CodeBlockLanguageMenuPlugin() {
       })
     }
 
-    syncCodeBlocks()
+    const syncCodeBlocksIfChanged = () => {
+      let shouldSync = true
+      editor.getEditorState().read(() => {
+        const signature = $nodesOfType(CodeNode)
+          .map((node) => `${node.getKey()}|${node.getLanguage() ?? ''}`)
+          .join(',')
+
+        if (signature === codeBlocksSignatureRef.current) {
+          shouldSync = false
+          return
+        }
+
+        codeBlocksSignatureRef.current = signature
+      })
+
+      if (shouldSync) {
+        syncCodeBlocks()
+      }
+    }
+
+    syncCodeBlocksIfChanged()
 
     const unregisterUpdateListener = editor.registerUpdateListener(() => {
-      syncCodeBlocks()
+      syncCodeBlocksIfChanged()
     })
 
     window.addEventListener('resize', syncCodeBlocks)

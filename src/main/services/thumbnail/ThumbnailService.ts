@@ -4,19 +4,15 @@ import { pathToFileURL } from 'node:url'
 import { createCanvas, GlobalFonts } from '@napi-rs/canvas'
 import { BrowserWindow } from 'electron'
 import type { App } from 'electron'
-import { createEditor } from 'lexical'
-import { $convertToMarkdownString } from '@lexical/markdown'
-import { notesEditorNodes, notesMarkdownTransformers } from '@/shared/editor/config'
+import { lexicalJsonToMarkdown } from '@/shared/editor/config'
 import { getDatabase } from '../database'
 import { getFullFilePath, type SupportedFileType } from '../files'
 import { IPC_CHANNELS } from '../../ipc/channels'
 import { getNote } from '../notes'
-import sharp from 'sharp'
 
 import { THUMBNAIL_CONFIG } from '@/shared/config'
 
 const THUMBNAILS_DIR = 'thumbnails'
-const THUMBNAIL_SIZE = 300
 const MAX_CONCURRENT = 2
 interface ThumbnailDocumentRow {
   storage_path: string
@@ -98,10 +94,10 @@ async function processQueue(): Promise<void> {
 /**
  * Generate thumbnail for a document by its ID.
  * Supports: PDF, Markdown files, and Lexical notes.
- * 
+ *
  * For notes: Converts Lexical JSON → Markdown → PNG using marknative.
  * Falls back to legacy Canvas renderer if conversion fails.
- * 
+ *
  * @param documentId - Document UUID
  */
 export async function generateThumbnail(documentId: string): Promise<void> {
@@ -120,7 +116,7 @@ export async function generateThumbnail(documentId: string): Promise<void> {
     if (doc.file_type === 'note') {
       const note = getNote(doc.storage_path)
       if (!note) throw new Error(`Linked note not found: ${doc.storage_path}`)
-      await generateNoteThumbnail(note.title, note.content, thumbnailFullPath)
+      await generateNoteThumbnail(note.content, thumbnailFullPath)
     } else {
       const sourcePath = getFullFilePath(doc.storage_path)
       await generateThumbnailByType(sourcePath, doc.file_type, thumbnailFullPath)
@@ -188,7 +184,7 @@ async function generatePdfThumbnail(pdfPath: string, outputPath: string): Promis
     const scale = targetWidth / viewport.width
     const scaledViewport = page.getViewport({ scale })
     const sourceCanvas = createCanvas(scaledViewport.width, scaledViewport.height)
-    
+
     // Fill with white background
     const ctx = sourceCanvas.getContext('2d')
     ctx.fillStyle = '#ffffff'
@@ -212,7 +208,7 @@ async function generatePdfThumbnail(pdfPath: string, outputPath: string): Promis
 /**
  * Generate thumbnail from Markdown file.
  * Reads file from disk and renders using marknative.
- * 
+ *
  * @param mdPath - Path to markdown file
  * @param outputPath - Output PNG file path
  */
@@ -224,11 +220,11 @@ async function generateMdThumbnail(mdPath: string, outputPath: string): Promise<
 /**
  * Generate thumbnail from Markdown content string.
  * Uses marknative for Canvas-based rendering.
- * 
+ *
  * Strategy:
  * 1. Render exactly the first page fixed to THUMBNAIL_CONFIG.WIDTH x THUMBNAIL_CONFIG.HEIGHT.
  * 2. This natively provides exact dimensions without need for Sharp post-processing.
- * 
+ *
  * @param mdContent - Markdown string content
  * @param outputPath - Output PNG file path
  */
@@ -260,74 +256,24 @@ async function generateMdThumbnailFromContent(mdContent: string, outputPath: str
   }
 
   console.log(`[ThumbnailService] Generated fixed dimension marknative thumbnail`)
-  
+
   // Directly save the exact size PNG output from marknative
   fs.writeFileSync(outputPath, Buffer.from(firstPage.data))
 }
 
-
-// ── Lexical JSON helpers ──────────────────────────────────────────────────────
-
-/**
- * Convert Lexical JSON to Markdown using official Lexical APIs.
- * Creates a temporary editor instance to parse the JSON state and export as Markdown.
- * 
- * @param lexicalJson - Serialized Lexical EditorState JSON string
- * @returns Markdown string representation of the editor content
- * @throws Error if JSON parsing or editor state conversion fails
- */
-function lexicalJsonToMarkdown(lexicalJson: string): string {
-  try {
-    // Create a temporary editor instance with the same node configuration
-    const editor = createEditor({
-      nodes: notesEditorNodes,
-      onError: (error) => {
-        throw error
-      },
-    })
-
-    // Parse the JSON string into an EditorState
-    const editorState = editor.parseEditorState(lexicalJson)
-
-    // Convert to Markdown using the same transformers as the renderer
-    const markdown = editorState.read(() => {
-      return $convertToMarkdownString(notesMarkdownTransformers)
-    })
-
-    return markdown
-  } catch (error) {
-    console.error('[ThumbnailService] Failed to convert Lexical JSON to Markdown:', error)
-    throw new Error(`Lexical to Markdown conversion failed: ${error instanceof Error ? error.message : String(error)}`)
-  }
-}
-
-/**
- * Generate thumbnail for a note.
- * Note content is stored as Lexical JSON format.
- * 
- * @param _noteTitle - Note title (unused, kept for API compatibility)
- * @param noteContent - Lexical EditorState JSON string
- * @param outputPath - Output PNG file path
- */
-async function generateNoteThumbnail(_noteTitle: string, noteContent: string, outputPath: string): Promise<void> {
+async function generateNoteThumbnail(noteContent: string, outputPath: string): Promise<void> {
   const normalizedContent = noteContent.trim()
   if (!normalizedContent) {
     throw new Error('Cannot generate note thumbnail from empty note content')
   }
 
   const markdown = lexicalJsonToMarkdown(noteContent)
-  console.log(`[ThumbnailService] Lexical JSON length: ${noteContent.length}`)
-  console.log(`[ThumbnailService] Converted Markdown length: ${markdown.length}`)
-  console.log(`[ThumbnailService] Markdown preview: ${markdown.slice(0, 200)}...`)
-  
   if (!markdown.trim()) {
     throw new Error('Lexical to Markdown conversion produced empty result')
   }
-  
+
   await generateMdThumbnailFromContent(markdown, outputPath)
 }
-
-// ─────────────────────────────────────────────────────────────────────────────
 
 export function getThumbnailPath(thumbnailName: string): string {
   return path.join(getThumbnailsPath(), thumbnailName)
