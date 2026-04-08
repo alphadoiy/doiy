@@ -1,23 +1,27 @@
-import { useMemo, useState, type ReactNode } from 'react'
+import { type ReactNode, useCallback, useRef } from 'react'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
-import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
+import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
+import { ListPlugin } from '@lexical/react/LexicalListPlugin'
+import { LinkPlugin } from '@lexical/react/LexicalLinkPlugin'
+import { MarkdownShortcutPlugin } from '@lexical/react/LexicalMarkdownShortcutPlugin'
 import { type EditorState } from 'lexical'
-import { getToolbarState, createNotesEditorCommands } from './commands'
-import { NotesEditorContext } from './context'
-import { notesEditorBehaviorPlugins, notesEditorPlugins, notesMarkdownTransformers } from './features'
-import { notesEditorTheme, notesEditorNodes } from './theme'
+import { notesEditorNodes, notesMarkdownTransformers } from '@/shared/editor/config'
+import { notesEditorTheme } from './theme'
+import { NotesCodeHighlightPlugin } from './CodeHighlightPlugin'
 import { CodeLanguageAutoDetectPlugin } from './CodeLanguageAutoDetectPlugin'
 import { CodeBlockLanguageMenuPlugin } from './CodeBlockLanguageMenuPlugin'
+import { InitialContentPlugin } from './InitialContentPlugin'
+import { CodeBlockMarkdownShortcutPlugin, CodeBlockNormalizationPlugin } from './CodeBlockBehaviorPlugins'
 
 interface NotesEditorShellProps {
   noteId: string
-  initialContent: string // Lexical JSON or empty string
+  initialContent: string
   placeholder?: string
   toolbar?: ReactNode
-  onContentChange: (lexicalJson: string) => void // Changed from onMarkdownChange
+  onContentChange: (lexicalJson: string) => void
 }
 
 const initialConfig = {
@@ -29,27 +33,33 @@ const initialConfig = {
   },
 }
 
+function useDedupedContentChange(onContentChange: (lexicalJson: string) => void) {
+  const lastSerializedContentRef = useRef('')
+
+  return useCallback(
+    (editorState: EditorState) => {
+      const json = JSON.stringify(editorState.toJSON())
+      if (json === lastSerializedContentRef.current) {
+        return
+      }
+
+      lastSerializedContentRef.current = json
+      onContentChange(json)
+    },
+    [onContentChange],
+  )
+}
+
 function NotesEditorRuntime({
   initialContent,
   placeholder = '开始输入内容...',
   toolbar,
   onContentChange,
 }: Omit<NotesEditorShellProps, 'noteId'>) {
-  const [editor] = useLexicalComposerContext()
-  const [toolbarState, setToolbarState] = useState(() => getToolbarState(editor))
-  const commands = useMemo(() => createNotesEditorCommands(editor), [editor])
-
-  const { InitialContentPlugin, ToolbarStatePlugin, CodeBlockMarkdownShortcutPlugin, CodeBlockNormalizationPlugin } =
-    notesEditorBehaviorPlugins
-  const { HistoryPlugin, ListPlugin, LinkPlugin, MarkdownShortcutPlugin, NotesCodeHighlightPlugin } = notesEditorPlugins
-
-  const handleChange = (editorState: EditorState) => {
-    const json = JSON.stringify(editorState.toJSON())
-    onContentChange(json)
-  }
+  const handleChange = useDedupedContentChange(onContentChange)
 
   return (
-    <NotesEditorContext.Provider value={{ toolbarState, commands }}>
+    <>
       {toolbar}
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-4xl mx-auto py-8 px-6">
@@ -65,7 +75,6 @@ function NotesEditorRuntime({
             />
           </div>
           <InitialContentPlugin initialContent={initialContent} />
-          <ToolbarStatePlugin onToolbarStateChange={setToolbarState} />
           <HistoryPlugin />
           <ListPlugin />
           <LinkPlugin />
@@ -78,7 +87,7 @@ function NotesEditorRuntime({
           <OnChangePlugin ignoreSelectionChange onChange={handleChange} />
         </div>
       </div>
-    </NotesEditorContext.Provider>
+    </>
   )
 }
 

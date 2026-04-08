@@ -3,7 +3,8 @@ import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { notesEditorNodes, notesEditorTheme } from '../notes/editor/theme'
+import { notesEditorNodes } from '@/shared/editor/config'
+import { notesEditorTheme } from '../notes/editor/theme'
 import { NotesCodeHighlightPlugin } from '../notes/editor/CodeHighlightPlugin'
 
 interface NoteViewerInnerProps {

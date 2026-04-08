@@ -12,7 +12,21 @@ import {
   Undo,
   Redo,
 } from 'lucide-react'
-import { useNotesEditorContext } from './editor/context'
+import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
+import { useToolbarState } from './editor/toolbar-state'
+import {
+  formatBold,
+  formatItalic,
+  formatStrikethrough,
+  formatInlineCode,
+  formatHeading,
+  formatBulletList,
+  formatOrderedList,
+  formatQuote,
+  formatCodeBlock,
+  undo,
+  redo,
+} from './editor/editor-commands'
 
 interface ToolbarButtonProps {
   onClick: () => void
@@ -37,31 +51,32 @@ function ToolbarButton({ onClick, active, title, icon }: ToolbarButtonProps) {
 }
 
 export default function NotesToolbar() {
-  const { toolbarState, commands } = useNotesEditorContext()
+  const [editor] = useLexicalComposerContext()
+  const toolbarState = useToolbarState()
 
   return (
     <div className="flex items-center gap-1">
       {/* 文本格式 */}
       <ToolbarButton
-        onClick={commands.formatBold}
+        onClick={() => formatBold(editor)}
         active={toolbarState.isBold}
         title="加粗 (Cmd+B)"
         icon={<Bold size={16} />}
       />
       <ToolbarButton
-        onClick={commands.formatItalic}
+        onClick={() => formatItalic(editor)}
         active={toolbarState.isItalic}
         title="斜体 (Cmd+I)"
         icon={<Italic size={16} />}
       />
       <ToolbarButton
-        onClick={commands.formatStrikethrough}
+        onClick={() => formatStrikethrough(editor)}
         active={toolbarState.isStrikethrough}
         title="删除线"
         icon={<Strikethrough size={16} />}
       />
       <ToolbarButton
-        onClick={commands.formatInlineCode}
+        onClick={() => formatInlineCode(editor)}
         active={toolbarState.isCode}
         title="行内代码"
         icon={<Code size={16} />}
@@ -71,17 +86,17 @@ export default function NotesToolbar() {
 
       {/* 标题 */}
       <ToolbarButton
-        onClick={() => commands.formatHeading('h1')}
+        onClick={() => formatHeading(editor, 'h1')}
         title="标题 1"
         icon={<Heading1 size={16} />}
       />
       <ToolbarButton
-        onClick={() => commands.formatHeading('h2')}
+        onClick={() => formatHeading(editor, 'h2')}
         title="标题 2"
         icon={<Heading2 size={16} />}
       />
       <ToolbarButton
-        onClick={() => commands.formatHeading('h3')}
+        onClick={() => formatHeading(editor, 'h3')}
         title="标题 3"
         icon={<Heading3 size={16} />}
       />
@@ -90,12 +105,12 @@ export default function NotesToolbar() {
 
       {/* 列表 */}
       <ToolbarButton
-        onClick={commands.formatBulletList}
+        onClick={() => formatBulletList(editor)}
         title="无序列表"
         icon={<List size={16} />}
       />
       <ToolbarButton
-        onClick={commands.formatOrderedList}
+        onClick={() => formatOrderedList(editor)}
         title="有序列表"
         icon={<ListOrdered size={16} />}
       />
@@ -104,12 +119,12 @@ export default function NotesToolbar() {
 
       {/* 块引用和代码块 */}
       <ToolbarButton
-        onClick={commands.formatQuote}
+        onClick={() => formatQuote(editor)}
         title="引用"
         icon={<Quote size={16} />}
       />
       <ToolbarButton
-        onClick={commands.formatCodeBlock}
+        onClick={() => formatCodeBlock(editor)}
         title="代码块"
         icon={<Code size={16} />}
       />
@@ -118,12 +133,12 @@ export default function NotesToolbar() {
 
       {/* 撤销/重做 */}
       <ToolbarButton
-        onClick={commands.undo}
+        onClick={() => undo(editor)}
         title="撤销 (Cmd+Z)"
         icon={<Undo size={16} />}
       />
       <ToolbarButton
-        onClick={commands.redo}
+        onClick={() => redo(editor)}
         title="重做 (Cmd+Shift+Z)"
         icon={<Redo size={16} />}
       />

@@ -1,11 +1,20 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type Dispatch,
+  type MutableRefObject,
+  type SetStateAction,
+} from 'react'
 import { createPortal } from 'react-dom'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { ChevronDown, Copy, Check } from 'lucide-react'
-import { $getNodeByKey, $nodesOfType } from 'lexical'
+import { $getNodeByKey, $nodesOfType, type LexicalEditor } from 'lexical'
 import { CodeNode, $isCodeNode } from '@lexical/code'
 import { CODE_LANGUAGE_OPTIONS, getCodeLanguageLabel } from '@/shared/editor/code-languages'
-import { useNotesEditorContext } from './context'
+import { setCodeBlockLanguageByKey, clearCodeBlockLanguageByKey } from './code-block-utils'
 
 interface CodeBlockItem {
   key: string
@@ -21,78 +30,107 @@ const toolbarButtonClassName =
 const languageItemBaseClassName =
   'flex w-full items-center justify-start rounded-md bg-transparent px-2 py-[7px] text-[13px] leading-[1.2] text-[var(--on-surface-variant)] transition-[background-color,color] duration-[120ms] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)]'
 
-export function CodeBlockLanguageMenuPlugin() {
-  const [editor] = useLexicalComposerContext()
-  const { commands } = useNotesEditorContext()
+type NullableKeySetter = Dispatch<SetStateAction<string | null>>
+
+function useCodeBlocks(
+  editor: LexicalEditor,
+  setOpenMenuKey: NullableKeySetter,
+  setCopiedKey: NullableKeySetter,
+): Array<CodeBlockItem> {
   const [codeBlocks, setCodeBlocks] = useState<Array<CodeBlockItem>>([])
-  const [openMenuKey, setOpenMenuKey] = useState<string | null>(null)
-  const [copiedKey, setCopiedKey] = useState<string | null>(null)
-  const containerRefs = useRef<Record<string, HTMLDivElement | null>>({})
   const codeBlocksSignatureRef = useRef('')
+  const rafIdRef = useRef<number | null>(null)
 
-  useEffect(() => {
-    const syncCodeBlocks = () => {
-      editor.getEditorState().read(() => {
-        const nextCodeBlocks = $nodesOfType(CodeNode).flatMap((node) => {
-          const element = editor.getElementByKey(node.getKey())
-          if (!element) {
-            return []
-          }
-
-          const rect = element.getBoundingClientRect()
-          return [
-            {
-              key: node.getKey(),
-              language: node.getLanguage() ?? '',
-              top: rect.top,
-              left: rect.left,
-              width: rect.width,
-            },
-          ]
-        })
-
-        setCodeBlocks(nextCodeBlocks)
-        setOpenMenuKey((current) => (current && !nextCodeBlocks.some((item) => item.key === current) ? null : current))
-        setCopiedKey((current) => (current && !nextCodeBlocks.some((item) => item.key === current) ? null : current))
-      })
-    }
-
-    const syncCodeBlocksIfChanged = () => {
-      let shouldSync = true
-      editor.getEditorState().read(() => {
-        const signature = $nodesOfType(CodeNode)
-          .map((node) => `${node.getKey()}|${node.getLanguage() ?? ''}`)
-          .join(',')
-
-        if (signature === codeBlocksSignatureRef.current) {
-          shouldSync = false
-          return
+  const syncCodeBlocks = useCallback(() => {
+    editor.getEditorState().read(() => {
+      const nextCodeBlocks = $nodesOfType(CodeNode).flatMap((node) => {
+        const element = editor.getElementByKey(node.getKey())
+        if (!element) {
+          return []
         }
 
-        codeBlocksSignatureRef.current = signature
+        const rect = element.getBoundingClientRect()
+        return [
+          {
+            key: node.getKey(),
+            language: node.getLanguage() ?? '',
+            top: rect.top,
+            left: rect.left,
+            width: rect.width,
+          },
+        ]
       })
 
-      if (shouldSync) {
-        syncCodeBlocks()
+      setCodeBlocks(nextCodeBlocks)
+      setOpenMenuKey((current) =>
+        current && !nextCodeBlocks.some((item) => item.key === current) ? null : current,
+      )
+      setCopiedKey((current) =>
+        current && !nextCodeBlocks.some((item) => item.key === current) ? null : current,
+      )
+    })
+  }, [editor, setCopiedKey, setOpenMenuKey])
+
+  const syncCodeBlocksIfChanged = useCallback(() => {
+    let shouldSync = true
+    editor.getEditorState().read(() => {
+      const signature = $nodesOfType(CodeNode)
+        .map((node) => `${node.getKey()}|${node.getLanguage() ?? ''}`)
+        .join(',')
+
+      if (signature === codeBlocksSignatureRef.current) {
+        shouldSync = false
+        return
       }
+
+      codeBlocksSignatureRef.current = signature
+    })
+
+    if (shouldSync) {
+      syncCodeBlocks()
+    }
+  }, [editor, syncCodeBlocks])
+
+  const scheduleSyncCodeBlocks = useCallback(() => {
+    if (rafIdRef.current !== null) {
+      return
     }
 
+    rafIdRef.current = window.requestAnimationFrame(() => {
+      rafIdRef.current = null
+      syncCodeBlocks()
+    })
+  }, [syncCodeBlocks])
+
+  useEffect(() => {
     syncCodeBlocksIfChanged()
 
     const unregisterUpdateListener = editor.registerUpdateListener(() => {
       syncCodeBlocksIfChanged()
     })
 
-    window.addEventListener('resize', syncCodeBlocks)
-    window.addEventListener('scroll', syncCodeBlocks, true)
+    window.addEventListener('resize', scheduleSyncCodeBlocks)
+    window.addEventListener('scroll', scheduleSyncCodeBlocks, true)
 
     return () => {
       unregisterUpdateListener()
-      window.removeEventListener('resize', syncCodeBlocks)
-      window.removeEventListener('scroll', syncCodeBlocks, true)
-    }
-  }, [editor])
+      window.removeEventListener('resize', scheduleSyncCodeBlocks)
+      window.removeEventListener('scroll', scheduleSyncCodeBlocks, true)
 
+      if (rafIdRef.current !== null) {
+        window.cancelAnimationFrame(rafIdRef.current)
+      }
+    }
+  }, [editor, scheduleSyncCodeBlocks, syncCodeBlocksIfChanged])
+
+  return codeBlocks
+}
+
+function useDismissibleMenu(
+  openMenuKey: string | null,
+  containerRefs: MutableRefObject<Record<string, HTMLDivElement | null>>,
+  onClose: () => void,
+): void {
   useEffect(() => {
     if (!openMenuKey) {
       return
@@ -101,20 +139,20 @@ export function CodeBlockLanguageMenuPlugin() {
     const onPointerDown = (event: PointerEvent) => {
       const container = containerRefs.current[openMenuKey]
       if (container && !container.contains(event.target as Node)) {
-        setOpenMenuKey(null)
+        onClose()
       }
     }
 
     const onFocusIn = (event: FocusEvent) => {
       const container = containerRefs.current[openMenuKey]
       if (container && !container.contains(event.target as Node)) {
-        setOpenMenuKey(null)
+        onClose()
       }
     }
 
     const onEsc = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
-        setOpenMenuKey(null)
+        onClose()
       }
     }
 
@@ -127,7 +165,47 @@ export function CodeBlockLanguageMenuPlugin() {
       window.removeEventListener('focusin', onFocusIn)
       window.removeEventListener('keydown', onEsc)
     }
-  }, [openMenuKey])
+  }, [containerRefs, onClose, openMenuKey])
+}
+
+function useCopyCodeBlock(editor: LexicalEditor, setCopiedKey: NullableKeySetter) {
+  return useCallback(
+    async (codeBlockKey: string) => {
+      const codeText = editor.getEditorState().read(() => {
+        const node = $getNodeByKey(codeBlockKey)
+        if (!$isCodeNode(node)) {
+          return ''
+        }
+        return node.getTextContent()
+      })
+
+      if (!codeText) {
+        return
+      }
+
+      await navigator.clipboard.writeText(codeText)
+      setCopiedKey(codeBlockKey)
+      window.setTimeout(() => {
+        setCopiedKey((current) => (current === codeBlockKey ? null : current))
+      }, 1200)
+    },
+    [editor, setCopiedKey],
+  )
+}
+
+export function CodeBlockLanguageMenuPlugin() {
+  const [editor] = useLexicalComposerContext()
+  const [openMenuKey, setOpenMenuKey] = useState<string | null>(null)
+  const [copiedKey, setCopiedKey] = useState<string | null>(null)
+  const containerRefs = useRef<Record<string, HTMLDivElement | null>>({})
+
+  const codeBlocks = useCodeBlocks(editor, setOpenMenuKey, setCopiedKey)
+  const closeMenu = useCallback(() => {
+    setOpenMenuKey(null)
+  }, [])
+  const copyCodeBlock = useCopyCodeBlock(editor, setCopiedKey)
+
+  useDismissibleMenu(openMenuKey, containerRefs, closeMenu)
 
   const dropdowns = useMemo(
     () =>
@@ -135,26 +213,6 @@ export function CodeBlockLanguageMenuPlugin() {
         const currentLabel = getCodeLanguageLabel(codeBlock.language)
         const isOpen = openMenuKey === codeBlock.key
         const isCopied = copiedKey === codeBlock.key
-
-        const handleCopy = async () => {
-          const codeText = editor.getEditorState().read(() => {
-            const node = $getNodeByKey(codeBlock.key)
-            if (!$isCodeNode(node)) {
-              return ''
-            }
-            return node.getTextContent()
-          })
-
-          if (!codeText) {
-            return
-          }
-
-          await navigator.clipboard.writeText(codeText)
-          setCopiedKey(codeBlock.key)
-          window.setTimeout(() => {
-            setCopiedKey((current) => (current === codeBlock.key ? null : current))
-          }, 1200)
-        }
 
         return createPortal(
           <div
@@ -178,7 +236,7 @@ export function CodeBlockLanguageMenuPlugin() {
                 <ChevronDown size={13} className={isOpen ? 'rotate-180 transition-transform' : 'transition-transform'} />
               </button>
 
-              <button type="button" className={toolbarButtonClassName} onClick={handleCopy}>
+              <button type="button" className={toolbarButtonClassName} onClick={() => void copyCodeBlock(codeBlock.key)}>
                 {isCopied ? <Check size={13} /> : <Copy size={13} />}
                 <span>{isCopied ? 'Copied' : 'Copy'}</span>
               </button>
@@ -190,7 +248,7 @@ export function CodeBlockLanguageMenuPlugin() {
                   type="button"
                   className={`${languageItemBaseClassName} ${!codeBlock.language ? 'bg-[var(--kb-active)] text-[var(--on-surface)]' : ''}`}
                   onClick={() => {
-                    commands.clearCodeBlockLanguageByKey(codeBlock.key)
+                    clearCodeBlockLanguageByKey(editor, codeBlock.key)
                     setOpenMenuKey(null)
                   }}
                 >
@@ -206,7 +264,7 @@ export function CodeBlockLanguageMenuPlugin() {
                       type="button"
                       className={`${languageItemBaseClassName} ${codeBlock.language === option.value ? 'bg-[var(--kb-active)] text-[var(--on-surface)]' : ''}`}
                       onClick={() => {
-                        commands.setCodeBlockLanguageByKey(codeBlock.key, option.value)
+                        setCodeBlockLanguageByKey(editor, codeBlock.key, option.value)
                         setOpenMenuKey(null)
                       }}
                     >
@@ -221,7 +279,7 @@ export function CodeBlockLanguageMenuPlugin() {
           codeBlock.key,
         )
       }),
-    [codeBlocks, commands, copiedKey, editor, openMenuKey],
+    [codeBlocks, copiedKey, copyCodeBlock, editor, openMenuKey],
   )
 
   return <>{dropdowns}</>

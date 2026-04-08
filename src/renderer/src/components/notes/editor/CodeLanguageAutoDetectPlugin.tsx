@@ -4,7 +4,8 @@ import { $getNodeByKey } from 'lexical'
 import { $isCodeNode } from '@lexical/code'
 import hljs from 'highlight.js/lib/common'
 import { normalizeCodeLanguage } from '@/shared/editor/code-languages'
-import { useNotesEditorContext } from './context'
+import { useToolbarState } from './toolbar-state'
+import { setCodeBlockLanguageByKey } from './code-block-utils'
 
 const MAX_SAMPLE_LENGTH = 5000
 const MIN_SAMPLE_LENGTH = 24
@@ -21,13 +22,19 @@ function hashCode(value: string): string {
 
 export function CodeLanguageAutoDetectPlugin() {
   const [editor] = useLexicalComposerContext()
-  const { toolbarState, commands } = useNotesEditorContext()
+  const toolbarState = useToolbarState()
   const lastDetectedHashRef = useRef('')
+  const lastDetectedCodeBlockKeyRef = useRef('')
 
   useEffect(() => {
     const activeCodeBlockKey = toolbarState.activeCodeBlockKey
     if (!toolbarState.isInCodeBlock || toolbarState.currentCodeLanguage || !activeCodeBlockKey) {
       return
+    }
+
+    if (lastDetectedCodeBlockKeyRef.current !== activeCodeBlockKey) {
+      lastDetectedCodeBlockKeyRef.current = activeCodeBlockKey
+      lastDetectedHashRef.current = ''
     }
 
     const timer = window.setTimeout(() => {
@@ -64,7 +71,7 @@ export function CodeLanguageAutoDetectPlugin() {
       lastDetectedHashRef.current = nextHash
 
       if (detectedLanguage) {
-        commands.setCodeBlockLanguageByKey(activeCodeBlockKey, detectedLanguage)
+        setCodeBlockLanguageByKey(editor, activeCodeBlockKey, detectedLanguage)
       }
     }, DETECT_DEBOUNCE_MS)
 
@@ -72,7 +79,6 @@ export function CodeLanguageAutoDetectPlugin() {
       window.clearTimeout(timer)
     }
   }, [
-    commands,
     editor,
     toolbarState.activeCodeBlockKey,
     toolbarState.currentCodeLanguage,

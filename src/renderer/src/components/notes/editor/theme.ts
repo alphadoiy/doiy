@@ -1,7 +1,3 @@
-import { notesEditorNodes } from '@/shared/editor/config'
-
-export { notesEditorNodes }
-
 export const notesEditorTheme = {
   paragraph: 'notes-paragraph',
   heading: {

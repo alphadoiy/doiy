@@ -38,8 +38,13 @@
   - [Notes XState 重构记录（2026-04-03）](./iterations/2026-04/notes-xstate-refactor-2026-04-03.md)
   - [Notes 实施总结（2026-04-03）](./iterations/2026-04/notes-implementation-summary-2026-04-03.md)
   - [Notes 侧栏上下文操作（2026-04-04）](./iterations/2026-04/notes-sidebar-context-actions-2026-04-04.md)
+  - [Notes Lexical JSON 存储统一（2026-04-04）](./iterations/2026-04/notes-lexical-json-storage-unification-2026-04-04.md)
   - [Agent Editor 可行性与实施清单（2026-04-06）](./iterations/2026-04/agent-editor-feasibility-checklist-2026-04-06.md)
   - [知识库网页链接导入（含 Twitter 接口预留）（2026-04-06）](./iterations/2026-04/knowledge-web-link-import-2026-04-06.md)
+  - [Notes 代码块语言高亮（2026-04-07）](./iterations/2026-04/notes-codeblock-language-highlight-2026-04-07.md)
+  - [Notes 编辑器架构重构与启动迁移（2026-04-08）](./iterations/2026-04/notes-editor-architecture-refactor-2026-04-08.md)
+  - [Notes 编辑器 plugin 化（2026-04-08）](./iterations/2026-04/notes-editor-pluginization-2026-04-08.md)
+  - [Notes 编辑器结构精简重构（2026-04-08）](./iterations/2026-04/notes-editor-structure-simplification-2026-04-08.md)
 
 - [archive/](./archive/)
   - 历史归档与已替代内容

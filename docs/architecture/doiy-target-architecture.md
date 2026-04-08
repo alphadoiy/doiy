@@ -165,19 +165,22 @@ doiy/
 
 当前 Notes 编辑器采用以下分层：
 
-1. `NotesEditorShell`（Lexical runtime 壳层）
-2. `editor/*`（commands / context / theme / markdown / features）
-3. `notesWorkflowMachine.ts`（自动保存与切换编排）
-4. `useNotesStore.ts`（笔记数据与 IPC 边界）
-5. `useNotesEditorBridge.ts`（编辑事件桥接，UI 与流程解耦）
+1. **Shell 组合层**：`NotesEditorShell`（LexicalComposer 初始化 + 插件列表挂载）
+2. **共享工具层**：
+   - `editor-commands.ts` — 格式化操作（独立导出函数，可被 Toolbar / Slash Command 等复用）
+   - `toolbar-state.ts` — Toolbar 状态类型 + `useToolbarState()` hook
+   - `code-block-utils.ts` — 代码块语言操作共享 helper
+   - `theme.ts` — 编辑器主题 CSS 类映射
+3. **自包含插件**：`CodeHighlightPlugin` / `CodeLanguageAutoDetectPlugin` / `CodeBlockLanguageMenuPlugin` / `InitialContentPlugin` / `CodeBlockBehaviorPlugins`（各自通过 `useLexicalComposerContext()` 获取 editor，不依赖自定义 Context）
+4. **Workflow 层**：`notesWorkflowMachine.ts`（XState，自动保存 + 切换前保存 + 加载编排）
+5. **Store 层**：`useNotesStore.ts`（笔记 CRUD + draft 管理 + IPC 边界）
 
-并补充两条运行边界：
+运行边界：
 
 - 内容编解码统一复用 `src/shared/editor/config.ts` 中的 notes codec（`normalizeNoteContent` / `lexicalJsonToMarkdown` 等）。
 - 历史 notes 内容迁移在 DB 启动迁移阶段执行（V4），读取链路不承担写库副作用。
-
-后续若继续对齐 tiptap 风格扩展架构，建议推进 `Extension Registry`：统一声明并注册 nodes、plugins、commands、transformers，避免功能增长后出现多点手工拼接。
+- 每个插件自包含，扩展新功能 = 新建 Plugin 组件 + Shell 加一行 JSX。
 
 详见：
 - `docs/iterations/2026-04/notes-editor-architecture-review-2026-04-03.md`
-- `docs/iterations/2026-04/notes-editor-architecture-refactor-2026-04-08.md`
+- `docs/iterations/2026-04/notes-editor-structure-simplification-2026-04-08.md`

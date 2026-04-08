@@ -1,3 +1,4 @@
+import { useCallback } from 'react'
 import { Circle, Check } from 'lucide-react'
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion'
 import { useSelector } from '@xstate/react'
@@ -13,7 +14,6 @@ import {
 } from '../../store'
 import NotesToolbar from './NotesToolbar'
 import { NotesEditorShell } from './editor/NotesEditorShell'
-import { useNotesEditorBridge } from './editor/useNotesEditorBridge'
 
 type SaveStatus = 'unsaved' | 'saving' | 'saved'
 
@@ -108,7 +108,21 @@ export default function NotesEditor({ workflowRef }: NotesEditorProps) {
     getNotesWorkflowStatus(String(state.value)),
   )
 
-  const { onTitleChange, onContentChange } = useNotesEditorBridge({ workflowRef, updateDraft })
+  const onTitleChange = useCallback(
+    (title: string) => {
+      updateDraft({ title })
+      workflowRef.send({ type: 'EDIT_TITLE' })
+    },
+    [updateDraft, workflowRef],
+  )
+
+  const onContentChange = useCallback(
+    (lexicalJson: string) => {
+      updateDraft({ content: lexicalJson })
+      workflowRef.send({ type: 'EDIT_CONTENT' })
+    },
+    [updateDraft, workflowRef],
+  )
 
   if (!currentNote) return null
 
