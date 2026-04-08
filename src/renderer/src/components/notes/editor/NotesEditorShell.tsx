@@ -1,22 +1,16 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { LexicalComposer } from '@lexical/react/LexicalComposer'
 import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import {
-  type EditorState,
-  $getSelection,
-  $isRangeSelection,
-  $isParagraphNode,
-  KEY_SPACE_COMMAND,
-  COMMAND_PRIORITY_HIGH,
-} from 'lexical'
+import { type EditorState } from 'lexical'
 import { getToolbarState, createNotesEditorCommands } from './commands'
 import { NotesEditorContext } from './context'
-import { notesEditorPlugins, notesMarkdownTransformers } from './features'
+import { notesEditorBehaviorPlugins, notesEditorPlugins, notesMarkdownTransformers } from './features'
 import { notesEditorTheme, notesEditorNodes } from './theme'
-import { CodeNode, $isCodeNode, $createCodeNode } from '@lexical/code'
+import { CodeLanguageAutoDetectPlugin } from './CodeLanguageAutoDetectPlugin'
+import { CodeBlockLanguageMenuPlugin } from './CodeBlockLanguageMenuPlugin'
 
 interface NotesEditorShellProps {
   noteId: string
@@ -45,89 +39,14 @@ function NotesEditorRuntime({
   const [toolbarState, setToolbarState] = useState(() => getToolbarState(editor))
   const commands = useMemo(() => createNotesEditorCommands(editor), [editor])
 
-  useEffect(() => {
-    // Load initial content (Lexical JSON or empty)
-    if (initialContent) {
-      try {
-        const editorState = editor.parseEditorState(initialContent)
-        editor.setEditorState(editorState)
-      } catch (error) {
-        console.warn('[NotesEditor] Failed to parse initial content, starting empty:', error)
-      }
-    }
-
-    setToolbarState(getToolbarState(editor))
-
-    return editor.registerUpdateListener(() => {
-      setToolbarState(getToolbarState(editor))
-    })
-  }, [editor])
-
-  useEffect(() => {
-    // 【Lexical 标准拦截/净化协议】
-    // 注册基于 Lexical AST 规范的 Node 节点转换器，遇到任何 CodeNode 套 CodeNode 行为实时拍扁
-    return editor.registerNodeTransform(CodeNode, (codeNode) => {
-      const parent = codeNode.getParent()
-      // 如果发生 DOM 到 JSON 解析异常，导致老外包内（都是 CodeNode）
-      if ($isCodeNode(parent)) {
-        // 将内部节点平级提升到上一层
-        const children = codeNode.getChildren()
-        for (const child of children) {
-          codeNode.insertBefore(child)
-        }
-        // 清除无效的多余皮层
-        codeNode.remove()
-      }
-    })
-  }, [editor])
-
-  useEffect(() => {
-    return editor.registerCommand(
-      KEY_SPACE_COMMAND,
-      (event) => {
-        let handled = false
-
-        editor.update(() => {
-          const selection = $getSelection()
-          if (!$isRangeSelection(selection) || !selection.isCollapsed()) {
-            return
-          }
-
-          const anchorNode = selection.anchor.getNode()
-          const paragraph = $isParagraphNode(anchorNode) ? anchorNode : anchorNode.getParent()
-
-          if (!$isParagraphNode(paragraph)) {
-            return
-          }
-
-          const text = paragraph.getTextContent()
-          if (text !== '```') {
-            return
-          }
-
-          const codeNode = $createCodeNode()
-          paragraph.replace(codeNode)
-          codeNode.selectStart()
-          handled = true
-        })
-
-        if (handled) {
-          event?.preventDefault()
-        }
-
-        return handled
-      },
-      COMMAND_PRIORITY_HIGH,
-    )
-  }, [editor])
+  const { InitialContentPlugin, ToolbarStatePlugin, CodeBlockMarkdownShortcutPlugin, CodeBlockNormalizationPlugin } =
+    notesEditorBehaviorPlugins
+  const { HistoryPlugin, ListPlugin, LinkPlugin, MarkdownShortcutPlugin, NotesCodeHighlightPlugin } = notesEditorPlugins
 
   const handleChange = (editorState: EditorState) => {
-    // Export as Lexical JSON
     const json = JSON.stringify(editorState.toJSON())
     onContentChange(json)
   }
-
-  const { HistoryPlugin, ListPlugin, LinkPlugin, MarkdownShortcutPlugin } = notesEditorPlugins
 
   return (
     <NotesEditorContext.Provider value={{ toolbarState, commands }}>
@@ -145,10 +64,17 @@ function NotesEditorRuntime({
               ErrorBoundary={({ children }) => <>{children}</>}
             />
           </div>
+          <InitialContentPlugin initialContent={initialContent} />
+          <ToolbarStatePlugin onToolbarStateChange={setToolbarState} />
           <HistoryPlugin />
           <ListPlugin />
           <LinkPlugin />
+          <NotesCodeHighlightPlugin />
+          <CodeLanguageAutoDetectPlugin />
+          <CodeBlockLanguageMenuPlugin />
           <MarkdownShortcutPlugin transformers={notesMarkdownTransformers} />
+          <CodeBlockMarkdownShortcutPlugin />
+          <CodeBlockNormalizationPlugin />
           <OnChangePlugin ignoreSelectionChange onChange={handleChange} />
         </div>
       </div>

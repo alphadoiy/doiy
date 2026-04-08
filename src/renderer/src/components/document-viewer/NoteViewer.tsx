@@ -4,6 +4,7 @@ import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
 import { ContentEditable } from '@lexical/react/LexicalContentEditable'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { notesEditorNodes, notesEditorTheme } from '../notes/editor/theme'
+import { NotesCodeHighlightPlugin } from '../notes/editor/CodeHighlightPlugin'
 
 interface NoteViewerInnerProps {
   content: string
@@ -32,6 +33,7 @@ function NoteViewerInner({ content }: NoteViewerInnerProps) {
           placeholder={null}
           ErrorBoundary={({ children }) => <>{children}</>}
         />
+        <NotesCodeHighlightPlugin />
       </div>
     </div>
   )

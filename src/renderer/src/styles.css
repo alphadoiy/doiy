@@ -239,7 +239,8 @@ body,
   background: var(--kb-card);
   border: 1px solid var(--kb-border);
   border-radius: 6px;
-  padding: 1em;
+  position: relative;
+  padding: 2.75em 1em 1em;
   margin: 1em 0;
   font-family: 'SF Mono', Monaco, 'Cascadia Code', 'Courier New', monospace;
   font-size: 0.9em;

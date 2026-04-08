@@ -5,6 +5,9 @@ export interface NotesEditorToolbarState {
   isItalic: boolean
   isStrikethrough: boolean
   isCode: boolean
+  isInCodeBlock: boolean
+  currentCodeLanguage: string
+  activeCodeBlockKey: string | null
 }
 
 export interface NotesEditorCommands {
@@ -17,6 +20,10 @@ export interface NotesEditorCommands {
   formatOrderedList: () => void
   formatQuote: () => void
   formatCodeBlock: () => void
+  setCodeBlockLanguage: (language: string) => void
+  setCodeBlockLanguageByKey: (codeBlockKey: string, language: string) => void
+  clearCodeBlockLanguage: () => void
+  clearCodeBlockLanguageByKey: (codeBlockKey: string) => void
   undo: () => void
   redo: () => void
 }
@@ -32,6 +39,9 @@ const defaultContextValue: NotesEditorContextValue = {
     isItalic: false,
     isStrikethrough: false,
     isCode: false,
+    isInCodeBlock: false,
+    currentCodeLanguage: '',
+    activeCodeBlockKey: null,
   },
   commands: {
     formatBold: () => {},
@@ -43,6 +53,10 @@ const defaultContextValue: NotesEditorContextValue = {
     formatOrderedList: () => {},
     formatQuote: () => {},
     formatCodeBlock: () => {},
+    setCodeBlockLanguage: () => {},
+    setCodeBlockLanguageByKey: () => {},
+    clearCodeBlockLanguage: () => {},
+    clearCodeBlockLanguageByKey: () => {},
     undo: () => {},
     redo: () => {},
   },
