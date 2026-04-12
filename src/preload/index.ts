@@ -1,33 +1,81 @@
 import { contextBridge, ipcRenderer } from 'electron'
 import { IPC_CHANNELS } from '../main/ipc/channels'
 import type {
+  AddAnnotationCommentInput,
+  AgentJobListResult,
+  AgentJobResult,
+  AgentQueryRequest,
+  AgentQueryResponseResult,
+  AgentScheduledTaskFiredPayload,
+  AgentStreamEvent,
+  AgentTaskLogAppendedPayload,
+  AgentTaskStatusChangedPayload,
+  AgentQueryStreamStartResult,
+  AnnotationAnchorRelocatedPayload,
+  AnnotationCommentAppendedPayload,
+  AnnotationCommentResult,
+  AnnotationDeleteCommentResult,
+  AnnotationReanchorResult,
+  AnnotationStatusChangedPayload,
+  AnnotationThreadListResult,
+  AnnotationThreadResult,
+  CancelAgentJobResult,
+  CancelAgentQueryStreamResult,
+  CancelChatStreamInput,
+  CancelChatStreamResult,
+  ChatModelSettings,
+  ChatModelSettingsResult,
+  ChatStreamEvent,
+  CreateAnnotationFromSelectionInput,
+  CreateChatSessionInput,
+  CreateChatSessionResult,
   CreateNoteInput,
+  DeleteAnnotationCommentInput,
+  DeleteChatSessionInput,
+  DeleteChatSessionResult,
+  DocumentContentResult,
+  DocumentDeleteResult,
+  DocumentListResult,
+  DocumentResult,
+  DocumentsResult,
+  FolderDeleteResult,
+  FolderListResult,
+  FolderResult,
   IpcResponse,
+  ListAgentJobsInput,
+  ListChatMessagesInput,
+  ListChatMessagesResult,
+  ListChatSessionsResult,
+  NoteDeleteResult,
+  NoteResult,
+  NotesResult,
+  OpenWebDocumentResult,
+  ProviderSettingsResult,
+  RenameChatSessionInput,
+  RenameChatSessionResult,
+  ReanchorNoteInput,
+  SaveChatModelSettingsResult,
+  SaveProviderSettingsResult,
+  StartAgentJobInput,
+  StartAgentQueryStreamInput,
+  StartChatStreamInput,
+  StartChatStreamResult,
   TabContextMenuAction,
+  TabCreateInput,
+  TabCreateResult,
+  TabResult,
   ThumbnailPathResult,
   ThumbnailStatusChangedPayload,
+  TwitterImportPrepareResult,
+  UpdateAnnotationStatusInput,
+  UpdateChatModelSettingsInput,
   UpdateNoteInput,
+  UpdateProviderSettingsInput,
   WindowControlAction,
   WindowControlResult,
   WindowPinState,
   WindowState,
-  FolderListResult,
-  FolderResult,
-  FolderDeleteResult,
-  DocumentListResult,
-  DocumentResult,
-  DocumentsResult,
-  DocumentDeleteResult,
-  DocumentContentResult,
-  TwitterImportPrepareResult,
-  OpenWebDocumentResult,
-  NoteResult,
-  NoteDeleteResult,
-  NotesResult,
-  TabCreateInput,
-  TabCreateResult,
-  TabResult,
-  WorkbenchApi
+  WorkbenchApi,
 } from '@/shared/ipc'
 
 const api: WorkbenchApi = {
@@ -119,7 +167,109 @@ const api: WorkbenchApi = {
   createNoteFromDocument: (documentId: string, title: string): Promise<IpcResponse<NoteResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.notesCreateFromDocument, documentId, title),
   getNotesForDocument: (documentId: string): Promise<IpcResponse<NotesResult>> =>
-    ipcRenderer.invoke(IPC_CHANNELS.notesGetForDocument, documentId)
+    ipcRenderer.invoke(IPC_CHANNELS.notesGetForDocument, documentId),
+
+  // Annotations API
+  listAnnotationsForNote: (noteId: string): Promise<IpcResponse<AnnotationThreadListResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.annotationsListForNote, { noteId }),
+  createAnnotationFromSelection: (
+    input: CreateAnnotationFromSelectionInput
+  ): Promise<IpcResponse<AnnotationThreadResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.annotationsCreateFromSelection, input),
+  addAnnotationComment: (input: AddAnnotationCommentInput): Promise<IpcResponse<AnnotationCommentResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.annotationsAddComment, input),
+  updateAnnotationStatus: (input: UpdateAnnotationStatusInput): Promise<IpcResponse<AnnotationThreadResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.annotationsUpdateStatus, input),
+  deleteAnnotationComment: (input: DeleteAnnotationCommentInput): Promise<IpcResponse<AnnotationDeleteCommentResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.annotationsDeleteComment, input),
+  reanchorAnnotationsForNote: (input: ReanchorNoteInput): Promise<IpcResponse<AnnotationReanchorResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.annotationsReanchorNote, input),
+  onAnnotationStatusChanged: (listener: (payload: AnnotationStatusChangedPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: AnnotationStatusChangedPayload) => listener(payload)
+    ipcRenderer.on(IPC_CHANNELS.annotationsStatusChanged, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.annotationsStatusChanged, handler)
+  },
+  onAnnotationCommentAppended: (listener: (payload: AnnotationCommentAppendedPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: AnnotationCommentAppendedPayload) => listener(payload)
+    ipcRenderer.on(IPC_CHANNELS.annotationsCommentAppended, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.annotationsCommentAppended, handler)
+  },
+  onAnnotationAnchorRelocated: (listener: (payload: AnnotationAnchorRelocatedPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: AnnotationAnchorRelocatedPayload) => listener(payload)
+    ipcRenderer.on(IPC_CHANNELS.annotationsAnchorRelocated, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.annotationsAnchorRelocated, handler)
+  },
+
+  // Settings API
+  getProviderSettings: (): Promise<IpcResponse<ProviderSettingsResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.settingsGetProvider),
+  saveProviderSettings: (input: UpdateProviderSettingsInput): Promise<IpcResponse<SaveProviderSettingsResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.settingsSaveProvider, input),
+  getChatModelSettings: (): Promise<IpcResponse<ChatModelSettingsResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.settingsGetChatModel),
+  saveChatModelSettings: (input: UpdateChatModelSettingsInput): Promise<IpcResponse<SaveChatModelSettingsResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.settingsSaveChatModel, input),
+
+  // Chat API
+  listChatSessions: (): Promise<IpcResponse<ListChatSessionsResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.chatListSessions),
+  createChatSession: (input?: CreateChatSessionInput): Promise<IpcResponse<CreateChatSessionResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.chatCreateSession, input),
+  renameChatSession: (input: RenameChatSessionInput): Promise<IpcResponse<RenameChatSessionResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.chatRenameSession, input),
+  deleteChatSession: (input: DeleteChatSessionInput): Promise<IpcResponse<DeleteChatSessionResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.chatDeleteSession, input),
+  listChatMessages: (input: ListChatMessagesInput): Promise<IpcResponse<ListChatMessagesResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.chatListMessages, input),
+  startChatStream: (input: StartChatStreamInput): Promise<IpcResponse<StartChatStreamResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.chatStartStream, input),
+  cancelChatStream: (input: CancelChatStreamInput): Promise<IpcResponse<CancelChatStreamResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.chatCancelStream, input),
+  onChatStreamEvent: (listener: (payload: ChatStreamEvent) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: ChatStreamEvent) => listener(payload)
+    ipcRenderer.on(IPC_CHANNELS.chatStreamEvent, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.chatStreamEvent, handler)
+  },
+
+  // Agent API
+  startAgentJob: (input: StartAgentJobInput): Promise<IpcResponse<AgentJobResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentStartJob, input),
+  getAgentJob: (jobId: string): Promise<IpcResponse<AgentJobResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentGetJob, { jobId }),
+  listAgentJobs: (input?: ListAgentJobsInput): Promise<IpcResponse<AgentJobListResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentListJobs, input),
+  cancelAgentJob: (jobId: string): Promise<IpcResponse<CancelAgentJobResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentCancelJob, { jobId }),
+  queryAgent: (input: AgentQueryRequest): Promise<IpcResponse<AgentQueryResponseResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentQuery, input),
+  queryAgentStream: (input: StartAgentQueryStreamInput): Promise<IpcResponse<AgentQueryStreamStartResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentQueryStream, input),
+  cancelAgentQueryStream: (streamId: string): Promise<IpcResponse<CancelAgentQueryStreamResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentCancelQueryStream, { streamId }),
+  rebuildAgentIndex: (): Promise<IpcResponse<AgentJobResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentRebuildIndex),
+  runAgentLint: (): Promise<IpcResponse<AgentJobResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentRunLint),
+  onAgentTaskStatusChanged: (listener: (payload: AgentTaskStatusChangedPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: AgentTaskStatusChangedPayload) => listener(payload)
+    ipcRenderer.on(IPC_CHANNELS.agentTaskStatusChanged, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.agentTaskStatusChanged, handler)
+  },
+  onAgentTaskLogAppended: (listener: (payload: AgentTaskLogAppendedPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: AgentTaskLogAppendedPayload) => listener(payload)
+    ipcRenderer.on(IPC_CHANNELS.agentTaskLogAppended, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.agentTaskLogAppended, handler)
+  },
+  onAgentScheduledTaskFired: (listener: (payload: AgentScheduledTaskFiredPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: AgentScheduledTaskFiredPayload) => listener(payload)
+    ipcRenderer.on(IPC_CHANNELS.agentScheduledTaskFired, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.agentScheduledTaskFired, handler)
+  },
+  onAgentQueryStreamEvent: (listener: (payload: AgentStreamEvent) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: AgentStreamEvent) => listener(payload)
+    ipcRenderer.on(IPC_CHANNELS.agentQueryStreamEvent, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.agentQueryStreamEvent, handler)
+  }
 }
 
 contextBridge.exposeInMainWorld('workbench', api)

@@ -1,0 +1,306 @@
+import { useState, useCallback, memo } from 'react'
+import { motion, AnimatePresence } from 'framer-motion'
+import {
+  User,
+  Bot,
+  Copy,
+  Check,
+  ChevronDown,
+  ChevronRight,
+  AlertCircle,
+  Wrench,
+  Loader2,
+  RotateCcw,
+  Quote,
+} from 'lucide-react'
+import ReactMarkdown from 'react-markdown'
+import remarkGfm from 'remark-gfm'
+import type {
+  ChatMessage,
+  ChatMessagePart,
+  ChatMessageTextPart,
+  ChatMessageThinkingPart,
+  ChatMessageToolPart,
+  ChatMessageCitationPart,
+  ChatMessageErrorPart,
+} from '@/shared/ipc'
+import { chatMarkdownComponents } from './chat-markdown'
+import { useChatStore } from '../../store/useChatStore'
+
+// ── Part Renderers ──────────────────────────────────────────────────────────
+
+function TextPartView({ part, isStreaming }: { part: ChatMessageTextPart; isStreaming: boolean }) {
+  if (!part.text && isStreaming) {
+    return <span className="chat-streaming-cursor text-[14px]" />
+  }
+
+  return (
+    <div className={`text-[14px] leading-7 ${isStreaming ? 'chat-streaming-cursor' : ''}`}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={chatMarkdownComponents}>
+        {part.text}
+      </ReactMarkdown>
+    </div>
+  )
+}
+
+function ThinkingPartView({ part }: { part: ChatMessageThinkingPart }) {
+  const [expanded, setExpanded] = useState(false)
+
+  if (!part.text) return null
+
+  return (
+    <div className="rounded-lg border border-(--chat-thinking-border) bg-(--chat-thinking-bg) overflow-hidden">
+      <button
+        type="button"
+        className="w-full flex items-center gap-2 px-3 py-2 text-[12px] font-medium text-(--on-surface-variant) hover:bg-(--hover-bg) transition-colors duration-100 cursor-pointer border-0 bg-transparent text-left"
+        onClick={() => setExpanded(!expanded)}
+      >
+        {expanded ? (
+          <ChevronDown size={13} strokeWidth={2} />
+        ) : (
+          <ChevronRight size={13} strokeWidth={2} />
+        )}
+        <span>思考过程</span>
+      </button>
+      <AnimatePresence>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            <div className="px-3 pb-3 text-[13px] leading-6 text-(--on-surface-variant) whitespace-pre-wrap border-t border-(--chat-thinking-border)">
+              {part.text}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+function ToolPartView({ part }: { part: ChatMessageToolPart }) {
+  const [expanded, setExpanded] = useState(false)
+
+  return (
+    <div className="rounded-lg border border-(--chat-tool-border) bg-(--chat-tool-bg) overflow-hidden">
+      <button
+        type="button"
+        className="w-full flex items-center gap-2 px-3 py-2 text-[12px] font-medium text-(--on-surface-variant) hover:bg-(--hover-bg) transition-colors duration-100 cursor-pointer border-0 bg-transparent text-left"
+        onClick={() => setExpanded(!expanded)}
+      >
+        {part.status === 'running' ? (
+          <Loader2 size={13} strokeWidth={2} className="animate-spin text-(--kb-accent)" />
+        ) : part.status === 'error' ? (
+          <AlertCircle size={13} strokeWidth={2} className="text-(--kb-danger-fg)" />
+        ) : (
+          <Wrench size={13} strokeWidth={2} />
+        )}
+        <span className="flex-1">{part.toolName}</span>
+        {part.status === 'running' && (
+          <span className="text-[11px] text-(--outline-variant)">运行中…</span>
+        )}
+        {expanded ? (
+          <ChevronDown size={12} strokeWidth={2} />
+        ) : (
+          <ChevronRight size={12} strokeWidth={2} />
+        )}
+      </button>
+      <AnimatePresence>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0, opacity: 0 }}
+            animate={{ height: 'auto', opacity: 1 }}
+            exit={{ height: 0, opacity: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            <div className="border-t border-(--chat-tool-border) px-3 py-2 space-y-2">
+              {part.input && (
+                <div>
+                  <div className="text-[11px] font-medium text-(--outline-variant) mb-1">输入</div>
+                  <pre className="text-[12px] text-(--on-surface-variant) bg-(--kb-card) rounded p-2 overflow-x-auto whitespace-pre-wrap m-0 font-mono">
+                    {part.input}
+                  </pre>
+                </div>
+              )}
+              {part.output && (
+                <div>
+                  <div className="text-[11px] font-medium text-(--outline-variant) mb-1">输出</div>
+                  <pre className="text-[12px] text-(--on-surface-variant) bg-(--kb-card) rounded p-2 overflow-x-auto whitespace-pre-wrap m-0 font-mono">
+                    {part.output}
+                  </pre>
+                </div>
+              )}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+function CitationPartView({ part }: { part: ChatMessageCitationPart }) {
+  return (
+    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-(--kb-card) border border-(--kb-border) text-[12px] text-(--kb-accent) cursor-pointer hover:bg-(--kb-hover) transition-colors duration-100">
+      <Quote size={11} strokeWidth={2} />
+      <span>{part.title}</span>
+    </div>
+  )
+}
+
+function ErrorPartView({ part }: { part: ChatMessageErrorPart }) {
+  return (
+    <div className="flex items-start gap-2 rounded-lg border border-(--chat-error-border) bg-(--chat-error-bg) px-3 py-2.5">
+      <AlertCircle size={15} strokeWidth={2} className="text-(--kb-danger-fg) shrink-0 mt-0.5" />
+      <span className="text-[13px] text-(--kb-danger-fg) leading-5">{part.message}</span>
+    </div>
+  )
+}
+
+// ── Part Dispatcher ──────────────────────────────────────────────────────────
+
+function PartRenderer({
+  part,
+  isLastTextPart,
+  isStreaming,
+}: {
+  part: ChatMessagePart
+  isLastTextPart: boolean
+  isStreaming: boolean
+}) {
+  switch (part.type) {
+    case 'text':
+      return <TextPartView part={part} isStreaming={isStreaming && isLastTextPart} />
+    case 'thinking':
+      return <ThinkingPartView part={part} />
+    case 'tool':
+      return <ToolPartView part={part} />
+    case 'citation':
+      return <CitationPartView part={part} />
+    case 'error':
+      return <ErrorPartView part={part} />
+    default:
+      return null
+  }
+}
+
+// ── MessageBubble ────────────────────────────────────────────────────────────
+
+interface MessageBubbleProps {
+  message: ChatMessage
+  isStreaming: boolean
+}
+
+export default memo(function MessageBubble({ message, isStreaming }: MessageBubbleProps) {
+  const [copied, setCopied] = useState(false)
+  const retryLastAssistantMessage = useChatStore((s) => s.retryLastAssistantMessage)
+
+  const isUser = message.role === 'user'
+  const isAssistant = message.role === 'assistant'
+  const hasError = message.status === 'error'
+
+  // Find the last text part index for cursor positioning
+  const lastTextPartIndex = message.parts.reduce(
+    (lastIdx, part, idx) => (part.type === 'text' ? idx : lastIdx),
+    -1,
+  )
+
+  const handleCopy = useCallback(async () => {
+    const textContent = message.parts
+      .filter((p): p is ChatMessageTextPart => p.type === 'text')
+      .map((p) => p.text)
+      .join('\n')
+
+    if (!textContent) return
+
+    try {
+      await navigator.clipboard.writeText(textContent)
+      setCopied(true)
+      setTimeout(() => setCopied(false), 2000)
+    } catch {
+      // clipboard API may fail in some contexts
+    }
+  }, [message.parts])
+
+  return (
+    <motion.div
+      className={`group flex gap-3 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2 }}
+    >
+      {/* Avatar */}
+      <div
+        className={`shrink-0 w-7 h-7 rounded-lg flex items-center justify-center mt-0.5 ${
+          isUser
+            ? 'bg-(--chat-user-bg) border border-(--chat-user-border)'
+            : 'bg-(--kb-card) border border-(--kb-border)'
+        }`}
+      >
+        {isUser ? (
+          <User size={14} strokeWidth={1.8} className="text-(--kb-accent)" />
+        ) : (
+          <Bot size={14} strokeWidth={1.8} className="text-(--on-surface-variant)" />
+        )}
+      </div>
+
+      {/* Content */}
+      <div
+        className={`flex flex-col gap-2 min-w-0 ${
+          isUser ? 'items-end max-w-[75%]' : 'flex-1 max-w-full'
+        }`}
+      >
+        {/* Message body */}
+        <div
+          className={`rounded-2xl ${
+            isUser
+              ? 'bg-(--chat-user-bg) border border-(--chat-user-border) px-4 py-2.5'
+              : 'px-1'
+          }`}
+        >
+          <div className="flex flex-col gap-2">
+            {message.parts.map((part, index) => (
+              <PartRenderer
+                key={index}
+                part={part}
+                isLastTextPart={index === lastTextPartIndex}
+                isStreaming={isStreaming}
+              />
+            ))}
+          </div>
+        </div>
+
+        {/* Actions bar (hover) */}
+        {isAssistant && !isStreaming && message.parts.length > 0 && (
+          <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150 -mt-1">
+            <button
+              type="button"
+              className="p-1 rounded-md hover:bg-(--hover-bg) text-(--outline-variant) hover:text-(--on-surface-variant) transition-colors duration-100 border-0 bg-transparent cursor-pointer inline-flex items-center justify-center"
+              onClick={() => void handleCopy()}
+              aria-label="复制"
+            >
+              {copied ? (
+                <Check size={14} strokeWidth={2} className="text-emerald-500" />
+              ) : (
+                <Copy size={14} strokeWidth={1.8} />
+              )}
+            </button>
+            {hasError && (
+              <button
+                type="button"
+                className="p-1 rounded-md hover:bg-(--hover-bg) text-(--outline-variant) hover:text-(--on-surface-variant) transition-colors duration-100 border-0 bg-transparent cursor-pointer inline-flex items-center justify-center"
+                onClick={() => void retryLastAssistantMessage()}
+                aria-label="重试"
+              >
+                <RotateCcw size={14} strokeWidth={1.8} />
+              </button>
+            )}
+          </div>
+        )}
+      </div>
+    </motion.div>
+  )
+})

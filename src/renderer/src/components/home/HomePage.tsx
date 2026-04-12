@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import ShinyText from "../ui/ShinyText/ShinyText";
 import ChatInput from "./ChatInput";
+import { useChatStore } from "../../store/useChatStore";
 
 export default function HomePage() {
   const [isDark, setIsDark] = useState(
@@ -14,8 +15,10 @@ export default function HomePage() {
     return () => mq.removeEventListener("change", handler);
   }, []);
 
+  const sendMessage = useChatStore((s) => s.sendMessage);
+
   const handleSubmit = (text: string) => {
-    console.log("Submit:", text);
+    void sendMessage(text, { source: "home" });
   };
 
   return (

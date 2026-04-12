@@ -27,6 +27,7 @@ interface TabActions {
 const SIDEBAR_LABELS: Record<SidebarItemId, string> = {
   knowledge: "知识库",
   notes: "笔记",
+  chat: "对话",
   settings: "设置",
 };
 

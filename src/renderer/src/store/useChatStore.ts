@@ -1,0 +1,468 @@
+import { create } from 'zustand'
+import type {
+  ChatMessage,
+  ChatSession,
+  ChatStreamEvent,
+  ChatMessagePart,
+} from '@/shared/ipc'
+import { useTabStore } from './useTabStore'
+
+interface ActiveStreamState {
+  streamId: string
+  sessionId: string
+  messageId: string
+}
+
+interface ChatState {
+  sessions: ChatSession[]
+  currentSessionId: string | null
+  messagesBySession: Record<string, ChatMessage[]>
+  activeStream: ActiveStreamState | null
+  isLoadingSessions: boolean
+  isLoadingMessages: boolean
+  isSending: boolean
+  isInitialized: boolean
+  error: string | null
+  model: string
+}
+
+interface ChatActions {
+  bootstrapChat: () => Promise<void>
+  loadSessions: () => Promise<void>
+  loadMessages: (sessionId: string) => Promise<void>
+  createSession: (title?: string) => Promise<ChatSession | null>
+  renameSession: (sessionId: string, title: string) => Promise<boolean>
+  deleteSession: (sessionId: string) => Promise<boolean>
+  selectSession: (sessionId: string) => Promise<void>
+  sendMessage: (text: string, options?: { source?: 'home' | 'chat' }) => Promise<void>
+  retryLastAssistantMessage: () => Promise<void>
+  cancelActiveStream: () => Promise<void>
+  setModel: (model: string) => Promise<boolean>
+  subscribeStreamEvents: () => () => void
+}
+
+function getErrorMessage(error: { message: string } | string | null | undefined, fallback: string): string {
+  if (!error) return fallback
+  return typeof error === 'string' ? error : error.message
+}
+
+function mergeMessage(list: ChatMessage[], message: ChatMessage): ChatMessage[] {
+  const idx = list.findIndex((item) => item.id === message.id)
+  if (idx < 0) {
+    return [...list, message]
+  }
+  const next = [...list]
+  next[idx] = message
+  return next
+}
+
+function replaceLastTextPart(parts: ChatMessagePart[], fullText?: string, delta?: string): ChatMessagePart[] {
+  const text = fullText ?? delta ?? ''
+  const next = [...parts]
+  const last = next[next.length - 1]
+  if (last?.type === 'text') {
+    next[next.length - 1] = { ...last, text }
+    return next
+  }
+  return [...next, { type: 'text', text }]
+}
+
+export const useChatStore = create<ChatState & ChatActions>((set, get) => {
+  let cleanupStream: (() => void) | null = null
+
+  const upsertSession = (sessions: ChatSession[], session: ChatSession): ChatSession[] => {
+    const idx = sessions.findIndex((item) => item.id === session.id)
+    const next = idx < 0 ? [...sessions, session] : sessions.map((item) => (item.id === session.id ? session : item))
+    return next.sort((a, b) => b.lastMessageAt - a.lastMessageAt)
+  }
+
+  const applyStreamEvent = (event: ChatStreamEvent) => {
+    set((state) => {
+      const messages = state.messagesBySession[event.sessionId] ?? []
+
+      if (event.kind === 'chat.stream.started') {
+        const e = event as ChatStreamEvent<'chat.stream.started'>
+        return {
+          sessions: upsertSession(state.sessions, e.payload.session),
+          currentSessionId: e.payload.session.id,
+          messagesBySession: {
+            ...state.messagesBySession,
+            [event.sessionId]: [e.payload.userMessage, e.payload.assistantMessage],
+          },
+          activeStream: {
+            streamId: event.streamId,
+            sessionId: event.sessionId,
+            messageId: event.messageId,
+          },
+          isSending: true,
+          error: null,
+        }
+      }
+
+      if (event.kind === 'chat.stream.delta') {
+        const e = event as ChatStreamEvent<'chat.stream.delta'>
+        const idx = messages.findIndex((item) => item.id === event.messageId)
+        if (idx < 0) return {}
+
+        const target = messages[idx]
+        const updated: ChatMessage = {
+          ...target,
+          status: 'streaming',
+          parts: replaceLastTextPart(target.parts, e.payload.fullText, e.payload.delta),
+          updatedAt: event.timestamp,
+        }
+        const nextMessages = [...messages]
+        nextMessages[idx] = updated
+
+        return {
+          messagesBySession: {
+            ...state.messagesBySession,
+            [event.sessionId]: nextMessages,
+          },
+          isSending: true,
+        }
+      }
+
+      if (event.kind === 'chat.stream.completed') {
+        const e = event as ChatStreamEvent<'chat.stream.completed'>
+        return {
+          messagesBySession: {
+            ...state.messagesBySession,
+            [event.sessionId]: mergeMessage(messages, e.payload.message),
+          },
+          activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
+          isSending: false,
+          error: state.error,
+        }
+      }
+
+      if (event.kind === 'chat.stream.error') {
+        const e = event as ChatStreamEvent<'chat.stream.error'>
+        return {
+          messagesBySession: {
+            ...state.messagesBySession,
+            [event.sessionId]: mergeMessage(messages, e.payload.message),
+          },
+          activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
+          isSending: false,
+          error: e.payload.error.message,
+        }
+      }
+
+      if (event.kind === 'chat.stream.cancelled') {
+        const e = event as ChatStreamEvent<'chat.stream.cancelled'>
+        return {
+          messagesBySession: {
+            ...state.messagesBySession,
+            [event.sessionId]: mergeMessage(messages, e.payload.message),
+          },
+          activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
+          isSending: false,
+          error: state.error,
+        }
+      }
+
+      return {}
+    })
+  }
+
+  return {
+    sessions: [],
+    currentSessionId: null,
+    messagesBySession: {},
+    activeStream: null,
+    isLoadingSessions: false,
+    isLoadingMessages: false,
+    isSending: false,
+    isInitialized: false,
+    error: null,
+    model: 'gpt-4o-mini',
+
+    subscribeStreamEvents: () => {
+      if (!window.workbench) return () => {}
+      if (cleanupStream) return cleanupStream
+
+      cleanupStream = window.workbench.onChatStreamEvent((event) => {
+        applyStreamEvent(event)
+      })
+
+      return () => {
+        cleanupStream?.()
+        cleanupStream = null
+      }
+    },
+
+    bootstrapChat: async () => {
+      const api = window.workbench
+      if (!api) return
+      if (get().isInitialized) return
+
+      const dispose = get().subscribeStreamEvents()
+      void dispose
+
+      await get().loadSessions()
+
+      const settingsResult = await api.getChatModelSettings()
+      if (settingsResult.ok) {
+        set({ model: settingsResult.data.settings.model })
+      }
+
+      const { sessions } = get()
+      const first = sessions[0]
+      if (first) {
+        set({ currentSessionId: first.id })
+        await get().loadMessages(first.id)
+      }
+
+      set({ isInitialized: true })
+    },
+
+    loadSessions: async () => {
+      const api = window.workbench
+      if (!api) return
+
+      set({ isLoadingSessions: true, error: null })
+      try {
+        const result = await api.listChatSessions()
+        if (!result.ok) {
+          set({ isLoadingSessions: false, error: getErrorMessage(result.error, '加载会话失败') })
+          return
+        }
+
+        set((state) => {
+          const sessions = result.data.sessions.sort((a, b) => b.lastMessageAt - a.lastMessageAt)
+          const currentSessionId = state.currentSessionId && sessions.some((item) => item.id === state.currentSessionId)
+            ? state.currentSessionId
+            : (sessions[0]?.id ?? null)
+
+          return {
+            sessions,
+            currentSessionId,
+            isLoadingSessions: false,
+            error: null,
+          }
+        })
+      } catch (error) {
+        set({
+          isLoadingSessions: false,
+          error: error instanceof Error ? error.message : '加载会话失败',
+        })
+      }
+    },
+
+    loadMessages: async (sessionId: string) => {
+      const api = window.workbench
+      if (!api) return
+
+      set({ isLoadingMessages: true, error: null })
+      try {
+        const result = await api.listChatMessages({ sessionId })
+        if (!result.ok) {
+          set({ isLoadingMessages: false, error: getErrorMessage(result.error, '加载消息失败') })
+          return
+        }
+
+        set((state) => ({
+          messagesBySession: {
+            ...state.messagesBySession,
+            [sessionId]: result.data.messages,
+          },
+          isLoadingMessages: false,
+          error: null,
+        }))
+      } catch (error) {
+        set({
+          isLoadingMessages: false,
+          error: error instanceof Error ? error.message : '加载消息失败',
+        })
+      }
+    },
+
+    createSession: async (title?: string) => {
+      const api = window.workbench
+      if (!api) return null
+
+      const result = await api.createChatSession(title ? { title } : undefined)
+      if (!result.ok) {
+        set({ error: getErrorMessage(result.error, '创建会话失败') })
+        return null
+      }
+
+      const session = result.data.session
+      set((state) => ({
+        sessions: upsertSession(state.sessions, session),
+        currentSessionId: session.id,
+        error: null,
+      }))
+      return session
+    },
+
+    renameSession: async (sessionId: string, title: string) => {
+      const api = window.workbench
+      if (!api) return false
+
+      const nextTitle = title.trim()
+      if (!nextTitle) return false
+
+      const result = await api.renameChatSession({ sessionId, title: nextTitle })
+      if (!result.ok) {
+        set({ error: getErrorMessage(result.error, '重命名失败') })
+        return false
+      }
+
+      set((state) => ({
+        sessions: upsertSession(state.sessions, result.data.session),
+        error: null,
+      }))
+      return true
+    },
+
+    deleteSession: async (sessionId: string) => {
+      const api = window.workbench
+      if (!api) return false
+
+      const result = await api.deleteChatSession({ sessionId })
+      if (!result.ok) {
+        set({ error: getErrorMessage(result.error, '删除会话失败') })
+        return false
+      }
+
+      set((state) => {
+        const nextSessions = state.sessions.filter((item) => item.id !== sessionId)
+        const nextCurrent = state.currentSessionId === sessionId ? (nextSessions[0]?.id ?? null) : state.currentSessionId
+        const nextMessages = { ...state.messagesBySession }
+        delete nextMessages[sessionId]
+
+        return {
+          sessions: nextSessions,
+          currentSessionId: nextCurrent,
+          messagesBySession: nextMessages,
+          error: null,
+        }
+      })
+
+      const nextCurrent = get().currentSessionId
+      if (nextCurrent && !get().messagesBySession[nextCurrent]) {
+        await get().loadMessages(nextCurrent)
+      }
+
+      return true
+    },
+
+    selectSession: async (sessionId: string) => {
+      set({ currentSessionId: sessionId, error: null })
+      if (!get().messagesBySession[sessionId]) {
+        await get().loadMessages(sessionId)
+      }
+    },
+
+    sendMessage: async (text: string, options) => {
+      const api = window.workbench
+      if (!api) return
+
+      const content = text.trim()
+      if (!content) return
+
+      if (options?.source === 'home') {
+        await useTabStore.getState().handleSidebarClick('chat')
+      }
+
+      if (!get().isInitialized) {
+        await get().bootstrapChat()
+      }
+
+      const existingSessionId = get().currentSessionId
+      const sessionId = existingSessionId ?? (await get().createSession())?.id ?? null
+      if (!sessionId) {
+        set({ error: '无法创建会话' })
+        return
+      }
+
+      set({ isSending: true, error: null })
+
+      const result = await api.startChatStream({
+        sessionId,
+        message: content,
+        model: get().model,
+      })
+
+      if (existingSessionId === null) {
+        await get().loadSessions()
+      }
+
+      if (!result.ok) {
+        set({ isSending: false, error: getErrorMessage(result.error, '发送失败') })
+        return
+      }
+
+      set((state) => ({
+        sessions: upsertSession(state.sessions, result.data.session),
+        currentSessionId: result.data.session.id,
+        messagesBySession: {
+          ...state.messagesBySession,
+          [result.data.session.id]: mergeMessage(
+            mergeMessage(state.messagesBySession[result.data.session.id] ?? [], result.data.userMessage),
+            result.data.assistantMessage,
+          ),
+        },
+        activeStream: {
+          streamId: result.data.streamId,
+          sessionId: result.data.session.id,
+          messageId: result.data.assistantMessage.id,
+        },
+      }))
+    },
+
+    retryLastAssistantMessage: async () => {
+      const currentSessionId = get().currentSessionId
+      if (!currentSessionId) return
+
+      const messages = get().messagesBySession[currentSessionId] ?? []
+      const lastUser = [...messages].reverse().find((item) => item.role === 'user')
+      if (!lastUser) return
+
+      const textPart = lastUser.parts.find((part) => part.type === 'text')
+      if (!textPart || !('text' in textPart)) return
+
+      await get().sendMessage(textPart.text, { source: 'chat' })
+    },
+
+    cancelActiveStream: async () => {
+      const api = window.workbench
+      if (!api) return
+
+      const active = get().activeStream
+      if (!active) return
+
+      const result = await api.cancelChatStream({ streamId: active.streamId })
+      if (!result.ok) {
+        set({ error: getErrorMessage(result.error, '取消失败') })
+      }
+    },
+
+    setModel: async (model: string) => {
+      const api = window.workbench
+      if (!api) return false
+
+      const next = model.trim()
+      if (!next) return false
+
+      const result = await api.saveChatModelSettings({ model: next })
+      if (!result.ok) {
+        set({ error: getErrorMessage(result.error, '更新模型失败') })
+        return false
+      }
+
+      set({ model: result.data.settings.model, error: null })
+      return true
+    },
+  }
+})
+
+export const selectChatSessions = (s: ChatState & ChatActions) => s.sessions
+export const selectCurrentChatSessionId = (s: ChatState & ChatActions) => s.currentSessionId
+export const selectCurrentChatMessages = (s: ChatState & ChatActions) =>
+  s.currentSessionId ? (s.messagesBySession[s.currentSessionId] ?? []) : []
+export const selectChatIsSending = (s: ChatState & ChatActions) => s.isSending
+export const selectChatError = (s: ChatState & ChatActions) => s.error
+export const selectChatModel = (s: ChatState & ChatActions) => s.model
