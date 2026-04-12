@@ -1,12 +1,13 @@
 import { useRef, useEffect, useState, useCallback } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
-import { ArrowDown, MessageSquare } from 'lucide-react'
+import { ArrowDown, MessageSquare, Home } from 'lucide-react'
 import {
   useChatStore,
   selectCurrentChatSessionId,
   selectCurrentChatMessages,
   selectChatIsSending,
 } from '../../store/useChatStore'
+import { useTabStore } from '../../store'
 import MessageList from './MessageList'
 import ChatInputBar from './ChatInputBar'
 
@@ -49,7 +50,7 @@ export default function ChatConversation() {
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
   }, [])
 
-  // Empty state
+  // Empty state — no session selected
   if (!currentSessionId) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center gap-4 text-center px-8">
@@ -59,10 +60,17 @@ export default function ChatConversation() {
         <div className="flex flex-col gap-1.5">
           <p className="text-[15px] font-medium text-(--on-surface)">开始新对话</p>
           <p className="text-[13px] text-(--outline-variant) max-w-[280px]">
-            在下方输入消息，或从左侧选择一个已有对话
+            从左侧选择一个已有对话，或在侧栏新建会话
           </p>
         </div>
-        <ChatInputBar />
+        <button
+          type="button"
+          className="mt-2 inline-flex items-center gap-2 rounded-lg px-4 py-2 text-[13px] font-medium text-(--on-surface) bg-(--chat-sidebar-hover) hover:bg-(--chat-sidebar-active) transition-colors duration-150 cursor-pointer"
+          onClick={() => { useTabStore.getState().activateTab('tab-home') }}
+        >
+          <Home size={14} strokeWidth={2} />
+          回到首页
+        </button>
       </div>
     )
   }

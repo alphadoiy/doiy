@@ -1,5 +1,7 @@
 # Doiy 目标架构与模块设计（MVP -> v0.3）
 
+更新时间：2026-04-11
+
 ## 1. 架构目标
 
 围绕 `PRD.md` 的“搜-读-写 + 本地优先 + 模型可控”目标，采用 Electron 三层架构：
@@ -14,7 +16,7 @@
 2. Renderer 只做状态与视图，不直接触达 Node。
 3. IPC 协议稳定优先，功能增量演进。
 
-## 2. 推荐目录（基于当前工程渐进演进）
+## 2. 推荐目录（基于当前工程现状）
 
 ```txt
 doiy/
@@ -27,6 +29,9 @@ doiy/
         handlers/
           window.ts
           tabs.ts
+          knowledge.ts
+          notes.ts
+          agent.ts
       services/
         window/
           WindowService.ts
@@ -34,6 +39,11 @@ doiy/
           PreferenceService.ts
         tabs/
           TabService.ts
+        knowledge/
+        notes/
+        thumbnail/
+        agent/
+        database/
     preload/
       index.ts
     renderer/
@@ -41,18 +51,16 @@ doiy/
       src/
         main.tsx
         App.tsx
-    app/
-      store/
-      hooks/
-    domains/
-      chat/
-      knowledge/
-      settings/
-      workspace/
+        components/
+        store/
     shared/
-      types/
-      constants/
+      ipc.ts
+      editor/
+    types/
+      electron.d.ts
 ```
+
+> 说明：`src/app`、`src/domains` 当前并非既有目录；如后续采用领域化重构，请以“演进方案”单独评审后再落地。
 
 ## 3. 模块职责定义
 
@@ -79,9 +87,24 @@ doiy/
 7. `SecretStoreService`
 - API Key 安全存储（Keychain/Credential Locker）。
 
+8. `AgentOrchestrator`
+- Agent 任务统一入口，负责 query / ingest / lint / extract / verification 任务路由。
+
+9. `AgentJobQueue`
+- 后台任务队列、并发控制、任务状态流转。
+
+10. `AgentScheduler`
+- 定时/空闲触发后台 Agent 任务，负责周期性 lint 等调度。
+
+11. `AgentQueryEngine`
+- 当前 Agent query 骨架，负责上下文归并、回答组装与后续接入检索/模型调用的稳定执行面。
+
+12. `AgentRunLogger`
+- 运行日志写入 SQLite 与本地 `wiki/log.md`。
+
 ## 3.2 Preload 层
 
-- 暴露领域化 API：`windowApi`、`tabsApi`、`modelApi`、`knowledgeApi`
+- 暴露统一 API 对象 `window.workbench`，按功能域分组方法（Window / Tabs / Knowledge / Notes / Annotations / Settings / Chat / Agent）
 - 入参与返回值保持稳定类型定义
 - 所有异常返回结构化错误对象
 
@@ -99,6 +122,9 @@ doiy/
 4. `settings` 域
 - 模型配置、路由策略、MCP 工具授权。
 
+5. `agent` 域（待补齐）
+- 对话输入、Agent 任务状态、后台日志、引用与任务结果展示。
+
 ## 4. 关键数据流
 
 ## 4.1 模型问答流
@@ -106,8 +132,15 @@ doiy/
 1. Renderer 提交问题与上下文
 2. Main `ModelRoutingService` 选择模型
 3. Provider 适配器执行请求
-4. 主进程流式回传 chunk
-5. Renderer 组装消息块并渲染
+4. 主进程通过统一流事件封套回传流式事件
+5. Renderer 按 `streamId` 归并事件并组装消息块渲染
+
+推荐流事件建模：
+
+- 归属层级：`traceId -> jobId -> streamId -> clientViewId?`
+- 最小归属单位：`streamId`
+- 生命周期约束：`start -> update* -> complete|error`
+- 扩展方式：保持单一 IPC 推送通道，通过新增 `kind` 扩展事件语义
 
 ## 4.2 RAG 流
 
@@ -117,6 +150,14 @@ doiy/
 4. 提问时 `HybridSearchService` 返回片段
 5. LLM 生成答案并附带引用
 
+## 4.3 Agent Runtime 流（当前已落地骨架）
+
+1. Renderer 通过 `window.workbench.agent.*` 发起 query 或后台任务
+2. Main `AgentOrchestrator` 创建任务并写入 `AgentJobQueue`
+3. `AgentJobQueue` 执行任务，`AgentRunLogger` 记录 run 与日志
+4. 任务状态与日志通过 IPC 事件推送给 Renderer
+5. `AgentScheduler` 可定时触发后台任务（当前内置 lint 占位任务）
+
 ## 5. 与当前代码映射
 
 当前：
@@ -124,17 +165,22 @@ doiy/
 - `src/main/index.ts`：入口组装（窗口创建 + IPC 注册）
 - `src/main/ipc/handlers/*`：IPC 处理
 - `src/main/services/*`：窗口、偏好、tabs、knowledge、notes 等领域服务
+- `src/main/services/agent/*`：Agent 骨架（队列、调度、query、日志）
 - `src/preload/index.ts`：桥接 API 暴露
 - `src/renderer/src/App.tsx`：工作区布局编排（标签栏 + 侧边栏 + 内容区路由）
 - `src/renderer/src/store/*`：zustand 状态与 IPC action 封装
 - `src/renderer/src/components/document-viewer/*`：文档查看器（含 PDF / Markdown / Note / WebTab）
 
-近期拆分建议：
+当前新增映射：
 
-1. 新增 `model` 与 `knowledge` 领域 handlers/services
-2. 将 `src/renderer/src/App.tsx` 拆分为 `domains/workspace/*`
-3. 为 IPC 增加 schema 校验与统一错误对象
-4. 为 preload API 补充版本号与兼容策略
+1. `src/main/services/agent/AgentJobQueue.ts`
+2. `src/main/services/agent/AgentOrchestrator.ts`
+3. `src/main/services/agent/AgentQueryEngine.ts`
+4. `src/main/services/agent/AgentScheduler.ts`
+5. `src/main/services/agent/AgentRunLogger.ts`
+6. `src/main/ipc/handlers/agent.ts`
+7. `src/preload/index.ts` 已新增 Agent API 桥接
+8. `src/shared/ipc.ts` 已新增 Agent 类型定义
 
 ## 6. 三阶段实施计划
 
@@ -160,8 +206,35 @@ doiy/
 1. 先“服务分层 + 协议稳定”，再追求复杂状态框架。
 2. 先保障单机可靠性（本地存储、错误恢复），再做高级特性。
 3. 先实现核心链路闭环：模型配置 -> 问答 -> 引用 -> 可追溯。
+4. Agent 能力优先沉入 Main 层统一运行时，不把队列、调度、日志散落到各业务服务。
+5. 后台任务必须统一走状态机/队列模型，避免各模块私有定时器失控。
 
-## 8. Notes 编辑器架构（2026-04-08 更新）
+## 8. Agent 当前落地状态（2026-04-11）
+
+已完成：
+
+1. Main 层 Agent runtime 骨架
+2. `agent:*` IPC 通道与 preload 桥接
+3. SQLite migration V5：
+   - `agent_runs`
+   - `agent_jobs`
+   - `citations`
+   - `memories`
+4. 本地 `wiki/log.md` 运行日志追加
+5. 周期性 scheduler 骨架
+6. `agent_jobs` 持久化与重启恢复（queued 回放、running 中断恢复）
+7. Query 最小可用检索链路（轻量词匹配 + 段落/页级引用）
+8. P1 Runtime hardening：Repo 分层、任务 retry/backoff、`agent:start-job` 幂等键
+
+未完成：
+
+1. 真实模型网关接入
+2. Hybrid Search（BM25+向量）与 embedding
+3. Wiki 页面自维护
+4. verification / memory extraction 的真实执行链路
+5. 可配置 token budget 与模型路由策略
+
+## 9. Notes 编辑器架构（2026-04-12 更新）
 
 当前 Notes 编辑器采用以下分层：
 
@@ -173,14 +246,47 @@ doiy/
    - `theme.ts` — 编辑器主题 CSS 类映射
 3. **自包含插件**：`CodeHighlightPlugin` / `CodeLanguageAutoDetectPlugin` / `CodeBlockLanguageMenuPlugin` / `InitialContentPlugin` / `CodeBlockBehaviorPlugins`（各自通过 `useLexicalComposerContext()` 获取 editor，不依赖自定义 Context）
 4. **Workflow 层**：`notesWorkflowMachine.ts`（XState，自动保存 + 切换前保存 + 加载编排）
-5. **Store 层**：`useNotesStore.ts`（笔记 CRUD + draft 管理 + IPC 边界）
+5. **Store 层**：
+   - `useNotesStore.ts` — 笔记 CRUD + draft 管理 + IPC 边界
+   - `useAnnotationsStore.ts` — 批注线程、激活状态、事件订阅与维护入口
+6. **Sidebar 协作层**：`NotesPage.tsx` 组合 `NotesEditor` 与 `AnnotationsSidebar`，在 note 生命周期内触发批注加载与事件订阅。
+
+新增 annotations domain（Phase A-C 已落地）：
+
+1. **Shared Contract**：`src/shared/ipc.ts`
+   - 新增 `AnnotationStatus`、`AnchorPayloadV1`、`Annotation/AnnotationComment/AnnotationThread`
+   - 新增 annotations invoke/event payload 与 `WorkbenchApi` 方法签名
+
+2. **Main Domain Service**：`src/main/services/annotations/AnnotationService.ts`
+   - 提供 `listForNote/createFromSelection/addComment/updateStatus/deleteComment/appendEvent`
+   - 服务层只承担一致性与持久化，不包含 UI 假设
+   - `reanchorNote()` 已保留维护入口，当前返回空 summary，后续接入 runtime-first-v1 引擎
+
+3. **IPC Handler**：`src/main/ipc/handlers/annotations.ts`
+   - 统一处理 payload 校验与 `fail(code, message)` 映射
+   - 通过 `BrowserWindow.getAllWindows()` 广播状态变化、评论追加与重锚定结果事件
+
+4. **Database**：`src/main/services/database/DatabaseService.ts`
+   - 新增 V8 migration：
+     - `annotations`
+     - `annotation_comments`
+     - `annotation_events`
+   - 为 note/status/created_at 建立基础索引，支持新装与升级安装
 
 运行边界：
 
-- 内容编解码统一复用 `src/shared/editor/config.ts` 中的 notes codec（`normalizeNoteContent` / `lexicalJsonToMarkdown` 等）。
-- 历史 notes 内容迁移在 DB 启动迁移阶段执行（V4），读取链路不承担写库副作用。
-- 每个插件自包含，扩展新功能 = 新建 Plugin 组件 + Shell 加一行 JSX。
+- Renderer 组件仍然禁止直接调用 `window.workbench.*`，统一通过 zustand action 间接触发。
+- 编辑期锚定继续采用 Lexical node-first 策略；当前已冻结 `AnchorPayloadV1` 契约，但尚未接入 `@lexical/mark` runtime 插件。
+- reanchor engine 明确是非主链路能力：只作为导入/迁移/恢复的维护入口，不进入日常编辑输入环路。
+
+当前未完成部分：
+
+1. `@lexical/mark` 节点注册与高亮主题
+2. Annotation Anchor / Interaction / Sync 三插件
+3. Selection Toolbar “添加评论”入口
+4. 真正的 runtime-first-v1 reanchor engine
+5. 批注链路单元测试与 UI 回归
 
 详见：
-- `docs/iterations/2026-04/notes-editor-architecture-review-2026-04-03.md`
-- `docs/iterations/2026-04/notes-editor-structure-simplification-2026-04-08.md`
+- `docs/iterations/2026-04/agent-editor-annotation-architecture-blueprint-2026-04-11.md`
+- `docs/iterations/2026-04/agent-editor-annotation-implementation-checklist-2026-04-11.md`

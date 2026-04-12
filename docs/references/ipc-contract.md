@@ -1,7 +1,7 @@
 # IPC Contract（当前实现）
 
-版本：v0.6  
-更新时间：2026-04-06
+版本：v0.8  
+更新时间：2026-04-12
 
 ## 通用约定
 
@@ -97,7 +97,7 @@ type Tab = {
   id: string
   title: string
   active?: boolean
-  sidebarId?: 'knowledge' | 'notes' | 'settings'
+  sidebarId?: 'knowledge' | 'notes' | 'chat' | 'settings'
   viewerDocId?: string
   viewerUrl?: string
 }
@@ -109,7 +109,7 @@ type Tab = {
 ```ts
 {
   title?: string
-  sidebarId?: 'knowledge' | 'notes' | 'settings'
+  sidebarId?: 'knowledge' | 'notes' | 'chat' | 'settings'
   viewerDocId?: string
   viewerUrl?: string
 }
@@ -597,7 +597,7 @@ const res = await window.workbench.getNote(noteId)
 const res = await window.workbench.createNote({
   title: '我的笔记',
   content: '{"root":{"children":[{"type":"paragraph","children":[{"type":"text","text":"内容"}]}],"type":"root"}}',
-  source_document_id: 'doc-123' // 可选
+  source_document_id: 'doc-123'
 })
 ```
 - 成功返回（`IpcResponse<{ note: Note }>`）：创建的笔记对象
@@ -667,6 +667,265 @@ const res = await window.workbench.getNotesForDocument('doc-123')
 
 ---
 
+## Annotations 相关（v0.9 新增）
+
+### 数据类型
+
+```ts
+type AnnotationStatus = 'attached' | 'relocated' | 'orphaned' | 'resolved'
+
+type AnchorPayloadV1 = {
+  version: 1
+  runtime: {
+    markIds: string[]
+    noteRevision?: number
+  }
+  selectors: {
+    textQuote?: {
+      exact: string
+      prefix?: string
+      suffix?: string
+    }
+    textPosition?: {
+      start: number
+      end: number
+      basis: 'normalized-plain-text-v1'
+    }
+    nodePath?: {
+      startPath: number[]
+      startOffset: number
+      endPath: number[]
+      endOffset: number
+    }
+  }
+  metadata: {
+    createdFrom: 'selection' | 'import' | 'migration'
+    resolverVersion?: number
+    lastResolvedAt?: number
+    lastResolveReason?: string
+  }
+}
+```
+
+### annotations:list-for-note
+
+- 请求：`{ noteId: string }`
+- 示例调用：
+```ts
+const res = await window.workbench.listAnnotationsForNote(noteId)
+```
+- 成功返回：`IpcResponse<{ annotations: AnnotationThread[] }>`
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `LIST_ANNOTATIONS_FAILED`
+  - `NOTE_NOT_FOUND`
+
+### annotations:create-from-selection
+
+- 请求：
+```ts
+{
+  noteId: string
+  anchor: AnchorPayloadV1
+  draftComment?: string
+}
+```
+- 示例调用：
+```ts
+const res = await window.workbench.createAnnotationFromSelection({
+  noteId,
+  anchor,
+  draftComment: '这里需要补充说明',
+})
+```
+- 成功返回：`IpcResponse<{ annotation: AnnotationThread }>`
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `NOTE_NOT_FOUND`
+  - `EMPTY_COMMENT`
+  - `CREATE_ANNOTATION_FAILED`
+
+### annotations:add-comment
+
+- 请求：
+```ts
+{ annotationId: string; body: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.addAnnotationComment({
+  annotationId,
+  body: '补充评论',
+})
+```
+- 成功返回：`IpcResponse<{ comment: AnnotationComment }>`
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `ANNOTATION_NOT_FOUND`
+  - `EMPTY_COMMENT`
+  - `ADD_ANNOTATION_COMMENT_FAILED`
+
+### annotations:update-status
+
+- 请求：
+```ts
+{ annotationId: string; status: 'resolved' | 'attached' }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.updateAnnotationStatus({
+  annotationId,
+  status: 'resolved',
+})
+```
+- 成功返回：`IpcResponse<{ annotation: AnnotationThread }>`
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `ANNOTATION_NOT_FOUND`
+  - `UPDATE_ANNOTATION_STATUS_FAILED`
+
+### annotations:delete-comment
+
+- 请求：
+```ts
+{ annotationId: string; commentId: string }
+```
+- 成功返回：
+```ts
+IpcResponse<{
+  success: boolean
+  annotationId: string
+  commentId: string
+}>
+```
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `ANNOTATION_NOT_FOUND`
+  - `ANNOTATION_COMMENT_NOT_FOUND`
+  - `DELETE_ANNOTATION_COMMENT_FAILED`
+
+### annotations:reanchor-note
+
+- 请求：
+```ts
+{ noteId: string; strategy?: 'runtime-first-v1' }
+```
+- 当前实现：已预留维护入口，默认返回空 summary，尚未接入真正 reanchor engine。
+- 成功返回：
+```ts
+IpcResponse<{
+  summary: {
+    updated: number
+    orphaned: number
+    relocated: number
+  }
+}>
+```
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `NOTE_NOT_FOUND`
+  - `UNSUPPORTED_REANCHOR_STRATEGY`
+  - `REANCHOR_ANNOTATIONS_FAILED`
+
+### 事件推送
+
+1. `annotations:status-changed`
+```ts
+{ thread: AnnotationThread }
+```
+
+2. `annotations:comment-appended`
+```ts
+{ annotationId: string; comment: AnnotationComment }
+```
+
+3. `annotations:anchor-relocated`
+```ts
+{ annotation: Annotation }
+```
+
+- 用途：Renderer store 通过事件同步线程状态、评论追加和手动 reanchor 后的锚点状态变化。
+
+### 数据类型
+
+```ts
+type ProviderSettings = {
+  baseUrl: string
+  hasToken: boolean
+}
+
+type UpdateProviderSettingsInput = {
+  baseUrl: string
+  token?: string
+}
+```
+
+### settings:get-provider
+
+- 请求：无
+- 示例调用：
+```ts
+const res = await window.workbench.getProviderSettings()
+```
+- 成功返回（`IpcResponse<{ settings: ProviderSettings }>`）：
+```ts
+{
+  ok: true
+  data: {
+    settings: {
+      baseUrl: string
+      hasToken: boolean
+    }
+  }
+  error: null
+}
+```
+- 失败错误码：
+  - `GET_PROVIDER_SETTINGS_FAILED`
+- 处理位置：`src/main/ipc/handlers/settings.ts`
+
+### settings:save-provider
+
+- 请求：
+```ts
+{
+  baseUrl: string
+  token?: string
+}
+```
+- 示例调用：
+```ts
+const res = await window.workbench.saveProviderSettings({
+  baseUrl: 'https://api.example.com/v1',
+  token: 'sk-xxx'
+})
+```
+- 成功返回（`IpcResponse<{ settings: ProviderSettings }>`）：
+```ts
+{
+  ok: true
+  data: {
+    settings: {
+      baseUrl: string
+      hasToken: boolean
+    }
+  }
+  error: null
+}
+```
+- 行为：
+  - `baseUrl` 保存前会 `trim` 并规范化，移除末尾 `/`
+  - 仅允许 `http/https`
+  - `token` 使用 Electron `safeStorage` 加密后持久化，不回传明文
+  - 当 `token` 为空字符串或未传时，不覆盖已有 token
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `INVALID_BASE_URL`
+  - `SAVE_PROVIDER_SETTINGS_FAILED`
+- 处理位置：`src/main/ipc/handlers/settings.ts`
+
+---
+
 ## 备注
 
 - Notes 功能于 v0.5 新增，提供独立笔记域能力
@@ -674,3 +933,359 @@ const res = await window.workbench.getNotesForDocument('doc-123')
 - `source_document_id` 用于关联知识库文档，但 Notes 仍保持独立性
 - 笔记内容以 Lexical EditorState JSON 字符串格式存储
 - 服务端会在读取/写入时自动将历史 Markdown 内容迁移为 Lexical JSON
+- Settings 功能于 v0.8 新增，`baseUrl` 保存在 `preferences.json`，token 仅保存安全存储密文
+
+---
+
+## Agent 相关（v0.7 新增）
+
+### 数据类型
+
+```ts
+type AgentTaskType =
+  | 'query'
+  | 'ingest'
+  | 'lint'
+  | 'extract'
+  | 'write'
+  | 'verification'
+  | 'rebuild_index'
+
+type AgentTaskStatus =
+  | 'queued'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled'
+  | 'retrying'
+
+type AgentJob = {
+  id: string
+  taskType: AgentTaskType
+  status: AgentTaskStatus
+  payload: Record<string, unknown>
+  result?: Record<string, unknown>
+  error?: { code: string; message: string; details?: unknown }
+  traceId: string
+  runId?: string
+  attempt: number
+  maxAttempts: number
+  nextRetryAt?: number
+  createdAt: number
+  updatedAt: number
+  startedAt?: number
+  finishedAt?: number
+}
+
+type AgentCitation = {
+  documentId: string
+  documentName?: string
+  page?: number
+  paragraph?: number
+  quote?: string
+}
+
+type AgentQueryResult = {
+  answer: string
+  citations: AgentCitation[]
+  runId: string
+}
+```
+
+### agent:start-job
+
+- 请求：
+```ts
+{
+  taskType: 'query' | 'ingest' | 'lint' | 'extract' | 'write' | 'verification' | 'rebuild_index'
+  payload?: Record<string, unknown>
+  idempotencyKey?: string
+  maxAttempts?: number
+}
+```
+- 示例调用：
+```ts
+const res = await window.workbench.startAgentJob({
+  taskType: 'lint',
+  payload: { trigger: 'manual' }
+})
+```
+- 成功返回：`IpcResponse<{ job: AgentJob }>`
+- 说明：当传入相同 `idempotencyKey` 且已存在映射时，返回已创建 job（避免重复创建）。
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `AGENT_START_JOB_FAILED`
+
+### agent:get-job
+
+- 请求：
+```ts
+{ jobId: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.getAgentJob(jobId)
+```
+- 成功返回：`IpcResponse<{ job: AgentJob }>`
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `JOB_NOT_FOUND`
+  - `AGENT_GET_JOB_FAILED`
+- 处理位置：`src/main/ipc/handlers/agent.ts`
+
+### agent:list-jobs
+
+- 请求（可选）：
+```ts
+{
+  status?: AgentTaskStatus
+  taskType?: AgentTaskType
+  limit?: number
+}
+```
+- 示例调用：
+```ts
+const res = await window.workbench.listAgentJobs({ status: 'running', limit: 20 })
+```
+- 成功返回：`IpcResponse<{ jobs: AgentJob[] }>`
+- 失败错误码：
+  - `AGENT_LIST_JOBS_FAILED`
+- 处理位置：`src/main/ipc/handlers/agent.ts`
+
+### agent:cancel-job
+
+- 请求：
+```ts
+{ jobId: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.cancelAgentJob(jobId)
+```
+- 成功返回：`IpcResponse<{ success: boolean; jobId: string }>`
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `JOB_CANCEL_FAILED`
+  - `AGENT_CANCEL_JOB_FAILED`
+- 处理位置：`src/main/ipc/handlers/agent.ts`
+
+### agent:query
+
+- 请求：
+```ts
+{
+  question: string
+  contextDocumentIds?: string[]
+  mode?: 'global' | 'focused'
+}
+```
+- 示例调用：
+```ts
+const res = await window.workbench.queryAgent({
+  question: '这份文档的重点是什么？',
+  contextDocumentIds: ['doc-1'],
+  mode: 'focused'
+})
+```
+- 成功返回：`IpcResponse<{ result: AgentQueryResult }>`
+- 当前行为：已接入最小可用检索链路（文档内容切块 + 轻量词匹配排序），返回真实片段引用（document/page/paragraph/quote）。
+- 说明：当前仍为 P0 能力，尚未接入 Hybrid Search（BM25+向量）与模型网关路由。
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `AGENT_QUERY_FAILED`
+- 处理位置：`src/main/ipc/handlers/agent.ts`
+
+### agent:rebuild-index
+
+- 请求：无
+- 示例调用：
+```ts
+const res = await window.workbench.rebuildAgentIndex()
+```
+- 成功返回：`IpcResponse<{ job: AgentJob }>`
+- 行为：创建 `rebuild_index` 后台任务。
+- 失败错误码：
+  - `AGENT_REBUILD_INDEX_FAILED`
+- 处理位置：`src/main/ipc/handlers/agent.ts`
+
+### agent:run-lint
+
+- 请求：无
+- 示例调用：
+```ts
+const res = await window.workbench.runAgentLint()
+```
+- 成功返回：`IpcResponse<{ job: AgentJob }>`
+- 行为：创建 `lint` 后台任务。
+- 失败错误码：
+  - `AGENT_RUN_LINT_FAILED`
+- 处理位置：`src/main/ipc/handlers/agent.ts`
+
+### agent:task-status-changed
+
+- 类型：事件推送
+- payload：
+```ts
+{
+  jobId: string
+  taskType: AgentTaskType
+  status: AgentTaskStatus
+  updatedAt: number
+  errorCode?: string
+}
+```
+- 订阅方式：
+```ts
+const dispose = window.workbench.onAgentTaskStatusChanged((payload) => {
+  console.log(payload.jobId, payload.status)
+})
+```
+
+### agent:task-log-appended
+
+- 类型：事件推送
+- payload：
+```ts
+{
+  jobId: string
+  runId: string
+  line: string
+  timestamp: number
+}
+```
+- 备注：日志同时写入本地 `wiki/log.md`
+
+### agent:scheduled-task-fired
+
+- 类型：事件推送
+- payload：
+```ts
+{
+  taskId: string
+  taskType: AgentTaskType
+  firedAt: number
+}
+```
+- 备注：当前内置调度器会注册一个周期性 `lint` 任务作为骨架能力验证
+
+### agent:query-stream（设计提案）
+
+- 请求：
+```ts
+{
+  question: string
+  contextDocumentIds?: string[]
+  mode?: 'global' | 'focused'
+  idempotencyKey?: string
+  clientViewId?: string
+}
+```
+- 成功返回：
+```ts
+IpcResponse<{
+  streamId: string
+  job: AgentJob
+}>
+```
+- 语义：
+  - 校验输入并创建流式 query 对应的 `AgentJob` 与 `streamId`
+  - 首次调用仅返回启动结果，真正的流式内容通过 `agent:query-stream-event` 推送
+  - `streamId` 是流式事件的最小归属单位
+
+### agent:cancel-query-stream（设计提案）
+
+- 请求：
+```ts
+{ streamId: string }
+```
+- 成功返回：
+```ts
+IpcResponse<{ success: boolean; streamId: string }>
+```
+- 语义：
+  - 通过 `streamId` 中止对应流式会话
+  - 中断上游 provider / network / AbortController
+  - 终止后主进程需发送最终事件并清理流运行时资源
+
+### agent:query-stream-event（设计提案）
+
+- 类型：事件推送
+- 方向：Main -> Renderer
+- 事件基础封套：
+```ts
+type AgentStreamLifecycleStage = 'start' | 'update' | 'complete'
+
+interface AgentStreamEventBase {
+  eventId: string
+  streamId: string
+  jobId: string
+  traceId: string
+  runId?: string
+  clientViewId?: string
+  kind: string
+  stage: AgentStreamLifecycleStage
+  seq: number
+  version: 1
+  timestamp: number
+}
+```
+- 推荐事件映射：
+```ts
+type AgentStreamEventPayloadMap = {
+  'agent.query.start': {
+    question: string
+    mode: 'global' | 'focused'
+    contextDocumentIds?: string[]
+  }
+  'agent.query.delta': {
+    delta: string
+    fullText?: string
+  }
+  'agent.query.meta': {
+    citations: AgentCitation[]
+  }
+  'agent.query.complete': {
+    final?: AgentQueryResult
+    finishReason: 'stop' | 'length' | 'cancelled' | 'error'
+    error?: {
+      code: string
+      message: string
+      details?: unknown
+    }
+  }
+}
+
+type AgentStreamEvent<
+  K extends keyof AgentStreamEventPayloadMap = keyof AgentStreamEventPayloadMap,
+> = AgentStreamEventBase & {
+  kind: K
+  payload: AgentStreamEventPayloadMap[K]
+}
+```
+- 生命周期约束：
+  - 同一个 `streamId` 的第一条事件必须为 `stage='start'`
+  - 中间允许 0..N 条 `stage='update'`
+  - 终点必须为且仅为 `stage='complete'`
+  - 错误必须通过 `agent.query.complete` 表达：`finishReason='error'` 且携带 `payload.error`
+  - 终止后不得继续为该 `streamId` 推送事件
+  - `seq` 必须在单个 `streamId` 内严格递增
+- 归属规则：
+  - `streamId`：流式事件的最小归属单位
+  - `jobId`：关联后台任务
+  - `traceId`：跨任务调试与审计关联
+  - `clientViewId`：可选，用于限制 renderer 视图消费范围
+- 扩展规则：
+  - 新事件类型统一通过新增 `kind` 扩展，不新增独立 IPC 推送通道
+  - Renderer 应允许忽略未识别 `kind`，以保证前向兼容
+
+---
+
+## Agent 当前实现说明
+
+- Agent 主入口：`src/main/services/agent/AgentOrchestrator.ts`
+- 后台队列：`src/main/services/agent/AgentJobQueue.ts`
+- Query 引擎：`src/main/services/agent/AgentQueryEngine.ts`
+- 调度器：`src/main/services/agent/AgentScheduler.ts`
+- 审计日志：`src/main/services/agent/AgentRunLogger.ts`
+- 已完成：主进程骨架、IPC/preload 桥接、`agent_jobs` 持久化恢复、最小可用检索与引用返回
+- 未完成：模型网关路由、Hybrid Search（BM25+向量）、Wiki 自维护能力

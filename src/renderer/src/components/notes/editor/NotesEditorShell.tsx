@@ -15,6 +15,9 @@ import { CodeLanguageAutoDetectPlugin } from './CodeLanguageAutoDetectPlugin'
 import { CodeBlockLanguageMenuPlugin } from './CodeBlockLanguageMenuPlugin'
 import { InitialContentPlugin } from './InitialContentPlugin'
 import { CodeBlockMarkdownShortcutPlugin, CodeBlockNormalizationPlugin } from './CodeBlockBehaviorPlugins'
+import { AnnotationAnchorPlugin } from './plugins/annotations/AnnotationAnchorPlugin'
+import { AnnotationInteractionPlugin } from './plugins/annotations/AnnotationInteractionPlugin'
+import { AnnotationSyncPlugin } from './plugins/annotations/AnnotationSyncPlugin'
 
 interface NotesEditorShellProps {
   noteId: string
@@ -51,11 +54,12 @@ function useDedupedContentChange(onContentChange: (lexicalJson: string) => void)
 }
 
 function NotesEditorRuntime({
+  noteId,
   initialContent,
   placeholder = '开始输入内容...',
   toolbar,
   onContentChange,
-}: Omit<NotesEditorShellProps, 'noteId'>) {
+}: NotesEditorShellProps) {
   const handleChange = useDedupedContentChange(onContentChange)
 
   return (
@@ -84,6 +88,9 @@ function NotesEditorRuntime({
           <MarkdownShortcutPlugin transformers={notesMarkdownTransformers} />
           <CodeBlockMarkdownShortcutPlugin />
           <CodeBlockNormalizationPlugin />
+          <AnnotationAnchorPlugin noteId={noteId} />
+          <AnnotationInteractionPlugin noteId={noteId} />
+          <AnnotationSyncPlugin noteId={noteId} />
           <OnChangePlugin ignoreSelectionChange onChange={handleChange} />
         </div>
       </div>
@@ -94,7 +101,7 @@ function NotesEditorRuntime({
 export function NotesEditorShell({ noteId, ...props }: NotesEditorShellProps) {
   return (
     <LexicalComposer key={noteId} initialConfig={initialConfig}>
-      <NotesEditorRuntime {...props} />
+      <NotesEditorRuntime noteId={noteId} {...props} />
     </LexicalComposer>
   )
 }

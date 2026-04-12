@@ -11,6 +11,7 @@ export const notesEditorTheme = {
     listitem: 'notes-li',
   },
   quote: 'notes-quote',
+  mark: 'notes-annotation-mark',
   code: 'notes-code',
   codeHighlight: {
     atrule: 'notes-token-atrule',

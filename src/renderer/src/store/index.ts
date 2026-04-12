@@ -31,6 +31,9 @@ export {
   useKnowledgeActionsStore,
 } from "./useKnowledgeActionsStore";
 
+export {
+  useAgentStore,
+} from "./useAgentStore";
 
 export {
   useDocumentViewerStore,
@@ -74,7 +77,7 @@ export type {
 export {
   findChildrenFolders,
   buildBreadcrumb,
-} from "./useKnowledgeStore";
+} from "./useKnowledgeDataStore";
 export type {
   ViewMode,
 } from "./useKnowledgeUIStore";
@@ -90,3 +93,21 @@ export {
   loadNoteIntoStore,
   persistCurrentDraftInStore,
 } from "./useNotesStore";
+
+export {
+  useSettingsStore,
+  selectSettingsBaseUrl,
+  selectSettingsTokenInput,
+  selectSettingsHasToken,
+  selectSettingsIsLoading,
+  selectSettingsIsSaving,
+  selectSettingsError,
+  selectSettingsSavedAt,
+} from './useSettingsStore'
+
+export {
+  useAnnotationsStore,
+  selectThreadsForCurrentNote,
+  selectActiveAnnotation,
+  selectAnnotationError,
+} from './useAnnotationsStore'

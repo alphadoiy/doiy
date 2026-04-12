@@ -33,7 +33,7 @@ export type WindowState = {
 export type WindowPinState = { isPinned: boolean }
 export type WindowControlResult = { action: WindowControlAction }
 
-export type SidebarItemId = 'knowledge' | 'notes' | 'settings'
+export type SidebarItemId = 'knowledge' | 'notes' | 'chat' | 'settings'
 
 export type Tab = {
   id: string
@@ -123,6 +123,481 @@ export type NoteResult = { note: Note }
 export type NotesResult = { notes: Note[] }
 export type NoteDeleteResult = { success: boolean; noteId: string }
 
+export type AnnotationStatus = 'attached' | 'relocated' | 'orphaned' | 'resolved'
+
+export type AnchorPayloadV1 = {
+  version: 1
+  runtime: {
+    markIds: string[]
+    noteRevision?: number
+  }
+  selectors: {
+    textQuote?: {
+      exact: string
+      prefix?: string
+      suffix?: string
+    }
+    textPosition?: {
+      start: number
+      end: number
+      basis: 'normalized-plain-text-v1'
+    }
+    nodePath?: {
+      startPath: number[]
+      startOffset: number
+      endPath: number[]
+      endOffset: number
+    }
+  }
+  metadata: {
+    createdFrom: 'selection' | 'import' | 'migration'
+    resolverVersion?: number
+    lastResolvedAt?: number
+    lastResolveReason?: string
+  }
+}
+
+export type Annotation = {
+  id: string
+  noteId: string
+  status: AnnotationStatus
+  anchorVersion: number
+  anchor: AnchorPayloadV1
+  confidence: number | null
+  createdBy: string | null
+  createdAt: number
+  updatedAt: number
+  resolvedAt: number | null
+}
+
+export type AnnotationComment = {
+  id: string
+  annotationId: string
+  body: string
+  authorId: string | null
+  createdAt: number
+  updatedAt: number
+  deletedAt: number | null
+}
+
+export type AnnotationThread = {
+  annotation: Annotation
+  comments: AnnotationComment[]
+}
+
+export type ReanchorSummary = {
+  updated: number
+  orphaned: number
+  relocated: number
+}
+
+export type CreateAnnotationFromSelectionInput = {
+  noteId: string
+  anchor: AnchorPayloadV1
+  draftComment?: string
+}
+
+export type AddAnnotationCommentInput = {
+  annotationId: string
+  body: string
+}
+
+export type UpdateAnnotationStatusInput = {
+  annotationId: string
+  status: 'resolved' | 'attached'
+}
+
+export type DeleteAnnotationCommentInput = {
+  annotationId: string
+  commentId: string
+}
+
+export type ReanchorNoteInput = {
+  noteId: string
+  strategy?: 'runtime-first-v1'
+}
+
+export type AnnotationThreadListResult = { annotations: AnnotationThread[] }
+export type AnnotationThreadResult = { annotation: AnnotationThread }
+export type AnnotationCommentResult = { comment: AnnotationComment }
+export type AnnotationDeleteCommentResult = { success: boolean; annotationId: string; commentId: string }
+export type AnnotationReanchorResult = { summary: ReanchorSummary }
+
+export type AnnotationStatusChangedPayload = {
+  thread: AnnotationThread
+}
+
+export type AnnotationCommentAppendedPayload = {
+  annotationId: string
+  comment: AnnotationComment
+}
+
+export type AnnotationAnchorRelocatedPayload = {
+  annotation: Annotation
+}
+
+export type ProviderSettings = {
+  baseUrl: string
+  hasToken: boolean
+}
+
+export type UpdateProviderSettingsInput = {
+  baseUrl: string
+  token?: string
+}
+
+export type ProviderSettingsResult = { settings: ProviderSettings }
+export type SaveProviderSettingsResult = { settings: ProviderSettings }
+
+export type ChatModelSettings = {
+  model: string
+}
+
+export type UpdateChatModelSettingsInput = {
+  model: string
+}
+
+export type ChatModelSettingsResult = { settings: ChatModelSettings }
+export type SaveChatModelSettingsResult = { settings: ChatModelSettings }
+
+export type AgentTaskType =
+  | 'query'
+  | 'ingest'
+  | 'lint'
+  | 'extract'
+  | 'write'
+  | 'verification'
+  | 'rebuild_index'
+
+export type AgentTaskStatus =
+  | 'queued'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+  | 'cancelled'
+  | 'retrying'
+
+export type AgentCitation = {
+  documentId: string
+  documentName?: string
+  page?: number
+  paragraph?: number
+  quote?: string
+}
+
+export type AgentQueryRequest = {
+  question: string
+  contextDocumentIds?: string[]
+  mode?: 'global' | 'focused'
+}
+
+export type AgentQueryResult = {
+  answer: string
+  citations: AgentCitation[]
+  runId: string
+}
+
+export type AgentJob = {
+  id: string
+  taskType: AgentTaskType
+  status: AgentTaskStatus
+  payload: Record<string, unknown>
+  result?: Record<string, unknown>
+  error?: { code: string; message: string; details?: unknown }
+  traceId: string
+  runId?: string
+  attempt: number
+  maxAttempts: number
+  nextRetryAt?: number
+  createdAt: number
+  updatedAt: number
+  startedAt?: number
+  finishedAt?: number
+}
+
+export type AgentTaskStatusChangedPayload = {
+  jobId: string
+  taskType: AgentTaskType
+  status: AgentTaskStatus
+  updatedAt: number
+  errorCode?: string
+}
+
+export type AgentTaskLogAppendedPayload = {
+  jobId: string
+  runId: string
+  line: string
+  timestamp: number
+}
+
+export type AgentScheduledTaskFiredPayload = {
+  taskId: string
+  taskType: AgentTaskType
+  firedAt: number
+}
+
+export type StartAgentJobInput = {
+  taskType: AgentTaskType
+  payload?: Record<string, unknown>
+  idempotencyKey?: string
+  maxAttempts?: number
+}
+
+export type ListAgentJobsInput = {
+  status?: AgentTaskStatus
+  taskType?: AgentTaskType
+  limit?: number
+}
+
+export type AgentJobResult = { job: AgentJob }
+export type AgentJobListResult = { jobs: AgentJob[] }
+export type CancelAgentJobResult = { success: boolean; jobId: string }
+export type AgentQueryResponseResult = { result: AgentQueryResult }
+
+export type AgentStreamLifecycleStage = 'start' | 'update' | 'complete'
+
+export type AgentStreamStatus = 'initializing' | 'streaming' | 'completed' | 'failed' | 'cancelled'
+
+export type StartAgentQueryStreamInput = {
+  question: string
+  contextDocumentIds?: string[]
+  mode?: 'global' | 'focused'
+  idempotencyKey?: string
+  clientViewId?: string
+}
+
+export type AgentQueryStreamStartResult = {
+  streamId: string
+  job: AgentJob
+}
+
+export type CancelAgentQueryStreamResult = {
+  success: boolean
+  streamId: string
+}
+
+export type AgentStreamEventBase = {
+  eventId: string
+  streamId: string
+  jobId: string
+  traceId: string
+  runId?: string
+  clientViewId?: string
+  kind: string
+  stage: AgentStreamLifecycleStage
+  seq: number
+  version: 1
+  timestamp: number
+}
+
+export type AgentStreamEventPayloadMap = {
+  'agent.query.start': {
+    question: string
+    mode: 'global' | 'focused'
+    contextDocumentIds?: string[]
+  }
+  'agent.query.delta': {
+    delta: string
+    fullText?: string
+  }
+  'agent.query.meta': {
+    citations: AgentCitation[]
+  }
+  'agent.query.complete': {
+    final?: AgentQueryResult
+    finishReason: 'stop' | 'length' | 'cancelled' | 'error'
+    error?: IpcError
+  }
+}
+
+export type AgentStreamEventKind = keyof AgentStreamEventPayloadMap
+
+export type AgentStreamEvent<K extends AgentStreamEventKind = AgentStreamEventKind> = AgentStreamEventBase & {
+  kind: K
+  payload: AgentStreamEventPayloadMap[K]
+}
+
+export type ChatMessageRole = 'system' | 'user' | 'assistant' | 'tool'
+
+export type ChatMessageStatus = 'streaming' | 'done' | 'error' | 'cancelled'
+
+export type ChatSessionTitleSource = 'auto' | 'manual'
+
+export type ChatMessageTextPart = {
+  type: 'text'
+  text: string
+}
+
+export type ChatMessageThinkingPart = {
+  type: 'thinking'
+  text: string
+}
+
+export type ChatMessageToolPart = {
+  type: 'tool'
+  toolName: string
+  status: 'running' | 'done' | 'error'
+  input?: string
+  output?: string
+}
+
+export type ChatMessageCitationPart = {
+  type: 'citation'
+  title: string
+  url?: string
+  quote?: string
+}
+
+export type ChatMessageErrorPart = {
+  type: 'error'
+  message: string
+}
+
+export type ChatMessagePart =
+  | ChatMessageTextPart
+  | ChatMessageThinkingPart
+  | ChatMessageToolPart
+  | ChatMessageCitationPart
+  | ChatMessageErrorPart
+
+export type ChatSession = {
+  id: string
+  title: string
+  titleSource: ChatSessionTitleSource
+  createdAt: number
+  updatedAt: number
+  lastMessageAt: number
+  archivedAt: number | null
+}
+
+export type ChatMessage = {
+  id: string
+  sessionId: string
+  role: ChatMessageRole
+  parts: ChatMessagePart[]
+  status: ChatMessageStatus
+  providerMessageId?: string | null
+  errorCode?: string | null
+  errorMessage?: string | null
+  createdAt: number
+  updatedAt: number
+}
+
+export type ListChatSessionsResult = {
+  sessions: ChatSession[]
+}
+
+export type CreateChatSessionInput = {
+  title?: string
+}
+
+export type CreateChatSessionResult = {
+  session: ChatSession
+}
+
+export type RenameChatSessionInput = {
+  sessionId: string
+  title: string
+}
+
+export type RenameChatSessionResult = {
+  session: ChatSession
+}
+
+export type DeleteChatSessionInput = {
+  sessionId: string
+}
+
+export type DeleteChatSessionResult = {
+  success: boolean
+  sessionId: string
+}
+
+export type ListChatMessagesInput = {
+  sessionId: string
+}
+
+export type ListChatMessagesResult = {
+  messages: ChatMessage[]
+}
+
+export type StartChatStreamInput = {
+  sessionId?: string
+  message: string
+  model?: string
+  clientViewId?: string
+}
+
+export type StartChatStreamResult = {
+  streamId: string
+  session: ChatSession
+  userMessage: ChatMessage
+  assistantMessage: ChatMessage
+}
+
+export type CancelChatStreamInput = {
+  streamId: string
+}
+
+export type CancelChatStreamResult = {
+  success: boolean
+  streamId: string
+}
+
+export type ChatStreamEventLifecycleStage = 'start' | 'update' | 'complete'
+
+export type ChatStreamEventBase = {
+  eventId: string
+  streamId: string
+  sessionId: string
+  messageId: string
+  seq: number
+  stage: ChatStreamEventLifecycleStage
+  kind: string
+  version: 1
+  timestamp: number
+  clientViewId?: string
+}
+
+export type ChatStreamEventPayloadMap = {
+  'chat.stream.started': {
+    session: ChatSession
+    userMessage: ChatMessage
+    assistantMessage: ChatMessage
+  }
+  'chat.stream.delta': {
+    partType: 'text' | 'thinking'
+    delta: string
+    fullText?: string
+  }
+  'chat.stream.meta': {
+    model?: string
+    usage?: {
+      inputTokens?: number
+      outputTokens?: number
+      totalTokens?: number
+    }
+  }
+  'chat.stream.completed': {
+    message: ChatMessage
+    finishReason: 'stop' | 'length' | 'cancelled' | 'error'
+  }
+  'chat.stream.error': {
+    message: ChatMessage
+    error: IpcError
+  }
+  'chat.stream.cancelled': {
+    message: ChatMessage
+  }
+}
+
+export type ChatStreamEventKind = keyof ChatStreamEventPayloadMap
+
+export type ChatStreamEvent<K extends ChatStreamEventKind = ChatStreamEventKind> = ChatStreamEventBase & {
+  kind: K
+  payload: ChatStreamEventPayloadMap[K]
+}
+
 export interface WorkbenchApi {
   getWindowState: () => Promise<IpcResponse<WindowState>>
   togglePin: (next?: boolean) => Promise<IpcResponse<WindowPinState>>
@@ -166,4 +641,44 @@ export interface WorkbenchApi {
   deleteNote: (id: string) => Promise<IpcResponse<NoteDeleteResult>>
   createNoteFromDocument: (documentId: string, title: string) => Promise<IpcResponse<NoteResult>>
   getNotesForDocument: (documentId: string) => Promise<IpcResponse<NotesResult>>
+
+  listAnnotationsForNote: (noteId: string) => Promise<IpcResponse<AnnotationThreadListResult>>
+  createAnnotationFromSelection: (
+    input: CreateAnnotationFromSelectionInput
+  ) => Promise<IpcResponse<AnnotationThreadResult>>
+  addAnnotationComment: (input: AddAnnotationCommentInput) => Promise<IpcResponse<AnnotationCommentResult>>
+  updateAnnotationStatus: (input: UpdateAnnotationStatusInput) => Promise<IpcResponse<AnnotationThreadResult>>
+  deleteAnnotationComment: (input: DeleteAnnotationCommentInput) => Promise<IpcResponse<AnnotationDeleteCommentResult>>
+  reanchorAnnotationsForNote: (input: ReanchorNoteInput) => Promise<IpcResponse<AnnotationReanchorResult>>
+  onAnnotationStatusChanged: (listener: (payload: AnnotationStatusChangedPayload) => void) => (() => void)
+  onAnnotationCommentAppended: (listener: (payload: AnnotationCommentAppendedPayload) => void) => (() => void)
+  onAnnotationAnchorRelocated: (listener: (payload: AnnotationAnchorRelocatedPayload) => void) => (() => void)
+
+  getProviderSettings: () => Promise<IpcResponse<ProviderSettingsResult>>
+  saveProviderSettings: (input: UpdateProviderSettingsInput) => Promise<IpcResponse<SaveProviderSettingsResult>>
+  getChatModelSettings: () => Promise<IpcResponse<ChatModelSettingsResult>>
+  saveChatModelSettings: (input: UpdateChatModelSettingsInput) => Promise<IpcResponse<SaveChatModelSettingsResult>>
+
+  listChatSessions: () => Promise<IpcResponse<ListChatSessionsResult>>
+  createChatSession: (input?: CreateChatSessionInput) => Promise<IpcResponse<CreateChatSessionResult>>
+  renameChatSession: (input: RenameChatSessionInput) => Promise<IpcResponse<RenameChatSessionResult>>
+  deleteChatSession: (input: DeleteChatSessionInput) => Promise<IpcResponse<DeleteChatSessionResult>>
+  listChatMessages: (input: ListChatMessagesInput) => Promise<IpcResponse<ListChatMessagesResult>>
+  startChatStream: (input: StartChatStreamInput) => Promise<IpcResponse<StartChatStreamResult>>
+  cancelChatStream: (input: CancelChatStreamInput) => Promise<IpcResponse<CancelChatStreamResult>>
+  onChatStreamEvent: (listener: (payload: ChatStreamEvent) => void) => (() => void)
+
+  startAgentJob: (input: StartAgentJobInput) => Promise<IpcResponse<AgentJobResult>>
+  getAgentJob: (jobId: string) => Promise<IpcResponse<AgentJobResult>>
+  listAgentJobs: (input?: ListAgentJobsInput) => Promise<IpcResponse<AgentJobListResult>>
+  cancelAgentJob: (jobId: string) => Promise<IpcResponse<CancelAgentJobResult>>
+  queryAgent: (input: AgentQueryRequest) => Promise<IpcResponse<AgentQueryResponseResult>>
+  queryAgentStream: (input: StartAgentQueryStreamInput) => Promise<IpcResponse<AgentQueryStreamStartResult>>
+  cancelAgentQueryStream: (streamId: string) => Promise<IpcResponse<CancelAgentQueryStreamResult>>
+  rebuildAgentIndex: () => Promise<IpcResponse<AgentJobResult>>
+  runAgentLint: () => Promise<IpcResponse<AgentJobResult>>
+  onAgentTaskStatusChanged: (listener: (payload: AgentTaskStatusChangedPayload) => void) => (() => void)
+  onAgentTaskLogAppended: (listener: (payload: AgentTaskLogAppendedPayload) => void) => (() => void)
+  onAgentScheduledTaskFired: (listener: (payload: AgentScheduledTaskFiredPayload) => void) => (() => void)
+  onAgentQueryStreamEvent: (listener: (payload: AgentStreamEvent) => void) => (() => void)
 }

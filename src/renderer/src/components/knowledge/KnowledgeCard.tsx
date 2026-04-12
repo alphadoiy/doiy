@@ -2,6 +2,7 @@ import { Folder as FolderIcon, FileText, Files } from "lucide-react";
 import HypotrochoidLoader from "../ui/HypotrochoidLoader";
 import { useMemo, useState, useEffect } from "react";
 import type { Folder, Document } from "../../store";
+import { useKnowledgeActionsStore } from "../../store";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -72,6 +73,7 @@ export default function KnowledgeCard({
 
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
   const [thumbnailError, setThumbnailError] = useState(false);
+  const getThumbnailDataUrl = useKnowledgeActionsStore((s) => s.getThumbnailDataUrl);
 
   // Handle click - both folders and documents use single click
   const handleClick = () => {
@@ -91,27 +93,10 @@ export default function KnowledgeCard({
       return;
     }
 
-    // Get thumbnail from main process via file:// protocol
-    // The main process should serve thumbnails from userData/thumbnails/
-    const api = window.workbench;
-    if (!api) {
-      setThumbnailUrl(null);
-      return;
-    }
-
-    // In Electron, we can use file:// protocol with absolute path
-    // We'll need to get the absolute path from main process
-    api
-      .getThumbnailPath(doc.id)
-      .then((res) => {
-        if (res.ok && (res.data.dataUrl || res.data.path)) {
-          if (res.data.dataUrl) {
-            setThumbnailUrl(res.data.dataUrl);
-            setThumbnailError(false);
-            return;
-          }
-          const normalizedPath = res.data.path.replaceAll("\\", "/");
-          setThumbnailUrl(encodeURI(`file://${normalizedPath}`));
+    getThumbnailDataUrl(doc.id)
+      .then((url) => {
+        if (url) {
+          setThumbnailUrl(url);
           setThumbnailError(false);
         } else {
           setThumbnailUrl(null);
@@ -120,7 +105,7 @@ export default function KnowledgeCard({
       .catch(() => {
         setThumbnailUrl(null);
       });
-  }, [doc]);
+  }, [doc, getThumbnailDataUrl]);
 
   // Generate pseudo-random thumbnail lines for document cards (fallback)
   const thumbnailLines = useMemo(() => {

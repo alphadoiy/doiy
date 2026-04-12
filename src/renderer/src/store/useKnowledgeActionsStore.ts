@@ -4,8 +4,8 @@ import { useKnowledgeDataStore } from "./useKnowledgeDataStore";
 import { useKnowledgeNavigationStore } from "./useKnowledgeNavigationStore";
 import { useKnowledgeUIStore, type ViewMode } from "./useKnowledgeUIStore";
 import { useTabStore } from "./useTabStore";
+import { useAgentStore } from "./useAgentStore";
 import { createDocumentFromNoteAndRefresh } from "./knowledgeDocumentActions";
-
 interface KnowledgeActions {
   loadFolders: () => Promise<void>;
   loadDocuments: (folderId: string) => Promise<void>;
@@ -31,6 +31,8 @@ interface KnowledgeActions {
   createDocumentFromNote: (noteId: string, folderId: string) => Promise<Document | null>;
   createDocumentFromWebLink: (folderId: string, url: string) => Promise<Document | null>;
   openWebDocument: (documentId: string) => Promise<void>;
+
+  getThumbnailDataUrl: (documentId: string) => Promise<string | null>;
 
   submitQuery: (text: string) => void;
 }
@@ -423,9 +425,35 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
     }
   },
 
+  getThumbnailDataUrl: async (documentId: string): Promise<string | null> => {
+    const api = window.workbench;
+    if (!api) return null;
+    try {
+      const res = await api.getThumbnailPath(documentId);
+      if (!res.ok) return null;
+      if (res.data.dataUrl) return res.data.dataUrl;
+      const normalizedPath = res.data.path.replaceAll("\\", "/");
+      return encodeURI(`file://${normalizedPath}`);
+    } catch {
+      return null;
+    }
+  },
+
   submitQuery: (text: string) => {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+
     const { currentFolderId } = useKnowledgeNavigationStore.getState();
-    if (!text.trim()) return;
-    console.log("[useKnowledgeActionsStore] submitQuery:", text, "in:", currentFolderId);
+    const { documents } = useKnowledgeDataStore.getState();
+
+    const contextDocumentIds = currentFolderId
+      ? documents.map((document) => document.id)
+      : undefined;
+
+    void useAgentStore.getState().query({
+      question: trimmed,
+      contextDocumentIds,
+      mode: contextDocumentIds && contextDocumentIds.length > 0 ? "focused" : "global",
+    });
   },
 }));

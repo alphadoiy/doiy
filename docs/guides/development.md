@@ -114,11 +114,11 @@ src/
 
 ## IPC 调用约定
 
-所有 IPC 返回统一结构：
+所有 IPC 返回统一结构（以 `docs/references/ipc-contract.md` 为准）：
 
 ```ts
-{ ok: true,  data: T }
-{ ok: false, error: string }
+{ ok: true,  data: T,    error: null }
+{ ok: false, data: null, error: { code: string; message: string; details?: unknown } }
 ```
 
-调用方始终先判断 `result.ok` 再读取 `result.data`，失败时 `console.error` 并 return，不抛出异常。
+调用方始终先判断 `result.ok` 再读取 `result.data`，失败时优先使用 `result.error.code/message` 处理。

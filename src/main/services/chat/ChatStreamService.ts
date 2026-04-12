@@ -95,6 +95,17 @@ export class ChatStreamService {
       throw new Error('Message is required.')
     }
 
+    // Pre-flight checks — fail fast before creating any stream state
+    const provider = loadProviderSettings(this.app)
+    const token = loadProviderToken(this.app)
+
+    if (!provider.baseUrl) {
+      throw new Error('Provider base URL is not configured.')
+    }
+    if (!token) {
+      throw new Error('Provider token is not configured.')
+    }
+
     const session = this.ensureSession(input.sessionId)
     const now = Date.now()
 
@@ -163,6 +174,8 @@ export class ChatStreamService {
       const provider = loadProviderSettings(this.app)
       const token = loadProviderToken(this.app)
 
+      // These should already be validated in startStream, but guard against
+      // state changes between startStream and runModelStream firing
       if (!provider.baseUrl) {
         throw new Error('Provider base URL is not configured.')
       }

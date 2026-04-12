@@ -4,8 +4,23 @@ import type {
   ChatSession,
   ChatStreamEvent,
   ChatMessagePart,
+  ChatMessageErrorPart,
 } from '@/shared/ipc'
 import { useTabStore } from './useTabStore'
+
+let nextErrorId = 0
+
+function makeErrorMessage(text: string): ChatMessage {
+  return {
+    id: `error-${Date.now()}-${++nextErrorId}`,
+    sessionId: '',
+    role: 'assistant',
+    parts: [{ type: 'error', message: text } as ChatMessageErrorPart],
+    status: 'error',
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+  }
+}
 
 interface ActiveStreamState {
   streamId: string
@@ -145,7 +160,6 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
           },
           activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
           isSending: false,
-          error: e.payload.error.message,
         }
       }
 
@@ -158,7 +172,6 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
           },
           activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
           isSending: false,
-          error: state.error,
         }
       }
 
@@ -371,14 +384,25 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         await get().bootstrapChat()
       }
 
-      const existingSessionId = get().currentSessionId
+      // Home page always starts a new session; chat page reuses current
+      const existingSessionId = options?.source === 'home' ? null : get().currentSessionId
       const sessionId = existingSessionId ?? (await get().createSession())?.id ?? null
       if (!sessionId) {
-        set({ error: '无法创建会话' })
+        set((state) => {
+          const sid = state.currentSessionId
+          if (!sid) return {}
+          const messages = state.messagesBySession[sid] ?? []
+          return {
+            messagesBySession: {
+              ...state.messagesBySession,
+              [sid]: [...messages, makeErrorMessage('无法创建会话')],
+            },
+          }
+        })
         return
       }
 
-      set({ isSending: true, error: null })
+      set({ isSending: true })
 
       const result = await api.startChatStream({
         sessionId,
@@ -391,7 +415,18 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       }
 
       if (!result.ok) {
-        set({ isSending: false, error: getErrorMessage(result.error, '发送失败') })
+        const errorMsg = getErrorMessage(result.error, '发送失败')
+        set((state) => {
+          const sid = sessionId
+          const messages = state.messagesBySession[sid] ?? []
+          return {
+            isSending: false,
+            messagesBySession: {
+              ...state.messagesBySession,
+              [sid]: [...messages, makeErrorMessage(errorMsg)],
+            },
+          }
+        })
         return
       }
 
@@ -461,8 +496,10 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
 
 export const selectChatSessions = (s: ChatState & ChatActions) => s.sessions
 export const selectCurrentChatSessionId = (s: ChatState & ChatActions) => s.currentSessionId
+const EMPTY_MESSAGES: ChatMessage[] = []
+
 export const selectCurrentChatMessages = (s: ChatState & ChatActions) =>
-  s.currentSessionId ? (s.messagesBySession[s.currentSessionId] ?? []) : []
+  s.currentSessionId ? (s.messagesBySession[s.currentSessionId] ?? EMPTY_MESSAGES) : EMPTY_MESSAGES
 export const selectChatIsSending = (s: ChatState & ChatActions) => s.isSending
 export const selectChatError = (s: ChatState & ChatActions) => s.error
 export const selectChatModel = (s: ChatState & ChatActions) => s.model

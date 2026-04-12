@@ -7,6 +7,8 @@ import { initDatabase, closeDatabase } from './services/database'
 import { initFileStorage } from './services/files'
 import { ensureDefaultFolders } from './services/knowledge'
 import { initThumbnailService } from './services/thumbnail'
+import { initAgentServices, stopAgentServices } from './services/agent'
+import { stopChatServices } from './services/chat'
 
 function resolvePreloadPath(): string {
   const preloadJs = path.join(__dirname, '../preload/index.js')
@@ -31,6 +33,7 @@ app.whenReady().then(() => {
   initDatabase(app)
   initFileStorage(app)
   initThumbnailService(app)
+  initAgentServices(app)
   ensureDefaultFolders()
 
   createMainWindow(app, getWindowBootstrapOptions())
@@ -50,5 +53,7 @@ app.on('window-all-closed', () => {
 })
 
 app.on('will-quit', () => {
+  stopAgentServices()
+  stopChatServices()
   closeDatabase()
 })

@@ -42,6 +42,47 @@ export const IPC_CHANNELS = {
   notesUpdate: 'notes:update',
   notesDelete: 'notes:delete',
   notesCreateFromDocument: 'notes:create-from-document',
-  notesGetForDocument: 'notes:get-for-document'
-} as const
+  notesGetForDocument: 'notes:get-for-document',
 
+  // Annotations
+  annotationsListForNote: 'annotations:list-for-note',
+  annotationsCreateFromSelection: 'annotations:create-from-selection',
+  annotationsAddComment: 'annotations:add-comment',
+  annotationsUpdateStatus: 'annotations:update-status',
+  annotationsDeleteComment: 'annotations:delete-comment',
+  annotationsReanchorNote: 'annotations:reanchor-note',
+  annotationsStatusChanged: 'annotations:status-changed',
+  annotationsCommentAppended: 'annotations:comment-appended',
+  annotationsAnchorRelocated: 'annotations:anchor-relocated',
+
+  // Settings
+  settingsGetProvider: 'settings:get-provider',
+  settingsSaveProvider: 'settings:save-provider',
+  settingsGetChatModel: 'settings:get-chat-model',
+  settingsSaveChatModel: 'settings:save-chat-model',
+
+  // Chat
+  chatListSessions: 'chat:list-sessions',
+  chatCreateSession: 'chat:create-session',
+  chatRenameSession: 'chat:rename-session',
+  chatDeleteSession: 'chat:delete-session',
+  chatListMessages: 'chat:list-messages',
+  chatStartStream: 'chat:start-stream',
+  chatCancelStream: 'chat:cancel-stream',
+  chatStreamEvent: 'chat:stream-event',
+
+  // Agent
+  agentStartJob: 'agent:start-job',
+  agentGetJob: 'agent:get-job',
+  agentListJobs: 'agent:list-jobs',
+  agentCancelJob: 'agent:cancel-job',
+  agentQuery: 'agent:query',
+  agentQueryStream: 'agent:query-stream',
+  agentCancelQueryStream: 'agent:cancel-query-stream',
+  agentQueryStreamEvent: 'agent:query-stream-event',
+  agentRebuildIndex: 'agent:rebuild-index',
+  agentRunLint: 'agent:run-lint',
+  agentTaskStatusChanged: 'agent:task-status-changed',
+  agentTaskLogAppended: 'agent:task-log-appended',
+  agentScheduledTaskFired: 'agent:scheduled-task-fired',
+} as const

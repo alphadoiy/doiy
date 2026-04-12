@@ -1,0 +1,122 @@
+import type { App, IpcMain } from 'electron'
+import { BrowserWindow } from 'electron'
+import {
+  type CancelChatStreamInput,
+  type CreateChatSessionInput,
+  type DeleteChatSessionInput,
+  type ListChatMessagesInput,
+  type RenameChatSessionInput,
+  type StartChatStreamInput,
+} from '@/shared/ipc'
+import { IPC_CHANNELS } from '../channels'
+import { fail, ok } from '../response'
+import {
+  getChatMessageService,
+  getChatSessionService,
+  getChatStreamService,
+  initChatServices,
+} from '../../services/chat'
+
+export function registerChatHandlers(ipcMain: IpcMain, app: App): void {
+  initChatServices(app, (event) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.webContents.send(IPC_CHANNELS.chatStreamEvent, event)
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.chatListSessions, async () => {
+    try {
+      const sessions = getChatSessionService().listSessions()
+      return ok({ sessions })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error'
+      return fail('CHAT_LIST_SESSIONS_FAILED', message)
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.chatCreateSession, async (_event, input?: CreateChatSessionInput) => {
+    try {
+      const session = getChatSessionService().createSession({ title: input?.title })
+      return ok({ session })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error'
+      return fail('CHAT_CREATE_SESSION_FAILED', message)
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.chatRenameSession, async (_event, input?: RenameChatSessionInput) => {
+    if (!input?.sessionId || typeof input.title !== 'string') {
+      return fail('INVALID_PAYLOAD', 'sessionId and title are required.')
+    }
+
+    try {
+      const session = getChatSessionService().renameSession(input.sessionId, input.title)
+      if (!session) {
+        return fail('CHAT_SESSION_NOT_FOUND', 'Chat session not found.')
+      }
+      return ok({ session })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error'
+      return fail('CHAT_RENAME_SESSION_FAILED', message)
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.chatDeleteSession, async (_event, input?: DeleteChatSessionInput) => {
+    if (!input?.sessionId) {
+      return fail('INVALID_PAYLOAD', 'sessionId is required.')
+    }
+
+    try {
+      const success = getChatSessionService().deleteSession(input.sessionId)
+      if (!success) {
+        return fail('CHAT_SESSION_NOT_FOUND', 'Chat session not found.')
+      }
+      return ok({ success: true, sessionId: input.sessionId })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error'
+      return fail('CHAT_DELETE_SESSION_FAILED', message)
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.chatListMessages, async (_event, input?: ListChatMessagesInput) => {
+    if (!input?.sessionId) {
+      return fail('INVALID_PAYLOAD', 'sessionId is required.')
+    }
+
+    try {
+      const messages = getChatMessageService().listMessages(input.sessionId)
+      return ok({ messages })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error'
+      return fail('CHAT_LIST_MESSAGES_FAILED', message)
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.chatStartStream, async (_event, input?: StartChatStreamInput) => {
+    if (!input?.message || typeof input.message !== 'string') {
+      return fail('INVALID_PAYLOAD', 'message is required.')
+    }
+
+    try {
+      const result = await getChatStreamService().startStream(input)
+      return ok(result)
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error'
+      return fail('CHAT_START_STREAM_FAILED', message)
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.chatCancelStream, async (_event, input?: CancelChatStreamInput) => {
+    if (!input?.streamId) {
+      return fail('INVALID_PAYLOAD', 'streamId is required.')
+    }
+
+    try {
+      const success = getChatStreamService().cancelStream(input.streamId)
+      return ok({ success, streamId: input.streamId })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error'
+      return fail('CHAT_CANCEL_STREAM_FAILED', message)
+    }
+  })
+}

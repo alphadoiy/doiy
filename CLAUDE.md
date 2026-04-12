@@ -155,7 +155,7 @@ src/
 
 1. 每次开发迭代在 `docs/` 下新建对应记录文档（命名：`<主题>-<YYYY-MM-DD>.md`）。
 2. IPC 新增/变更必须同步更新 `docs/references/ipc-contract.md`。
-3. 架构调整必须同步更新 `docs/doiy-target-architecture.md`。
+3. 架构调整必须同步更新 `docs/architecture/doiy-target-architecture.md`。
 
 ---
 

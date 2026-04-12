@@ -11,6 +11,7 @@ import { HeadingNode, QuoteNode } from '@lexical/rich-text'
 import { ListNode, ListItemNode } from '@lexical/list'
 import { CodeNode, CodeHighlightNode } from '@lexical/code'
 import { LinkNode } from '@lexical/link'
+import { MarkNode } from '@lexical/mark'
 import { TRANSFORMERS, $convertFromMarkdownString, $convertToMarkdownString } from '@lexical/markdown'
 import type { Transformer } from '@lexical/markdown'
 import type { Klass, LexicalNode, LexicalNodeReplacement } from 'lexical'
@@ -36,6 +37,7 @@ export const notesEditorNodes: Array<Klass<LexicalNode> | LexicalNodeReplacement
   NotesCodeNode,
   CodeHighlightNode,
   LinkNode,
+  MarkNode,
 ]
 
 /**

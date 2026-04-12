@@ -21,6 +21,7 @@ import {
   createDocumentFromNote,
   createDocumentFromWebLink,
   openWebDocument,
+  prepareTwitterImport,
   type Folder,
   type FolderWithChildren,
   type Document
@@ -392,6 +393,23 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'
         return fail('OPEN_WEB_DOCUMENT_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgePrepareTwitterImport,
+    (_event, payload?: PrepareTwitterImportPayload) => {
+      if (!payload?.url || typeof payload.url !== 'string') {
+        return fail('INVALID_PAYLOAD', 'URL is required.')
+      }
+
+      try {
+        const result = prepareTwitterImport(payload.url)
+        return ok(result)
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('PREPARE_TWITTER_IMPORT_FAILED', msg)
       }
     }
   )

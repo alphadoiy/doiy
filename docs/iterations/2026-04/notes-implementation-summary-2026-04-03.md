@@ -7,7 +7,7 @@
 
 ## 实施内容
 
-基于 `docs/plans/notes-feature-plan-2026-04-03.md` 的调研文档，完成了独立笔记功能的全栈实现。
+基于 `docs/archive/superseded/notes-feature-plan-2026-04-03.md` 的调研文档，完成了独立笔记功能的全栈实现。
 
 ---
 

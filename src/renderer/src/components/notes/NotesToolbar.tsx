@@ -11,8 +11,10 @@ import {
   Quote,
   Undo,
   Redo,
+  MessageSquarePlus,
 } from 'lucide-react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
+import { $getSelection, $isRangeSelection } from 'lexical'
 import { useToolbarState } from './editor/toolbar-state'
 import {
   formatBold,
@@ -27,35 +29,56 @@ import {
   undo,
   redo,
 } from './editor/editor-commands'
+import { CREATE_ANNOTATION_COMMAND } from './editor/plugins/annotations/types'
 
 interface ToolbarButtonProps {
   onClick: () => void
   active?: boolean
+  disabled?: boolean
   title: string
   icon: React.ReactNode
 }
 
-function ToolbarButton({ onClick, active, title, icon }: ToolbarButtonProps) {
+function ToolbarButton({ onClick, active, disabled, title, icon }: ToolbarButtonProps) {
   return (
     <button
       onClick={onClick}
       title={title}
-      className={`
-        p-2 rounded hover:bg-[var(--kb-card)] transition-colors no-drag
-        ${active ? 'bg-[var(--kb-card)] text-[var(--kb-accent)]' : 'text-[var(--on-surface-variant)]'}
-      `}
+      disabled={disabled}
+      className={[
+        'rounded p-2 transition-colors no-drag',
+        active ? 'bg-[var(--kb-card)] text-[var(--kb-accent)]' : 'text-[var(--on-surface-variant)]',
+        disabled ? 'cursor-not-allowed opacity-40' : 'hover:bg-[var(--kb-card)]',
+      ].join(' ')}
     >
       {icon}
     </button>
   )
 }
 
+function hasExpandedSelection(editor: ReturnType<typeof useLexicalComposerContext>[0]): boolean {
+  return editor.getEditorState().read(() => {
+    const selection = $getSelection()
+    return $isRangeSelection(selection) && !selection.isCollapsed() && selection.getTextContent().trim().length > 0
+  })
+}
+
 export default function NotesToolbar() {
   const [editor] = useLexicalComposerContext()
   const toolbarState = useToolbarState()
+  const canCreateAnnotation = hasExpandedSelection(editor)
 
   return (
     <div className="flex items-center gap-1">
+      <ToolbarButton
+        onClick={() => editor.dispatchCommand(CREATE_ANNOTATION_COMMAND, {})}
+        disabled={!canCreateAnnotation}
+        title="添加批注"
+        icon={<MessageSquarePlus size={16} />}
+      />
+
+      <div className="mx-1 h-6 w-px bg-[var(--kb-border)]" />
+
       {/* 文本格式 */}
       <ToolbarButton
         onClick={() => formatBold(editor)}
@@ -82,7 +105,7 @@ export default function NotesToolbar() {
         icon={<Code size={16} />}
       />
 
-      <div className="w-px h-6 bg-[var(--kb-border)] mx-1" />
+      <div className="mx-1 h-6 w-px bg-[var(--kb-border)]" />
 
       {/* 标题 */}
       <ToolbarButton
@@ -101,7 +124,7 @@ export default function NotesToolbar() {
         icon={<Heading3 size={16} />}
       />
 
-      <div className="w-px h-6 bg-[var(--kb-border)] mx-1" />
+      <div className="mx-1 h-6 w-px bg-[var(--kb-border)]" />
 
       {/* 列表 */}
       <ToolbarButton
@@ -115,7 +138,7 @@ export default function NotesToolbar() {
         icon={<ListOrdered size={16} />}
       />
 
-      <div className="w-px h-6 bg-[var(--kb-border)] mx-1" />
+      <div className="mx-1 h-6 w-px bg-[var(--kb-border)]" />
 
       {/* 块引用和代码块 */}
       <ToolbarButton
@@ -129,7 +152,7 @@ export default function NotesToolbar() {
         icon={<Code size={16} />}
       />
 
-      <div className="w-px h-6 bg-[var(--kb-border)] mx-1" />
+      <div className="mx-1 h-6 w-px bg-[var(--kb-border)]" />
 
       {/* 撤销/重做 */}
       <ToolbarButton
