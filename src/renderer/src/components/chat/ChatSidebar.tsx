@@ -1,8 +1,9 @@
 import { useState, useRef, useEffect, useCallback } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion } from 'framer-motion'
 import { Plus, MessageSquare, Pencil, Trash2, Check, X } from 'lucide-react'
 import { useChatStore, selectChatSessions, selectCurrentChatSessionId, selectChatIsSending } from '../../store/useChatStore'
 import type { ChatSession } from '@/shared/ipc'
+import KnowledgeModal from '../knowledge/KnowledgeModal'
 
 // ── Time group helpers ─────────────────────────────────────────────────────
 
@@ -38,20 +39,19 @@ function SessionItem({
   session,
   isActive,
   isStreaming,
+  onRequestDelete,
 }: {
   session: ChatSession
   isActive: boolean
   isStreaming: boolean
+  onRequestDelete: (session: ChatSession) => void
 }) {
   const [isEditing, setIsEditing] = useState(false)
   const [editTitle, setEditTitle] = useState(session.title)
-  const [showActions, setShowActions] = useState(false)
-  const [confirmDelete, setConfirmDelete] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
   const selectSession = useChatStore((s) => s.selectSession)
   const renameSession = useChatStore((s) => s.renameSession)
-  const deleteSession = useChatStore((s) => s.deleteSession)
 
   useEffect(() => {
     if (isEditing) {
@@ -68,14 +68,6 @@ function SessionItem({
     setIsEditing(false)
   }, [editTitle, session.id, session.title, renameSession])
 
-  const handleDelete = useCallback(async () => {
-    if (!confirmDelete) {
-      setConfirmDelete(true)
-      return
-    }
-    await deleteSession(session.id)
-    setConfirmDelete(false)
-  }, [confirmDelete, session.id, deleteSession])
 
   const handleKeyDown = useCallback(
     (e: React.KeyboardEvent) => {
@@ -99,11 +91,6 @@ function SessionItem({
       }`}
       onClick={() => {
         if (!isEditing) void selectSession(session.id)
-      }}
-      onMouseEnter={() => setShowActions(true)}
-      onMouseLeave={() => {
-        setShowActions(false)
-        setConfirmDelete(false)
       }}
       whileTap={{ scale: isEditing ? 1 : 0.98 }}
     >
@@ -149,45 +136,31 @@ function SessionItem({
         <>
           <span className="flex-1 text-[13px] leading-tight truncate">{session.title}</span>
 
-          <AnimatePresence>
-            {showActions && (
-              <motion.div
-                className="flex items-center gap-0.5 shrink-0"
-                initial={{ opacity: 0, x: 4 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 4 }}
-                transition={{ duration: 0.1 }}
-              >
-                <button
-                  type="button"
-                  className="p-1 rounded hover:bg-(--hover-bg-strong) text-(--on-surface-variant) hover:text-(--on-surface) transition-colors duration-100"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    setEditTitle(session.title)
-                    setIsEditing(true)
-                  }}
-                  aria-label="重命名"
-                >
-                  <Pencil size={13} strokeWidth={1.8} />
-                </button>
-                <button
-                  type="button"
-                  className={`p-1 rounded transition-colors duration-100 ${
-                    confirmDelete
-                      ? 'bg-(--kb-danger-bg) text-(--kb-danger-fg)'
-                      : 'hover:bg-(--hover-bg-strong) text-(--on-surface-variant) hover:text-(--kb-danger-fg)'
-                  }`}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    void handleDelete()
-                  }}
-                  aria-label={confirmDelete ? '确认删除' : '删除'}
-                >
-                  <Trash2 size={13} strokeWidth={1.8} />
-                </button>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          <div className="flex items-center gap-0.5 shrink-0 opacity-0 group-hover:opacity-100 transition-opacity duration-100">
+            <button
+              type="button"
+              className="p-1 rounded hover:bg-(--hover-bg-strong) text-(--on-surface-variant) hover:text-(--on-surface) transition-colors duration-100"
+              onClick={(e) => {
+                e.stopPropagation()
+                setEditTitle(session.title)
+                setIsEditing(true)
+              }}
+              aria-label="重命名"
+            >
+              <Pencil size={13} strokeWidth={1.8} />
+            </button>
+            <button
+              type="button"
+              className="p-1 rounded transition-colors duration-100 hover:bg-(--hover-bg-strong) text-(--on-surface-variant) hover:text-(--kb-danger-fg)"
+              onClick={(e) => {
+                e.stopPropagation()
+                onRequestDelete(session)
+              }}
+              aria-label="删除"
+            >
+              <Trash2 size={13} strokeWidth={1.8} />
+            </button>
+          </div>
         </>
       )}
     </motion.div>
@@ -202,59 +175,101 @@ export default function ChatSidebar() {
   const isSending = useChatStore(selectChatIsSending)
   const activeStream = useChatStore((s) => s.activeStream)
   const createSession = useChatStore((s) => s.createSession)
+  const deleteSession = useChatStore((s) => s.deleteSession)
+
+  const [pendingDeleteSession, setPendingDeleteSession] = useState<ChatSession | null>(null)
+  const [isDeleting, setIsDeleting] = useState(false)
 
   const grouped = groupSessions(sessions)
 
+  const handleRequestDelete = useCallback((session: ChatSession) => {
+    setPendingDeleteSession(session)
+  }, [])
+
+  const handleCancelDelete = useCallback(() => {
+    if (isDeleting) return
+    setPendingDeleteSession(null)
+  }, [isDeleting])
+
+  const handleConfirmDelete = useCallback(async () => {
+    if (!pendingDeleteSession) return
+
+    setIsDeleting(true)
+    const success = await deleteSession(pendingDeleteSession.id)
+    setIsDeleting(false)
+
+    if (success) {
+      setPendingDeleteSession(null)
+    }
+  }, [pendingDeleteSession, deleteSession])
+
   return (
-    <div
-      className="flex flex-col h-full border-r border-(--chat-sidebar-border) bg-(--chat-sidebar-bg)"
-      style={{ width: 260, minWidth: 260 }}
-    >
-      {/* Header */}
-      <div className="flex items-center justify-between px-4 pt-3 pb-2">
-        <span className="text-[13px] font-semibold text-(--on-surface)">对话</span>
-        <motion.button
-          type="button"
-          className="w-7 h-7 rounded-lg border-0 bg-transparent text-(--on-surface-variant) hover:text-(--on-surface) hover:bg-(--hover-bg) inline-flex items-center justify-center cursor-pointer transition-colors duration-120"
-          onClick={() => void createSession()}
-          aria-label="新建对话"
-          whileHover={{ scale: 1.08 }}
-          whileTap={{ scale: 0.9 }}
-        >
-          <Plus size={16} strokeWidth={2} />
-        </motion.button>
+    <>
+      <div
+        className="flex flex-col h-full border-r border-(--chat-sidebar-border) bg-(--chat-sidebar-bg)"
+        style={{ width: 260, minWidth: 260 }}
+      >
+        {/* Header */}
+        <div className="flex items-center justify-between px-4 pt-3 pb-2">
+          <span className="text-[13px] font-semibold text-(--on-surface)">对话</span>
+          <motion.button
+            type="button"
+            className="w-7 h-7 rounded-lg border-0 bg-transparent text-(--on-surface-variant) hover:text-(--on-surface) hover:bg-(--hover-bg) inline-flex items-center justify-center cursor-pointer transition-colors duration-120"
+            onClick={() => void createSession()}
+            aria-label="新建对话"
+            whileHover={{ scale: 1.08 }}
+            whileTap={{ scale: 0.9 }}
+          >
+            <Plus size={16} strokeWidth={2} />
+          </motion.button>
+        </div>
+
+        {/* Session list */}
+        <div className="flex-1 overflow-y-auto px-2 pb-2 chat-sidebar-scroll">
+          {sessions.length === 0 ? (
+            <div className="flex flex-col items-center justify-center h-full gap-3 text-center px-4">
+              <MessageSquare size={32} strokeWidth={1.2} className="text-(--outline-variant) opacity-50" />
+              <p className="text-[13px] text-(--outline-variant)">还没有对话</p>
+              <p className="text-[12px] text-(--outline-variant) opacity-70">
+                在首页或此处发起第一个对话
+              </p>
+            </div>
+          ) : (
+            <div className="flex flex-col gap-0.5">
+              {grouped.map((group) => (
+                <div key={group.label}>
+                  <div className="px-3 pt-3 pb-1.5 text-[11px] font-medium text-(--outline-variant) uppercase tracking-wider">
+                    {group.label}
+                  </div>
+                  {group.items.map((session) => (
+                    <SessionItem
+                      key={session.id}
+                      session={session}
+                      isActive={session.id === currentSessionId}
+                      isStreaming={isSending && activeStream?.sessionId === session.id}
+                      onRequestDelete={handleRequestDelete}
+                    />
+                  ))}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Session list */}
-      <div className="flex-1 overflow-y-auto px-2 pb-2 chat-sidebar-scroll">
-        {sessions.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full gap-3 text-center px-4">
-            <MessageSquare size={32} strokeWidth={1.2} className="text-(--outline-variant) opacity-50" />
-            <p className="text-[13px] text-(--outline-variant)">还没有对话</p>
-            <p className="text-[12px] text-(--outline-variant) opacity-70">
-              在首页或此处发起第一个对话
-            </p>
-          </div>
-        ) : (
-          <div className="flex flex-col gap-0.5">
-            {grouped.map((group) => (
-              <div key={group.label}>
-                <div className="px-3 pt-3 pb-1.5 text-[11px] font-medium text-(--outline-variant) uppercase tracking-wider">
-                  {group.label}
-                </div>
-                {group.items.map((session) => (
-                  <SessionItem
-                    key={session.id}
-                    session={session}
-                    isActive={session.id === currentSessionId}
-                    isStreaming={isSending && activeStream?.sessionId === session.id}
-                  />
-                ))}
-              </div>
-            ))}
-          </div>
-        )}
-      </div>
-    </div>
+      <KnowledgeModal
+        open={Boolean(pendingDeleteSession)}
+        title="删除对话"
+        description={pendingDeleteSession ? `确定删除「${pendingDeleteSession.title}」吗？删除后无法恢复。` : '确认删除当前对话。'}
+        confirmText="删除"
+        confirmVariant="danger"
+        confirmLoading={isDeleting}
+        onConfirm={() => {
+          void handleConfirmDelete()
+        }}
+        onCancel={handleCancelDelete}
+      />
+    </>
   )
 }
+

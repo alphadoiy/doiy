@@ -137,9 +137,15 @@ export class ChatMessageService {
 
   appendTextDelta(messageId: string, delta: string, partType: 'text' | 'thinking' = 'text'): ChatMessage | null {
     const existing = this.getMessage(messageId)
-    if (!existing) return null
+    if (!existing || !delta) return existing
 
     const parts = [...existing.parts]
+
+    if (partType === 'thinking' && parts.length === 1 && parts[0]?.type === 'text' && parts[0].text === '') {
+      parts[0] = { type: 'thinking', text: delta } as ChatMessagePart
+      return this.updateMessageParts(messageId, parts, 'streaming')
+    }
+
     const last = parts[parts.length - 1]
 
     if (last && last.type === partType) {

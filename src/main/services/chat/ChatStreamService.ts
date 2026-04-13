@@ -1,6 +1,6 @@
 import type { App } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { streamText } from 'ai'
+import { streamText, type CoreMessage } from 'ai'
 import { createOpenAI } from '@ai-sdk/openai'
 import type {
   ChatMessage,
@@ -15,6 +15,8 @@ import { ChatMessageService } from './ChatMessageService'
 import { ChatSessionService } from './ChatSessionService'
 
 export type EmitChatStreamEvent = (event: ChatStreamEvent) => void
+
+const MAX_CONTEXT_MESSAGES = 24
 
 type ActiveChatStream = {
   streamId: string
@@ -36,6 +38,29 @@ function toSafeError(error: unknown): { code: string; message: string } {
   return {
     code: 'CHAT_STREAM_FAILED',
     message: 'Unknown stream error',
+  }
+}
+
+function toModelMessage(message: ChatMessage): CoreMessage | null {
+  if (message.status !== 'done') {
+    return null
+  }
+
+  if (message.role !== 'system' && message.role !== 'user' && message.role !== 'assistant') {
+    return null
+  }
+
+  const content = message.parts
+    .map((part) => (part.type === 'text' ? part.text : ''))
+    .join('')
+
+  if (!content.trim()) {
+    return null
+  }
+
+  return {
+    role: message.role,
+    content,
   }
 }
 
@@ -84,6 +109,19 @@ export class ChatStreamService {
     return this.sessionService.createSession()
   }
 
+  private buildContextMessages(sessionId: string): CoreMessage[] {
+    const persistedMessages = this.messageService.listMessages(sessionId)
+    const modelMessages = persistedMessages
+      .map(toModelMessage)
+      .filter((message): message is CoreMessage => message !== null)
+
+    const systemMessages = modelMessages.filter((message) => message.role === 'system')
+    const conversationMessages = modelMessages.filter((message) => message.role !== 'system')
+    const trimmedConversation = conversationMessages.slice(-MAX_CONTEXT_MESSAGES)
+
+    return [...systemMessages, ...trimmedConversation]
+  }
+
   async startStream(input: StartChatStreamInput): Promise<{
     streamId: string
     session: ChatSession
@@ -116,6 +154,8 @@ export class ChatStreamService {
       status: 'done',
     })
 
+    const contextMessages = this.buildContextMessages(session.id)
+
     const assistantMessage = this.messageService.createMessage({
       sessionId: session.id,
       role: 'assistant',
@@ -143,7 +183,7 @@ export class ChatStreamService {
       assistantMessage,
     })
 
-    void this.runModelStream(active, session.id, message, input.model)
+    void this.runModelStream(active, session.id, contextMessages, input.model)
 
     return {
       streamId,
@@ -166,7 +206,7 @@ export class ChatStreamService {
   private async runModelStream(
     active: ActiveChatStream,
     sessionId: string,
-    userText: string,
+    contextMessages: CoreMessage[],
     requestedModel?: string,
   ): Promise<void> {
     try {
@@ -190,22 +230,40 @@ export class ChatStreamService {
 
       const result = streamText({
         model: openai(modelId),
-        prompt: userText,
+        messages: contextMessages,
         abortSignal: active.controller.signal,
       })
 
-      let accumulatedText = ''
-
-      for await (const delta of result.textStream) {
-        if (!delta) continue
-        accumulatedText += delta
-        this.messageService.appendTextDelta(active.messageId, delta, 'text')
-        this.emit(active, 'chat.stream.delta', 'update', {
-          partType: 'text',
-          delta,
-          fullText: accumulatedText,
+      for await (const part of result.fullStream) {
+        console.log('[chat.stream.full]', {
+          streamId: active.streamId,
+          type: part.type,
+          part,
         })
+
+        if (part.type === 'text-delta' && part.textDelta) {
+          this.messageService.appendTextDelta(active.messageId, part.textDelta, 'text')
+          this.emit(active, 'chat.stream.delta', 'update', {
+            partType: 'text',
+            delta: part.textDelta,
+          })
+          continue
+        }
+
+        if (part.type === 'reasoning' && part.textDelta) {
+          this.messageService.appendTextDelta(active.messageId, part.textDelta, 'thinking')
+          this.emit(active, 'chat.stream.delta', 'update', {
+            partType: 'thinking',
+            delta: part.textDelta,
+          })
+          continue
+        }
+
+        if (part.type === 'error') {
+          throw (part.error instanceof Error ? part.error : new Error('Chat stream part error'))
+        }
       }
+
 
       const usage = await result.usage
       this.emit(active, 'chat.stream.meta', 'update', {

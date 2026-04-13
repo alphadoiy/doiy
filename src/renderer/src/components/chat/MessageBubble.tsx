@@ -192,9 +192,10 @@ function PartRenderer({
 interface MessageBubbleProps {
   message: ChatMessage
   isStreaming: boolean
+  shouldAnimateMount?: boolean
 }
 
-export default memo(function MessageBubble({ message, isStreaming }: MessageBubbleProps) {
+export default memo(function MessageBubble({ message, isStreaming, shouldAnimateMount = true }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false)
   const retryLastAssistantMessage = useChatStore((s) => s.retryLastAssistantMessage)
 
@@ -228,7 +229,7 @@ export default memo(function MessageBubble({ message, isStreaming }: MessageBubb
   return (
     <motion.div
       className={`group flex gap-3 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}
-      initial={{ opacity: 0, y: 8 }}
+      initial={shouldAnimateMount ? { opacity: 0, y: 8 } : false}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2 }}
     >

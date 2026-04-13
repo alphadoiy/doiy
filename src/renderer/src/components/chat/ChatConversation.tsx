@@ -19,15 +19,41 @@ export default function ChatConversation() {
 
   const scrollRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const prevSessionIdRef = useRef<string | null>(currentSessionId)
+  const isSwitchingSessionRef = useRef(false)
+
   const [isAtBottom, setIsAtBottom] = useState(true)
   const [userScrolledUp, setUserScrolledUp] = useState(false)
+  const [suppressMountAnimation, setSuppressMountAnimation] = useState(false)
 
-  // Auto-scroll to bottom when new messages arrive or during streaming
+  useEffect(() => {
+    if (prevSessionIdRef.current === currentSessionId) {
+      return
+    }
+
+    prevSessionIdRef.current = currentSessionId
+    isSwitchingSessionRef.current = true
+    setUserScrolledUp(false)
+    setIsAtBottom(true)
+    setSuppressMountAnimation(true)
+  }, [currentSessionId])
+
+  useEffect(() => {
+    if (!isSwitchingSessionRef.current || isLoadingMessages) {
+      return
+    }
+
+    bottomRef.current?.scrollIntoView({ behavior: 'auto' })
+    setSuppressMountAnimation(false)
+    isSwitchingSessionRef.current = false
+  }, [isLoadingMessages, messages])
+
+  // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
     if (!userScrolledUp && bottomRef.current) {
-      bottomRef.current.scrollIntoView({ behavior: isSending ? 'auto' : 'smooth' })
+      bottomRef.current.scrollIntoView({ behavior: 'auto' })
     }
-  }, [messages, isSending, userScrolledUp])
+  }, [messages, userScrolledUp])
 
   // Track scroll position
   const handleScroll = useCallback(() => {
@@ -82,22 +108,27 @@ export default function ChatConversation() {
         ref={scrollRef}
         className="flex-1 overflow-y-auto chat-messages-scroll"
         onScroll={handleScroll}
+        style={{ scrollbarGutter: 'stable' }}
       >
-        {isLoadingMessages ? (
-          <div className="flex items-center justify-center h-full">
-            <div className="text-[13px] text-(--outline-variant)">加载消息中…</div>
-          </div>
-        ) : messages.length === 0 ? (
-          <div className="flex flex-col items-center justify-center h-full gap-3 text-center px-8">
-            <MessageSquare size={32} strokeWidth={1.2} className="text-(--outline-variant) opacity-40" />
-            <p className="text-[13px] text-(--outline-variant)">发送你的第一条消息开始对话</p>
-          </div>
-        ) : (
-          <div className="max-w-[800px] mx-auto w-full px-6 py-6">
-            <MessageList messages={messages} isSending={isSending} />
-            <div ref={bottomRef} className="h-1" />
-          </div>
-        )}
+        <div className="max-w-[800px] mx-auto w-full px-6 py-6 min-h-full flex flex-col">
+          {isLoadingMessages ? (
+            <div className="flex-1 flex items-center justify-center">
+              <div className="text-[13px] text-(--outline-variant)">加载消息中…</div>
+            </div>
+          ) : messages.length === 0 ? (
+            <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center px-8">
+              <MessageSquare size={32} strokeWidth={1.2} className="text-(--outline-variant) opacity-40" />
+              <p className="text-[13px] text-(--outline-variant)">发送你的第一条消息开始对话</p>
+            </div>
+          ) : (
+            <MessageList
+              messages={messages}
+              isSending={isSending}
+              disableMountAnimation={suppressMountAnimation}
+            />
+          )}
+          <div ref={bottomRef} className="h-1" />
+        </div>
       </div>
 
       {/* Scroll to bottom button */}

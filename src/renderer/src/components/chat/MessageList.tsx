@@ -4,9 +4,10 @@ import MessageBubble from './MessageBubble'
 interface MessageListProps {
   messages: ChatMessage[]
   isSending: boolean
+  disableMountAnimation?: boolean
 }
 
-export default function MessageList({ messages, isSending }: MessageListProps) {
+export default function MessageList({ messages, isSending, disableMountAnimation = false }: MessageListProps) {
   return (
     <div className="flex flex-col gap-5">
       {messages.map((message, index) => {
@@ -18,6 +19,7 @@ export default function MessageList({ messages, isSending }: MessageListProps) {
             key={message.id}
             message={message}
             isStreaming={isStreamingMessage}
+            shouldAnimateMount={!disableMountAnimation || isStreamingMessage}
           />
         )
       })}

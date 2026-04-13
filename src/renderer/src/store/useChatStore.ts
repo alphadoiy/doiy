@@ -71,15 +71,34 @@ function mergeMessage(list: ChatMessage[], message: ChatMessage): ChatMessage[] 
   return next
 }
 
-function replaceLastTextPart(parts: ChatMessagePart[], fullText?: string, delta?: string): ChatMessagePart[] {
-  const text = fullText ?? delta ?? ''
+function replaceLastTypedPart(
+  parts: ChatMessagePart[],
+  partType: 'text' | 'thinking',
+  fullText?: string,
+  delta?: string,
+): ChatMessagePart[] {
+  const incomingText = fullText ?? delta ?? ''
+  if (!incomingText) return parts
+
   const next = [...parts]
-  const last = next[next.length - 1]
-  if (last?.type === 'text') {
-    next[next.length - 1] = { ...last, text }
+
+  if (partType === 'thinking' && next.length === 1 && next[0]?.type === 'text' && next[0].text === '') {
+    next[0] = { type: 'thinking', text: incomingText }
     return next
   }
-  return [...next, { type: 'text', text }]
+
+  const last = next[next.length - 1]
+  if (last?.type === partType) {
+    const mergedText = fullText ?? `${last.text}${delta ?? ''}`
+    next[next.length - 1] = { ...last, text: mergedText }
+    return next
+  }
+
+  if (partType === 'text') {
+    return [...next, { type: 'text', text: incomingText }]
+  }
+
+  return [...next, { type: 'thinking', text: incomingText }]
 }
 
 export const useChatStore = create<ChatState & ChatActions>((set, get) => {
@@ -97,12 +116,17 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
 
       if (event.kind === 'chat.stream.started') {
         const e = event as ChatStreamEvent<'chat.stream.started'>
+        const nextMessages = mergeMessage(
+          mergeMessage(messages, e.payload.userMessage),
+          e.payload.assistantMessage,
+        )
+
         return {
           sessions: upsertSession(state.sessions, e.payload.session),
           currentSessionId: e.payload.session.id,
           messagesBySession: {
             ...state.messagesBySession,
-            [event.sessionId]: [e.payload.userMessage, e.payload.assistantMessage],
+            [event.sessionId]: nextMessages,
           },
           activeStream: {
             streamId: event.streamId,
@@ -123,7 +147,7 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         const updated: ChatMessage = {
           ...target,
           status: 'streaming',
-          parts: replaceLastTextPart(target.parts, e.payload.fullText, e.payload.delta),
+          parts: replaceLastTypedPart(target.parts, e.payload.partType, e.payload.fullText, e.payload.delta),
           updatedAt: event.timestamp,
         }
         const nextMessages = [...messages]
