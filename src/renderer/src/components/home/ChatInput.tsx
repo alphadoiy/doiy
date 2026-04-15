@@ -68,6 +68,7 @@ export default function ChatInput({ onSubmit }: ChatInputProps) {
             type="button"
             className="w-9 h-9 border-0 rounded-xl bg-[var(--on-surface)] text-white dark:text-[#1a1a1a] inline-flex items-center justify-center cursor-pointer transition-[background,transform,opacity] duration-[160ms] opacity-85 hover:opacity-100 hover:scale-[1.04] active:scale-[0.96]"
             aria-label="发送"
+            data-rich-input-submit="true"
           >
             <ArrowUp size={16} strokeWidth={2.2} />
           </button>

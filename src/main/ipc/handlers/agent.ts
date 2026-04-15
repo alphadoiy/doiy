@@ -180,6 +180,38 @@ export function registerAgentHandlers(ipcMain: IpcMain): void {
     emitToAll(IPC_CHANNELS.agentTaskLogAppended, payload)
   })
 
+  orchestrator.onQueryStreamUpdate((payload) => {
+    const streamIds = streamIdsByJobId.get(payload.jobId)
+    if (!streamIds || streamIds.size === 0) return
+    const job = orchestrator.getJob(payload.jobId)
+    if (!job) return
+
+    for (const streamId of Array.from(streamIds)) {
+      const active = activeStreamsById.get(streamId)
+      if (!active) {
+        removeActiveStream(streamId)
+        continue
+      }
+
+      active.seq += 1
+      const streamEvent: AgentStreamEvent = {
+        eventId: randomUUID(),
+        streamId: active.streamId,
+        jobId: payload.jobId,
+        traceId: job.traceId,
+        runId: payload.runId,
+        clientViewId: active.clientViewId,
+        kind: payload.kind,
+        stage: 'update',
+        seq: active.seq,
+        version: 1,
+        timestamp: Date.now(),
+        payload: payload.payload as AgentStreamEvent['payload'],
+      }
+      emitStreamEvent(active.sender, streamEvent)
+    }
+  })
+
   scheduler.onScheduledTaskFired((payload) => {
     emitToAll(IPC_CHANNELS.agentScheduledTaskFired, payload)
   })
@@ -271,6 +303,17 @@ export function registerAgentHandlers(ipcMain: IpcMain): void {
 
       const streamId = randomUUID()
       const mode: 'global' | 'focused' = payload?.mode === 'focused' ? 'focused' : 'global'
+      const active: ActiveQueryStream = {
+        streamId,
+        jobId: job.id,
+        sender: event.sender,
+        clientViewId: payload?.clientViewId,
+        seq: 0,
+      }
+      activeStreamsById.set(streamId, active)
+      const streamIds = streamIdsByJobId.get(job.id) ?? new Set<string>()
+      streamIds.add(streamId)
+      streamIdsByJobId.set(job.id, streamIds)
 
       const startEvent: AgentStreamEvent<'agent.query.start'> = {
         eventId: randomUUID(),
@@ -294,25 +337,7 @@ export function registerAgentHandlers(ipcMain: IpcMain): void {
       emitStreamEvent(event.sender, startEvent)
 
       if (isTerminalJobStatus(job.status)) {
-        emitCompleteForActiveStream(job, {
-          streamId,
-          jobId: job.id,
-          sender: event.sender,
-          clientViewId: payload?.clientViewId,
-          seq: 0,
-        })
-      } else {
-        activeStreamsById.set(streamId, {
-          streamId,
-          jobId: job.id,
-          sender: event.sender,
-          clientViewId: payload?.clientViewId,
-          seq: 0,
-        })
-
-        const streamIds = streamIdsByJobId.get(job.id) ?? new Set<string>()
-        streamIds.add(streamId)
-        streamIdsByJobId.set(job.id, streamIds)
+        emitCompleteForActiveStream(job, active)
       }
 
       return ok({ streamId, job })
@@ -365,4 +390,3 @@ export function registerAgentHandlers(ipcMain: IpcMain): void {
     }
   })
 }
-

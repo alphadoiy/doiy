@@ -400,6 +400,40 @@ export type AgentStreamEventPayloadMap = {
     delta: string
     fullText?: string
   }
+  'agent.query.tool.start': {
+    toolCallId: string
+    toolName: string
+    state: 'input-streaming' | 'input-available'
+    inputPreview?: string
+    startedAt?: number
+  }
+  'agent.query.tool.delta': {
+    toolCallId: string
+    toolName: string
+    state: 'input-streaming'
+    delta: string
+    inputPreview?: string
+    startedAt?: number
+  }
+  'agent.query.tool.complete': {
+    toolCallId: string
+    toolName: string
+    state: 'result'
+    inputPreview?: string
+    outputPreview?: string
+    result?: unknown
+    startedAt?: number
+    finishedAt?: number
+  }
+  'agent.query.tool.error': {
+    toolCallId: string
+    toolName: string
+    state: 'error'
+    inputPreview?: string
+    error: IpcError
+    startedAt?: number
+    finishedAt?: number
+  }
   'agent.query.meta': {
     citations: AgentCitation[]
   }
@@ -435,6 +469,7 @@ export type ChatMessageThinkingPart = {
 
 export type ChatMessageToolPart = {
   type: 'tool'
+  toolCallId: string
   toolName: string
   status: 'running' | 'done' | 'error'
   input?: string
@@ -569,6 +604,13 @@ export type ChatStreamEventPayloadMap = {
     partType: 'text' | 'thinking'
     delta: string
     fullText?: string
+  }
+  'chat.stream.tool': {
+    toolCallId: string
+    toolName: string
+    status: 'running' | 'done' | 'error'
+    input?: string
+    output?: string
   }
   'chat.stream.meta': {
     model?: string

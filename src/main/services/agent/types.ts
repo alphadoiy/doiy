@@ -74,6 +74,21 @@ export interface AgentTaskLogAppendedPayload {
   timestamp: number
 }
 
+export type AgentQueryStreamUpdateKind =
+  | 'agent.query.delta'
+  | 'agent.query.meta'
+  | 'agent.query.tool.start'
+  | 'agent.query.tool.delta'
+  | 'agent.query.tool.complete'
+  | 'agent.query.tool.error'
+
+export interface AgentQueryStreamUpdate {
+  jobId: string
+  runId: string
+  kind: AgentQueryStreamUpdateKind
+  payload: Record<string, unknown>
+}
+
 export interface AgentScheduledTaskFiredPayload {
   taskId: string
   taskType: AgentTaskType

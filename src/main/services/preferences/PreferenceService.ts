@@ -11,10 +11,15 @@ type PersistedPreferences = {
   provider_base_url?: string
   provider_token_encrypted?: string
   chat_model?: string
+  agent_additional_working_directories?: string[]
 }
 
 export type AppPreferences = {
   window_pinned: boolean
+}
+
+export type AgentWorkspaceSettings = {
+  additionalWorkingDirectories: string[]
 }
 
 function getPrefsPath(app: App): string {
@@ -37,6 +42,15 @@ function readPersistedPreferences(app: App): PersistedPreferences {
 function writePersistedPreferences(app: App, next: PersistedPreferences): void {
   fs.mkdirSync(app.getPath('userData'), { recursive: true })
   fs.writeFileSync(getPrefsPath(app), JSON.stringify(next, null, 2), 'utf8')
+}
+
+function normalizeAdditionalWorkingDirectories(input: unknown): string[] {
+  if (!Array.isArray(input)) return []
+  const normalized = input
+    .filter((item): item is string => typeof item === 'string')
+    .map((item) => item.trim())
+    .filter((item) => item.length > 0)
+  return Array.from(new Set(normalized))
 }
 
 function normalizeBaseUrl(baseUrl: string): string {
@@ -147,4 +161,26 @@ export function saveChatModelSettings(app: App, input: UpdateChatModelSettingsIn
   writePersistedPreferences(app, next)
 
   return { model }
+}
+
+export function loadAgentWorkspaceSettings(app: App): AgentWorkspaceSettings {
+  const prefs = readPersistedPreferences(app)
+  return {
+    additionalWorkingDirectories: normalizeAdditionalWorkingDirectories(
+      prefs.agent_additional_working_directories,
+    ),
+  }
+}
+
+export function saveAgentWorkspaceSettings(app: App, settings: AgentWorkspaceSettings): AgentWorkspaceSettings {
+  const current = readPersistedPreferences(app)
+  const additionalWorkingDirectories = normalizeAdditionalWorkingDirectories(
+    settings.additionalWorkingDirectories,
+  )
+  const next: PersistedPreferences = {
+    ...current,
+    agent_additional_working_directories: additionalWorkingDirectories,
+  }
+  writePersistedPreferences(app, next)
+  return { additionalWorkingDirectories }
 }

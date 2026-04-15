@@ -1,7 +1,7 @@
 # IPC Contract（当前实现）
 
-版本：v0.8  
-更新时间：2026-04-12
+版本：v0.9  
+更新时间：2026-04-15
 
 ## 通用约定
 
@@ -937,6 +937,44 @@ const res = await window.workbench.saveProviderSettings({
 
 ---
 
+## Chat 相关（v0.9）
+
+### chat:start-stream
+
+- 请求：
+```ts
+{
+  sessionId?: string
+  message: string
+  model?: string
+  clientViewId?: string
+}
+```
+- 成功返回：`IpcResponse<{ streamId: string; session: ChatSession; userMessage: ChatMessage; assistantMessage: ChatMessage }>`
+- 运行语义：
+  - 仍通过 `chat:stream-event` 推送 `chat.stream.started/delta/meta/completed/error/cancelled`
+  - **模型执行链路统一复用 `AgentQueryEngine`**（含工具调用能力），不再维护独立 Chat LLM pipeline
+  - Chat 路由下默认关闭知识库检索拼接（`skipKnowledgeRetrieval=true`），按会话上下文直接驱动模型与工具
+
+### chat:stream-event
+
+- 类型：事件推送
+- 方向：Main -> Renderer
+- 生命周期：`start -> update* -> complete`
+- 事件种类：`chat.stream.started`、`chat.stream.delta`、`chat.stream.tool`、`chat.stream.meta`、`chat.stream.completed`、`chat.stream.error`、`chat.stream.cancelled`
+- `chat.stream.tool` payload：
+```ts
+{
+  toolCallId: string
+  toolName: string
+  status: 'running' | 'done' | 'error'
+  input?: string
+  output?: string
+}
+```
+
+---
+
 ## Agent 相关（v0.7 新增）
 
 ### 数据类型
@@ -1241,6 +1279,44 @@ type AgentStreamEventPayloadMap = {
     delta: string
     fullText?: string
   }
+  'agent.query.tool.start': {
+    toolCallId: string
+    toolName: string
+    state: 'input-streaming' | 'input-available'
+    inputPreview?: string
+    startedAt?: number
+  }
+  'agent.query.tool.delta': {
+    toolCallId: string
+    toolName: string
+    state: 'input-streaming'
+    delta: string
+    inputPreview?: string
+    startedAt?: number
+  }
+  'agent.query.tool.complete': {
+    toolCallId: string
+    toolName: string
+    state: 'result'
+    inputPreview?: string
+    outputPreview?: string
+    result?: unknown
+    startedAt?: number
+    finishedAt?: number
+  }
+  'agent.query.tool.error': {
+    toolCallId: string
+    toolName: string
+    state: 'error'
+    inputPreview?: string
+    startedAt?: number
+    finishedAt?: number
+    error: {
+      code: string
+      message: string
+      details?: unknown
+    }
+  }
   'agent.query.meta': {
     citations: AgentCitation[]
   }
@@ -1277,6 +1353,7 @@ type AgentStreamEvent<
 - 扩展规则：
   - 新事件类型统一通过新增 `kind` 扩展，不新增独立 IPC 推送通道
   - Renderer 应允许忽略未识别 `kind`，以保证前向兼容
+  - 工具参数/结果仅在 `state='result'` 视为完整可消费；loading 阶段优先展示 `inputPreview`
 
 ---
 

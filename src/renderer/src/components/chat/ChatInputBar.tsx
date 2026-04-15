@@ -1,4 +1,4 @@
-import { Square, ArrowUp, Loader2 } from 'lucide-react'
+import { Square, ArrowUp } from 'lucide-react'
 import { motion } from 'framer-motion'
 import RichInput from '../ui/RichInput'
 import { useChatStore, selectChatIsSending } from '../../store/useChatStore'
@@ -31,7 +31,7 @@ export default function ChatInputBar() {
             isSending ? (
               <motion.button
                 type="button"
-                className="w-8 h-8 border-0 rounded-lg bg-(--kb-accent) text-white inline-flex items-center justify-center cursor-pointer transition-[opacity,transform] duration-150 hover:opacity-90 active:scale-95"
+                className="w-8 h-8 border-0 rounded-lg bg-(--on-surface) text-white dark:text-[#1a1a1a] inline-flex items-center justify-center cursor-pointer transition-[opacity,transform] duration-150 opacity-80 hover:opacity-100 active:scale-95"
                 onClick={() => void cancelActiveStream()}
                 aria-label="停止生成"
                 whileTap={{ scale: 0.9 }}
@@ -43,6 +43,7 @@ export default function ChatInputBar() {
                 type="button"
                 className="w-8 h-8 border-0 rounded-lg bg-(--on-surface) text-white dark:text-[#1a1a1a] inline-flex items-center justify-center cursor-pointer transition-[opacity,transform] duration-150 opacity-80 hover:opacity-100 active:scale-95"
                 aria-label="发送"
+                data-rich-input-submit="true"
                 whileTap={{ scale: 0.9 }}
               >
                 <ArrowUp size={15} strokeWidth={2.2} />
@@ -50,14 +51,6 @@ export default function ChatInputBar() {
             )
           }
         />
-
-        {/* Streaming indicator */}
-        {isSending && (
-          <div className="flex items-center justify-center gap-1.5 mt-2">
-            <Loader2 size={12} strokeWidth={2} className="animate-spin text-(--outline-variant)" />
-            <span className="text-[11px] text-(--outline-variant)">AI 正在思考…</span>
-          </div>
-        )}
       </div>
     </div>
   )

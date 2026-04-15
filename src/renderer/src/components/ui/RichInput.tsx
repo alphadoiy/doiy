@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import type { MouseEvent, ReactNode } from "react";
 import { useEffect, useMemo, useRef } from "react";
 import { LexicalComposer } from "@lexical/react/LexicalComposer";
 import { PlainTextPlugin } from "@lexical/react/LexicalPlainTextPlugin";
@@ -137,6 +137,14 @@ export default function RichInput({
     onSubmit?.(text);
   };
 
+  const handleToolbarRightClickCapture = (event: MouseEvent<HTMLDivElement>) => {
+    const target = event.target as HTMLElement | null;
+    const submitTrigger = target?.closest('[data-rich-input-submit="true"]');
+    if (!submitTrigger) return;
+    event.preventDefault();
+    handleSubmit();
+  };
+
   // Stable config — created once per component instance via useMemo
   const initialConfig = useMemo(
     () => ({
@@ -192,7 +200,12 @@ export default function RichInput({
       {hasToolbar && (
         <div className="rich-input-toolbar">
           <div className="rich-input-toolbar-left">{toolbarLeft}</div>
-          <div className="rich-input-toolbar-right">{toolbarRight}</div>
+          <div
+            className="rich-input-toolbar-right"
+            onClickCapture={handleToolbarRightClickCapture}
+          >
+            {toolbarRight}
+          </div>
         </div>
       )}
     </div>

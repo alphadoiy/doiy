@@ -1,22 +1,25 @@
 import type { App } from 'electron'
 import { randomUUID } from 'node:crypto'
-import { streamText, type CoreMessage } from 'ai'
-import { createOpenAI } from '@ai-sdk/openai'
+import type { CoreMessage } from 'ai'
 import type {
   ChatMessage,
+  ChatMessagePart,
+  ChatMessageToolPart,
   ChatSession,
   ChatStreamEvent,
   ChatStreamEventKind,
   ChatStreamEventPayloadMap,
   StartChatStreamInput,
 } from '@/shared/ipc'
-import { loadChatModelSettings, loadProviderSettings, loadProviderToken } from '../preferences/PreferenceService'
+import { loadChatModelSettings } from '../preferences/PreferenceService'
+import { getAgentQueryEngine } from '../agent'
 import { ChatMessageService } from './ChatMessageService'
 import { ChatSessionService } from './ChatSessionService'
 
 export type EmitChatStreamEvent = (event: ChatStreamEvent) => void
 
 const MAX_CONTEXT_MESSAGES = 24
+const MAX_LOG_MESSAGE_CHARS = 4000
 
 type ActiveChatStream = {
   streamId: string
@@ -24,6 +27,7 @@ type ActiveChatStream = {
   messageId: string
   controller: AbortController
   seq: number
+  cancelled: boolean
   clientViewId?: string
 }
 
@@ -64,6 +68,72 @@ function toModelMessage(message: ChatMessage): CoreMessage | null {
   }
 }
 
+function toLoggableModelMessages(messages: CoreMessage[]): Array<{ role: CoreMessage['role']; content: string }> {
+  return messages.map((message) => {
+    const raw = typeof message.content === 'string' ? message.content : JSON.stringify(message.content)
+    const content = raw.length > MAX_LOG_MESSAGE_CHARS
+      ? `${raw.slice(0, MAX_LOG_MESSAGE_CHARS)}…`
+      : raw
+    return {
+      role: message.role,
+      content,
+    }
+  })
+}
+
+function pickLatestUserQuestion(messages: CoreMessage[]): string {
+  for (let i = messages.length - 1; i >= 0; i -= 1) {
+    const message = messages[i]
+    if (message.role !== 'user') continue
+    if (typeof message.content === 'string' && message.content.trim()) {
+      return message.content.trim()
+    }
+    return JSON.stringify(message.content)
+  }
+  return ''
+}
+
+function upsertToolPart(
+  parts: ChatMessagePart[],
+  nextPart: ChatMessageToolPart,
+): ChatMessagePart[] {
+  const next = [...parts]
+  const targetIndex = next.findIndex(
+    (part): part is ChatMessageToolPart =>
+      part.type === 'tool' && part.toolCallId === nextPart.toolCallId,
+  )
+  if (targetIndex >= 0) {
+    const existing = next[targetIndex] as ChatMessageToolPart
+    next[targetIndex] = {
+      ...existing,
+      ...nextPart,
+      input: nextPart.input ?? existing.input,
+      output: nextPart.output ?? existing.output,
+    }
+    return next
+  }
+  next.push(nextPart)
+  return next
+}
+
+function readAgentToolPayload(payload: Record<string, unknown>): {
+  toolCallId: string
+  toolName: string
+  input?: string
+  output?: string
+  errorMessage?: string
+} | null {
+  const toolCallId = typeof payload.toolCallId === 'string' ? payload.toolCallId : ''
+  const toolName = typeof payload.toolName === 'string' ? payload.toolName : ''
+  if (!toolCallId || !toolName) return null
+  const input = typeof payload.inputPreview === 'string' ? payload.inputPreview : undefined
+  const output = typeof payload.outputPreview === 'string' ? payload.outputPreview : undefined
+  const errorMessage = payload.error && typeof payload.error === 'object'
+    ? String((payload.error as { message?: unknown }).message ?? 'Tool failed')
+    : undefined
+  return { toolCallId, toolName, input, output, errorMessage }
+}
+
 export class ChatStreamService {
   private readonly sessionService = new ChatSessionService()
   private readonly messageService = new ChatMessageService()
@@ -80,6 +150,10 @@ export class ChatStreamService {
     stage: ChatStreamEvent['stage'],
     payload: ChatStreamEventPayloadMap[K],
   ): void {
+    if (active.cancelled && kind !== 'chat.stream.cancelled') {
+      return
+    }
+
     active.seq += 1
     const event: ChatStreamEvent<K> = {
       eventId: randomUUID(),
@@ -109,6 +183,20 @@ export class ChatStreamService {
     return this.sessionService.createSession()
   }
 
+  private applyToolPart(active: ActiveChatStream, toolPart: ChatMessageToolPart): void {
+    const message = this.messageService.getMessage(active.messageId)
+    if (!message) return
+    const nextParts = upsertToolPart(message.parts, toolPart)
+    this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
+    this.emit(active, 'chat.stream.tool', 'update', {
+      toolCallId: toolPart.toolCallId,
+      toolName: toolPart.toolName,
+      status: toolPart.status,
+      input: toolPart.input,
+      output: toolPart.output,
+    })
+  }
+
   private buildContextMessages(sessionId: string): CoreMessage[] {
     const persistedMessages = this.messageService.listMessages(sessionId)
     const modelMessages = persistedMessages
@@ -133,19 +221,9 @@ export class ChatStreamService {
       throw new Error('Message is required.')
     }
 
-    // Pre-flight checks — fail fast before creating any stream state
-    const provider = loadProviderSettings(this.app)
-    const token = loadProviderToken(this.app)
-
-    if (!provider.baseUrl) {
-      throw new Error('Provider base URL is not configured.')
-    }
-    if (!token) {
-      throw new Error('Provider token is not configured.')
-    }
-
     const session = this.ensureSession(input.sessionId)
     const now = Date.now()
+    const requestedModel = input.model?.trim() || loadChatModelSettings(this.app).model || 'gpt-4o-mini'
 
     const userMessage = this.messageService.createMessage({
       sessionId: session.id,
@@ -172,10 +250,18 @@ export class ChatStreamService {
       messageId: assistantMessage.id,
       controller: new AbortController(),
       seq: 0,
+      cancelled: false,
       clientViewId: input.clientViewId,
     }
 
     this.activeStreams.set(streamId, active)
+    console.info('[chat.stream.start]', {
+      streamId,
+      sessionId: session.id,
+      model: requestedModel,
+      messageLength: message.length,
+      clientViewId: input.clientViewId,
+    })
 
     this.emit(active, 'chat.stream.started', 'start', {
       session,
@@ -183,7 +269,7 @@ export class ChatStreamService {
       assistantMessage,
     })
 
-    void this.runModelStream(active, session.id, contextMessages, input.model)
+    void this.runModelStream(active, session.id, contextMessages, requestedModel)
 
     return {
       streamId,
@@ -199,6 +285,20 @@ export class ChatStreamService {
       return false
     }
 
+    if (active.cancelled) {
+      return true
+    }
+
+    active.cancelled = true
+    const cancelledMessage = this.messageService.markCancelled(active.messageId)
+    if (cancelledMessage) {
+      this.sessionService.touchSession(active.sessionId)
+      this.emit(active, 'chat.stream.cancelled', 'complete', {
+        message: cancelledMessage,
+      })
+    }
+
+    this.activeStreams.delete(streamId)
     active.controller.abort('user_cancelled')
     return true
   }
@@ -207,75 +307,121 @@ export class ChatStreamService {
     active: ActiveChatStream,
     sessionId: string,
     contextMessages: CoreMessage[],
-    requestedModel?: string,
+    requestedModel: string,
   ): Promise<void> {
     try {
-      const modelId = requestedModel?.trim() || loadChatModelSettings(this.app).model || 'gpt-4o-mini'
-      const provider = loadProviderSettings(this.app)
-      const token = loadProviderToken(this.app)
-
-      // These should already be validated in startStream, but guard against
-      // state changes between startStream and runModelStream firing
-      if (!provider.baseUrl) {
-        throw new Error('Provider base URL is not configured.')
-      }
-      if (!token) {
-        throw new Error('Provider token is not configured.')
-      }
-
-      const openai = createOpenAI({
-        baseURL: provider.baseUrl,
-        apiKey: token,
+      const modelId = requestedModel
+      const queryEngine = getAgentQueryEngine()
+      const question = pickLatestUserQuestion(contextMessages)
+      console.info('[chat.model.request]', {
+        streamId: active.streamId,
+        sessionId,
+        model: modelId,
+        messageCount: contextMessages.length,
+        messages: toLoggableModelMessages(contextMessages),
       })
+      const runId = `chat:${active.streamId}`
 
-      const result = streamText({
-        model: openai(modelId),
-        messages: contextMessages,
-        abortSignal: active.controller.signal,
-      })
+      const result = await queryEngine.execute(
+        { question, mode: 'global' },
+        runId,
+        {
+          abortSignal: active.controller.signal,
+          skipKnowledgeRetrieval: true,
+          modelId,
+          systemPrompt: '你是 Doiy 助手，可以调用只读工具帮助回答，中文输出并保持简洁。',
+          modelMessages: contextMessages
+            .filter((message): message is CoreMessage & { role: 'system' | 'user' | 'assistant' } =>
+              message.role === 'system' || message.role === 'user' || message.role === 'assistant',
+            )
+            .map((message) => ({
+              role: message.role,
+              content: typeof message.content === 'string'
+                ? message.content
+                : JSON.stringify(message.content),
+            })),
+          onEvent: (event) => {
+            if (active.cancelled) return
+            if (event.kind === 'agent.query.delta') {
+              const delta = String(event.payload.delta ?? '')
+              if (!delta) return
+              this.messageService.appendTextDelta(active.messageId, delta, 'text')
+              this.emit(active, 'chat.stream.delta', 'update', {
+                partType: 'text',
+                delta,
+              })
+              return
+            }
+            if (
+              event.kind === 'agent.query.tool.start'
+              || event.kind === 'agent.query.tool.delta'
+              || event.kind === 'agent.query.tool.complete'
+              || event.kind === 'agent.query.tool.error'
+            ) {
+              console.info('[chat.tool.event]', {
+                streamId: active.streamId,
+                sessionId,
+                kind: event.kind,
+                payload: event.payload,
+              })
+              const parsed = readAgentToolPayload(event.payload)
+              if (!parsed) return
+              if (event.kind === 'agent.query.tool.start' || event.kind === 'agent.query.tool.delta') {
+                this.applyToolPart(active, {
+                  type: 'tool',
+                  toolCallId: parsed.toolCallId,
+                  toolName: parsed.toolName,
+                  status: 'running',
+                  input: parsed.input,
+                })
+                return
+              }
+              if (event.kind === 'agent.query.tool.complete') {
+                this.applyToolPart(active, {
+                  type: 'tool',
+                  toolCallId: parsed.toolCallId,
+                  toolName: parsed.toolName,
+                  status: 'done',
+                  input: parsed.input,
+                  output: parsed.output,
+                })
+                return
+              }
+              if (event.kind === 'agent.query.tool.error') {
+                this.applyToolPart(active, {
+                  type: 'tool',
+                  toolCallId: parsed.toolCallId,
+                  toolName: parsed.toolName,
+                  status: 'error',
+                  input: parsed.input,
+                  output: parsed.errorMessage ?? 'Tool failed',
+                })
+              }
+            }
+          },
+        },
+      )
 
-      for await (const part of result.fullStream) {
-        console.log('[chat.stream.full]', {
-          streamId: active.streamId,
-          type: part.type,
-          part,
-        })
-
-        if (part.type === 'text-delta' && part.textDelta) {
-          this.messageService.appendTextDelta(active.messageId, part.textDelta, 'text')
-          this.emit(active, 'chat.stream.delta', 'update', {
-            partType: 'text',
-            delta: part.textDelta,
-          })
-          continue
-        }
-
-        if (part.type === 'reasoning' && part.textDelta) {
-          this.messageService.appendTextDelta(active.messageId, part.textDelta, 'thinking')
-          this.emit(active, 'chat.stream.delta', 'update', {
-            partType: 'thinking',
-            delta: part.textDelta,
-          })
-          continue
-        }
-
-        if (part.type === 'error') {
-          throw (part.error instanceof Error ? part.error : new Error('Chat stream part error'))
-        }
+      if (active.cancelled) {
+        return
       }
 
-
-      const usage = await result.usage
       this.emit(active, 'chat.stream.meta', 'update', {
         model: modelId,
-        usage: usage
-          ? {
-              inputTokens: usage.promptTokens,
-              outputTokens: usage.completionTokens,
-              totalTokens: usage.totalTokens,
-            }
-          : undefined,
       })
+
+      const current = this.messageService.getMessage(active.messageId)
+      const hasTextContent = Boolean(
+        current?.parts.some((part) => (part.type === 'text' || part.type === 'thinking') && part.text.trim()),
+      )
+      if (!hasTextContent && result.answer.trim()) {
+        this.messageService.updateMessageParts(active.messageId, [{ type: 'text', text: result.answer }], 'streaming')
+        this.emit(active, 'chat.stream.delta', 'update', {
+          partType: 'text',
+          delta: result.answer,
+          fullText: result.answer,
+        })
+      }
 
       const finalMessage = this.messageService.markDone(active.messageId)
       if (!finalMessage) {
@@ -289,8 +435,11 @@ export class ChatStreamService {
       })
     } catch (error) {
       if (active.controller.signal.aborted) {
+        if (!active.cancelled) {
+          active.cancelled = true
+        }
         const cancelledMessage = this.messageService.markCancelled(active.messageId)
-        if (cancelledMessage) {
+        if (cancelledMessage && this.activeStreams.has(active.streamId)) {
           this.emit(active, 'chat.stream.cancelled', 'complete', {
             message: cancelledMessage,
           })

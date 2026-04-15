@@ -1,6 +1,6 @@
 # Doiy 目标架构与模块设计（MVP -> v0.3）
 
-更新时间：2026-04-11
+更新时间：2026-04-15
 
 ## 1. 架构目标
 
@@ -97,7 +97,7 @@ doiy/
 - 定时/空闲触发后台 Agent 任务，负责周期性 lint 等调度。
 
 11. `AgentQueryEngine`
-- 当前 Agent query 骨架，负责上下文归并、回答组装与后续接入检索/模型调用的稳定执行面。
+- Agent 统一模型执行面，负责上下文归并、工具调用、流式事件与回答组装；`agent:query*` 与 `chat:start-stream` 共享该执行链路。
 
 12. `AgentRunLogger`
 - 运行日志写入 SQLite 与本地 `wiki/log.md`。
@@ -115,6 +115,7 @@ doiy/
 
 2. `chat` 域
 - 消息流、消息块、重试/追问/改写。
+- 渲染层仍消费 `chat.stream.*` 协议；主进程执行链路统一复用 `AgentQueryEngine`（不再维护独立 LLM pipeline）。
 
 3. `knowledge` 域
 - 文档导入、索引状态、引用预览与跳转。
@@ -181,6 +182,7 @@ doiy/
 6. `src/main/ipc/handlers/agent.ts`
 7. `src/preload/index.ts` 已新增 Agent API 桥接
 8. `src/shared/ipc.ts` 已新增 Agent 类型定义
+9. `src/main/services/chat/ChatStreamService.ts` 已改为委托 `AgentQueryEngine` 执行模型与工具调用
 
 ## 6. 三阶段实施计划
 

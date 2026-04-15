@@ -16,15 +16,17 @@ import {
   selectIsMac,
   selectIsElectronEnv,
   selectIsDark,
+} from "./store/useWindowStore";
+import {
   useTabStore,
   selectActiveTab,
   selectActiveSidebarItem,
   selectActiveViewerDocId,
   selectActiveViewerUrl,
   selectTabs,
-  useAgentStore,
-} from "./store";
-import type { SidebarItemId } from "./store";
+} from "./store/useTabStore";
+import type { SidebarItemId } from "./store/useTabStore";
+import { useAgentStore } from "./store/useAgentStore";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 

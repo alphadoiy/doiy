@@ -12,6 +12,7 @@ import type {
   AgentTaskLogAppendedPayload,
   AgentTaskStatusChangedPayload,
   AgentTaskType,
+  AgentQueryStreamUpdate,
   ListAgentJobsInput,
   StartAgentJobInput,
 } from './types'
@@ -19,6 +20,7 @@ import type {
 type OrchestratorEvents = {
   statusChanged: (payload: AgentTaskStatusChangedPayload) => void
   logAppended: (payload: AgentTaskLogAppendedPayload) => void
+  queryStreamUpdate: (payload: AgentQueryStreamUpdate) => void
 }
 
 export class AgentOrchestrator {
@@ -27,8 +29,9 @@ export class AgentOrchestrator {
   private readonly emitter = new EventEmitter()
   private readonly jobRepo = new AgentJobRepository()
   private readonly idempotencyRepo = new AgentIdempotencyRepository()
+  private readonly runAbortControllers = new Map<string, AbortController>()
 
-  constructor(queue: AgentJobQueue, queryEngine = new AgentQueryEngine()) {
+  constructor(queue: AgentJobQueue, queryEngine: AgentQueryEngine) {
     this.queue = queue
     this.queryEngine = queryEngine
 
@@ -104,6 +107,10 @@ export class AgentOrchestrator {
   }
 
   cancelJob(jobId: string): boolean {
+    const controller = this.runAbortControllers.get(jobId)
+    if (controller) {
+      controller.abort('cancelled')
+    }
     return this.queue.cancel(jobId)
   }
 
@@ -135,6 +142,11 @@ export class AgentOrchestrator {
     return () => this.emitter.off('logAppended', listener)
   }
 
+  onQueryStreamUpdate(listener: OrchestratorEvents['queryStreamUpdate']): () => void {
+    this.emitter.on('queryStreamUpdate', listener)
+    return () => this.emitter.off('queryStreamUpdate', listener)
+  }
+
   private emitStatus(job: AgentJob): void {
     const payload: AgentTaskStatusChangedPayload = {
       jobId: job.id,
@@ -156,14 +168,27 @@ export class AgentOrchestrator {
     this.emitter.emit('logAppended', payload)
   }
 
+  private emitQueryStreamUpdate(payload: AgentQueryStreamUpdate): void {
+    this.emitter.emit('queryStreamUpdate', payload)
+  }
+
   private async handleJob(job: AgentJob): Promise<Record<string, unknown> | undefined> {
     const run = startRun(job.id, job.taskType, job.traceId)
+    const abortController = new AbortController()
+    this.runAbortControllers.set(job.id, abortController)
     job.runId = run.runId
     job.updatedAt = Date.now()
     this.jobRepo.upsert(job)
 
     try {
-      const result = await this.executeByTaskType(job.taskType, job.payload, run.runId)
+      const result = await this.executeByTaskType(job.taskType, job.payload, run.runId, abortController.signal, (update) => {
+        this.emitQueryStreamUpdate({
+          jobId: job.id,
+          runId: run.runId,
+          kind: update.kind,
+          payload: update.payload,
+        })
+      })
       const current = this.queue.get(job.id)
 
       if (current?.status === 'cancelled') {
@@ -192,6 +217,8 @@ export class AgentOrchestrator {
       const line = appendLogLine(run.runId, job.taskType, `job failed: ${message}`)
       this.emitLog(job.id, run.runId, line)
       throw error
+    } finally {
+      this.runAbortControllers.delete(job.id)
     }
   }
 
@@ -199,6 +226,8 @@ export class AgentOrchestrator {
     taskType: AgentTaskType,
     payload: Record<string, unknown>,
     runId: string,
+    abortSignal?: AbortSignal,
+    onEvent?: (event: { kind: AgentQueryStreamUpdate['kind']; payload: Record<string, unknown> }) => void,
   ): Promise<Record<string, unknown>> {
     switch (taskType) {
       case 'query': {
@@ -209,7 +238,10 @@ export class AgentOrchestrator {
             : undefined,
           mode: payload.mode === 'focused' ? 'focused' : 'global',
         }
-        const result = await this.queryEngine.execute(request, runId)
+        const result = await this.queryEngine.execute(request, runId, {
+          abortSignal,
+          onEvent,
+        })
         return result as unknown as Record<string, unknown>
       }
       case 'lint':

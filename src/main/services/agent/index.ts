@@ -7,13 +7,14 @@ import { AgentScheduler } from './AgentScheduler'
 
 let orchestrator: AgentOrchestrator | null = null
 let scheduler: AgentScheduler | null = null
+let queryEngine: AgentQueryEngine | null = null
 
 export function initAgentServices(app: App): void {
   if (orchestrator && scheduler) return
 
   initAgentRunLogger(app)
   const queue = new AgentJobQueue(2)
-  const queryEngine = new AgentQueryEngine()
+  queryEngine = new AgentQueryEngine(app)
   orchestrator = new AgentOrchestrator(queue, queryEngine)
   orchestrator.recoverPersistedJobs()
   scheduler = new AgentScheduler(orchestrator)
@@ -30,11 +31,16 @@ export function getAgentScheduler(): AgentScheduler {
   return scheduler
 }
 
+export function getAgentQueryEngine(): AgentQueryEngine {
+  if (!queryEngine) throw new Error('Agent services not initialized')
+  return queryEngine
+}
+
 export function stopAgentServices(): void {
   if (scheduler) {
     scheduler.stop()
     scheduler = null
   }
   orchestrator = null
+  queryEngine = null
 }
-

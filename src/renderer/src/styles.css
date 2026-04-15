@@ -61,6 +61,84 @@
     }
 }
 
+/* ── Chat Markdown Code Highlight ── */
+
+.chat-code-block .hljs {
+    display: block;
+    color: var(--on-surface);
+    background: transparent;
+}
+
+.chat-code-block .hljs-comment,
+.chat-code-block .hljs-quote {
+    color: #6a737d;
+}
+
+.chat-code-block .hljs-keyword,
+.chat-code-block .hljs-selector-tag,
+.chat-code-block .hljs-built_in,
+.chat-code-block .hljs-type,
+.chat-code-block .hljs-literal {
+    color: #d73a49;
+}
+
+.chat-code-block .hljs-string,
+.chat-code-block .hljs-title,
+.chat-code-block .hljs-section {
+    color: #032f62;
+}
+
+.chat-code-block .hljs-number,
+.chat-code-block .hljs-symbol,
+.chat-code-block .hljs-bullet,
+.chat-code-block .hljs-attr,
+.chat-code-block .hljs-variable,
+.chat-code-block .hljs-template-tag,
+.chat-code-block .hljs-template-variable {
+    color: #005cc5;
+}
+
+.chat-code-block .hljs-function,
+.chat-code-block .hljs-class .hljs-title {
+    color: #6f42c1;
+}
+
+@media (prefers-color-scheme: dark) {
+    .chat-code-block .hljs-comment,
+    .chat-code-block .hljs-quote {
+        color: #8b949e;
+    }
+
+    .chat-code-block .hljs-keyword,
+    .chat-code-block .hljs-selector-tag,
+    .chat-code-block .hljs-built_in,
+    .chat-code-block .hljs-type,
+    .chat-code-block .hljs-literal {
+        color: #ff7b72;
+    }
+
+    .chat-code-block .hljs-string,
+    .chat-code-block .hljs-title,
+    .chat-code-block .hljs-section {
+        color: #a5d6ff;
+    }
+
+    .chat-code-block .hljs-number,
+    .chat-code-block .hljs-symbol,
+    .chat-code-block .hljs-bullet,
+    .chat-code-block .hljs-attr,
+    .chat-code-block .hljs-variable,
+    .chat-code-block .hljs-template-tag,
+    .chat-code-block .hljs-template-variable {
+        color: #79c0ff;
+    }
+
+    .chat-code-block .hljs-function,
+    .chat-code-block .hljs-class .hljs-title {
+        color: #d2a8ff;
+    }
+}
+
 /* ── Baseline ── */
 
 html,
@@ -343,22 +421,6 @@ body,
   }
 }
 
-/* ── Chat Typewriter Cursor ── */
-
-@keyframes chat-cursor-blink {
-  0%, 50% { opacity: 1; }
-  51%, 100% { opacity: 0; }
-}
-
-.chat-streaming-cursor::after {
-  content: "▋";
-  animation: chat-cursor-blink 1s steps(1) infinite;
-  color: var(--kb-accent);
-  font-weight: 100;
-  margin-left: 1px;
-  font-size: 0.9em;
-}
-
 /* ── Chat Scrollbar ── */
 
 .chat-messages-scroll {
@@ -394,4 +456,3 @@ body,
   background: rgba(128, 128, 128, 0.1);
   border-radius: 2px;
 }
-

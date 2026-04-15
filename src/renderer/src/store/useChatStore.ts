@@ -53,7 +53,7 @@ interface ChatActions {
   retryLastAssistantMessage: () => Promise<void>
   cancelActiveStream: () => Promise<void>
   setModel: (model: string) => Promise<boolean>
-  subscribeStreamEvents: () => () => void
+  applyChatStreamEvent: (event: ChatStreamEvent) => void
 }
 
 function getErrorMessage(error: { message: string } | string | null | undefined, fallback: string): string {
@@ -101,9 +101,46 @@ function replaceLastTypedPart(
   return [...next, { type: 'thinking', text: incomingText }]
 }
 
-export const useChatStore = create<ChatState & ChatActions>((set, get) => {
-  let cleanupStream: (() => void) | null = null
+function upsertToolPart(
+  parts: ChatMessagePart[],
+  payload: {
+    toolCallId: string
+    toolName: string
+    status: 'running' | 'done' | 'error'
+    input?: string
+    output?: string
+  },
+): ChatMessagePart[] {
+  const next = [...parts]
+  const idx = next.findIndex(
+    (part): part is Extract<ChatMessagePart, { type: 'tool' }> =>
+      part.type === 'tool' && part.toolCallId === payload.toolCallId,
+  )
 
+  const nextPart: Extract<ChatMessagePart, { type: 'tool' }> = {
+    type: 'tool',
+    toolCallId: payload.toolCallId,
+    toolName: payload.toolName,
+    status: payload.status,
+    ...(payload.input ? { input: payload.input } : {}),
+    ...(payload.output ? { output: payload.output } : {}),
+  }
+
+  if (idx < 0) {
+    return [...next, nextPart]
+  }
+
+  const existing = next[idx] as Extract<ChatMessagePart, { type: 'tool' }>
+  next[idx] = {
+    ...existing,
+    ...nextPart,
+    input: payload.input ?? existing.input,
+    output: payload.output ?? existing.output,
+  }
+  return next
+}
+
+export const useChatStore = create<ChatState & ChatActions>((set, get) => {
   const upsertSession = (sessions: ChatSession[], session: ChatSession): ChatSession[] => {
     const idx = sessions.findIndex((item) => item.id === session.id)
     const next = idx < 0 ? [...sessions, session] : sessions.map((item) => (item.id === session.id ? session : item))
@@ -148,6 +185,29 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
           ...target,
           status: 'streaming',
           parts: replaceLastTypedPart(target.parts, e.payload.partType, e.payload.fullText, e.payload.delta),
+          updatedAt: event.timestamp,
+        }
+        const nextMessages = [...messages]
+        nextMessages[idx] = updated
+
+        return {
+          messagesBySession: {
+            ...state.messagesBySession,
+            [event.sessionId]: nextMessages,
+          },
+          isSending: true,
+        }
+      }
+
+      if (event.kind === 'chat.stream.tool') {
+        const e = event as ChatStreamEvent<'chat.stream.tool'>
+        const idx = messages.findIndex((item) => item.id === event.messageId)
+        if (idx < 0) return {}
+        const target = messages[idx]
+        const updated: ChatMessage = {
+          ...target,
+          status: 'streaming',
+          parts: upsertToolPart(target.parts, e.payload),
           updatedAt: event.timestamp,
         }
         const nextMessages = [...messages]
@@ -215,27 +275,14 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
     error: null,
     model: 'gpt-4o-mini',
 
-    subscribeStreamEvents: () => {
-      if (!window.workbench) return () => {}
-      if (cleanupStream) return cleanupStream
-
-      cleanupStream = window.workbench.onChatStreamEvent((event) => {
-        applyStreamEvent(event)
-      })
-
-      return () => {
-        cleanupStream?.()
-        cleanupStream = null
-      }
+    applyChatStreamEvent: (event) => {
+      applyStreamEvent(event)
     },
 
     bootstrapChat: async () => {
       const api = window.workbench
       if (!api) return
       if (get().isInitialized) return
-
-      const dispose = get().subscribeStreamEvents()
-      void dispose
 
       await get().loadSessions()
 
@@ -399,8 +446,9 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
 
       const content = text.trim()
       if (!content) return
+      const source = options?.source ?? 'chat'
 
-      if (options?.source === 'home') {
+      if (source === 'home') {
         await useTabStore.getState().handleSidebarClick('chat')
       }
 
@@ -427,6 +475,12 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       }
 
       set({ isSending: true })
+      console.info('[chat.send.request]', {
+        source,
+        sessionId,
+        model: get().model,
+        messageLength: content.length,
+      })
 
       const result = await api.startChatStream({
         sessionId,
@@ -440,6 +494,12 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
 
       if (!result.ok) {
         const errorMsg = getErrorMessage(result.error, '发送失败')
+        console.error('[chat.send.failed]', {
+          source,
+          sessionId,
+          model: get().model,
+          error: errorMsg,
+        })
         set((state) => {
           const sid = sessionId
           const messages = state.messagesBySession[sid] ?? []
@@ -470,6 +530,12 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
           messageId: result.data.assistantMessage.id,
         },
       }))
+      console.info('[chat.send.started]', {
+        source,
+        sessionId: result.data.session.id,
+        streamId: result.data.streamId,
+        model: get().model,
+      })
     },
 
     retryLastAssistantMessage: async () => {
@@ -496,6 +562,15 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       const result = await api.cancelChatStream({ streamId: active.streamId })
       if (!result.ok) {
         set({ error: getErrorMessage(result.error, '取消失败') })
+        return
+      }
+
+      if (!result.data.success) {
+        set((state) => ({
+          isSending: false,
+          activeStream: state.activeStream?.streamId === active.streamId ? null : state.activeStream,
+          error: '当前没有可取消的会话流',
+        }))
       }
     },
 

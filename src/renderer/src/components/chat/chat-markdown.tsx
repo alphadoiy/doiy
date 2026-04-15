@@ -1,4 +1,23 @@
 import type { Components } from 'react-markdown'
+import { Children, type ReactNode } from 'react'
+import hljs from 'highlight.js/lib/common'
+
+function getCodeText(children: ReactNode): string {
+  return Children.toArray(children)
+    .map((child) => (typeof child === 'string' || typeof child === 'number' ? String(child) : ''))
+    .join('')
+}
+
+function highlightCode(rawCode: string, language?: string): string {
+  const code = rawCode.replace(/\n$/, '')
+  if (!code) return ''
+
+  if (language && hljs.getLanguage(language)) {
+    return hljs.highlight(code, { language, ignoreIllegals: true }).value
+  }
+
+  return hljs.highlightAuto(code).value
+}
 
 export const chatMarkdownComponents: Components = {
   p: ({ children }) => <p className="text-(--on-surface) leading-7 mb-3 last:mb-0">{children}</p>,
@@ -23,9 +42,12 @@ export const chatMarkdownComponents: Components = {
     </blockquote>
   ),
   code: ({ className, children }) => {
-    const isBlock = className?.includes('language-')
+    const rawCode = getCodeText(children)
+    const language = className?.match(/language-([\w-]+)/)?.[1]
+    const isBlock = Boolean(language) || rawCode.includes('\n')
     if (isBlock) {
-      return <code className="block text-sm font-mono">{children}</code>
+      const highlighted = highlightCode(rawCode, language)
+      return <code className="hljs block text-sm font-mono" dangerouslySetInnerHTML={{ __html: highlighted }} />
     }
 
     return (
@@ -35,7 +57,9 @@ export const chatMarkdownComponents: Components = {
     )
   },
   pre: ({ children }) => (
-    <pre className="bg-(--kb-card) border border-(--kb-border) rounded-lg p-3 mb-3 overflow-x-auto">{children}</pre>
+    <pre className="chat-code-block bg-(--kb-card) border border-(--kb-border) rounded-lg p-3 mb-3 overflow-x-auto">
+      {children}
+    </pre>
   ),
   table: ({ children }) => (
     <div className="overflow-x-auto mb-3">

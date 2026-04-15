@@ -7,11 +7,14 @@ import {
   selectCurrentChatMessages,
   selectChatIsSending,
 } from '../../store/useChatStore'
-import { useTabStore } from '../../store'
+import { useTabStore } from '../../store/useTabStore'
 import MessageList from './MessageList'
 import ChatInputBar from './ChatInputBar'
+import { useChatStreamBuffer } from './useChatStreamBuffer'
 
 export default function ChatConversation() {
+  useChatStreamBuffer()
+
   const currentSessionId = useChatStore(selectCurrentChatSessionId)
   const messages = useChatStore(selectCurrentChatMessages)
   const isSending = useChatStore(selectChatIsSending)

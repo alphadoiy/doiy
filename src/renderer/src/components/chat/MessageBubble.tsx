@@ -9,9 +9,15 @@ import {
   ChevronRight,
   AlertCircle,
   Wrench,
+  FileText,
+  FolderSearch,
+  Search,
+  Globe,
   Loader2,
   RotateCcw,
   Quote,
+  Calendar,
+  TerminalSquare,
 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -26,16 +32,17 @@ import type {
 } from '@/shared/ipc'
 import { chatMarkdownComponents } from './chat-markdown'
 import { useChatStore } from '../../store/useChatStore'
+import HypotrochoidLoader from '../ui/HypotrochoidLoader'
 
 // ── Part Renderers ──────────────────────────────────────────────────────────
 
 function TextPartView({ part, isStreaming }: { part: ChatMessageTextPart; isStreaming: boolean }) {
   if (!part.text && isStreaming) {
-    return <span className="chat-streaming-cursor text-[14px]" />
+    return null
   }
 
   return (
-    <div className={`text-[14px] leading-7 ${isStreaming ? 'chat-streaming-cursor' : ''}`}>
+    <div className="text-[14px] leading-7">
       <ReactMarkdown remarkPlugins={[remarkGfm]} components={chatMarkdownComponents}>
         {part.text}
       </ReactMarkdown>
@@ -83,6 +90,20 @@ function ThinkingPartView({ part }: { part: ChatMessageThinkingPart }) {
 
 function ToolPartView({ part }: { part: ChatMessageToolPart }) {
   const [expanded, setExpanded] = useState(false)
+  const toolName = part.toolName.toLowerCase()
+  const ToolIcon = toolName.includes('calendar')
+    ? Calendar
+    : toolName.includes('read')
+      ? FileText
+      : toolName.includes('glob')
+        ? FolderSearch
+        : toolName.includes('rg') || toolName.includes('search')
+          ? Search
+          : toolName.includes('web') || toolName.includes('fetch')
+            ? Globe
+            : toolName.includes('bash') || toolName.includes('shell') || toolName.includes('command')
+              ? TerminalSquare
+              : Wrench
 
   return (
     <div className="rounded-lg border border-(--chat-tool-border) bg-(--chat-tool-bg) overflow-hidden">
@@ -91,16 +112,20 @@ function ToolPartView({ part }: { part: ChatMessageToolPart }) {
         className="w-full flex items-center gap-2 px-3 py-2 text-[12px] font-medium text-(--on-surface-variant) hover:bg-(--hover-bg) transition-colors duration-100 cursor-pointer border-0 bg-transparent text-left"
         onClick={() => setExpanded(!expanded)}
       >
-        {part.status === 'running' ? (
-          <Loader2 size={13} strokeWidth={2} className="animate-spin text-(--kb-accent)" />
-        ) : part.status === 'error' ? (
-          <AlertCircle size={13} strokeWidth={2} className="text-(--kb-danger-fg)" />
-        ) : (
-          <Wrench size={13} strokeWidth={2} />
-        )}
+        <ToolIcon size={13} strokeWidth={2} />
         <span className="flex-1">{part.toolName}</span>
         {part.status === 'running' && (
-          <span className="text-[11px] text-(--outline-variant)">运行中…</span>
+          <span className="inline-flex items-center gap-1 text-[11px] text-(--outline-variant)">
+            <Loader2 size={11} strokeWidth={2} className="animate-spin text-(--kb-accent)" />
+            运行中…
+          </span>
+        )}
+        {part.status === 'done' && <span className="text-[11px] text-emerald-600 dark:text-emerald-400">完成</span>}
+        {part.status === 'error' && (
+          <span className="inline-flex items-center gap-1 text-[11px] text-(--kb-danger-fg)">
+            <AlertCircle size={11} strokeWidth={2} />
+            失败
+          </span>
         )}
         {expanded ? (
           <ChevronDown size={12} strokeWidth={2} />
@@ -202,12 +227,17 @@ export default memo(function MessageBubble({ message, isStreaming, shouldAnimate
   const isUser = message.role === 'user'
   const isAssistant = message.role === 'assistant'
   const hasError = message.status === 'error'
-
-  // Find the last text part index for cursor positioning
   const lastTextPartIndex = message.parts.reduce(
     (lastIdx, part, idx) => (part.type === 'text' ? idx : lastIdx),
     -1,
   )
+  const hasVisibleContent = message.parts.some((part) => {
+    if (part.type === 'text' || part.type === 'thinking') {
+      return part.text.trim().length > 0
+    }
+    return true
+  })
+  const shouldShowInitialLoader = isAssistant && isStreaming && !hasVisibleContent
 
   const handleCopy = useCallback(async () => {
     const textContent = message.parts
@@ -228,7 +258,13 @@ export default memo(function MessageBubble({ message, isStreaming, shouldAnimate
 
   return (
     <motion.div
-      className={`group flex gap-3 ${isUser ? 'flex-row-reverse' : 'flex-row'}`}
+      className={`group flex ${
+        isUser
+          ? 'flex-row-reverse gap-3'
+          : shouldShowInitialLoader
+            ? 'flex-row gap-1.5'
+            : 'flex-row gap-3'
+      }`}
       initial={shouldAnimateMount ? { opacity: 0, y: 8 } : false}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.2 }}
@@ -259,18 +295,31 @@ export default memo(function MessageBubble({ message, isStreaming, shouldAnimate
           className={`rounded-2xl ${
             isUser
               ? 'bg-(--chat-user-bg) border border-(--chat-user-border) px-4 py-2.5'
-              : 'px-1'
+              : shouldShowInitialLoader
+                ? 'px-0'
+                : 'px-1'
           }`}
         >
           <div className="flex flex-col gap-2">
-            {message.parts.map((part, index) => (
-              <PartRenderer
-                key={index}
-                part={part}
-                isLastTextPart={index === lastTextPartIndex}
-                isStreaming={isStreaming}
-              />
-            ))}
+            {shouldShowInitialLoader ? (
+              <div className="py-0.5">
+                <HypotrochoidLoader
+                  size={30}
+                  className="!items-start !justify-start text-(--on-surface)"
+                  decorative={false}
+                  labelClassName="text-[12px] text-(--on-surface)"
+                />
+              </div>
+            ) : (
+              message.parts.map((part, index) => (
+                <PartRenderer
+                  key={index}
+                  part={part}
+                  isLastTextPart={index === lastTextPartIndex}
+                  isStreaming={isStreaming}
+                />
+              ))
+            )}
           </div>
         </div>
 
