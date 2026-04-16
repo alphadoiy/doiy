@@ -8,6 +8,7 @@ const PREFS_FILE = 'preferences.json'
 
 type PersistedPreferences = {
   window_pinned?: boolean
+  provider_name?: string
   provider_base_url?: string
   provider_token_encrypted?: string
   chat_model?: string
@@ -109,9 +110,19 @@ export function savePrefs(app: App, next: AppPreferences): void {
   })
 }
 
+export function loadProviderName(app: App): string {
+  const prefs = readPersistedPreferences(app)
+  return typeof prefs.provider_name === 'string' && prefs.provider_name.trim().length > 0
+    ? prefs.provider_name.trim()
+    : 'openai'
+}
+
 export function loadProviderSettings(app: App): ProviderSettings {
   const prefs = readPersistedPreferences(app)
   return {
+    providerName: typeof prefs.provider_name === 'string' && prefs.provider_name.trim().length > 0
+      ? prefs.provider_name.trim()
+      : 'openai',
     baseUrl: typeof prefs.provider_base_url === 'string' ? prefs.provider_base_url : '',
     hasToken: hasStoredToken(prefs),
   }
@@ -120,8 +131,12 @@ export function loadProviderSettings(app: App): ProviderSettings {
 export function saveProviderSettings(app: App, input: UpdateProviderSettingsInput): ProviderSettings {
   const current = readPersistedPreferences(app)
   const normalizedBaseUrl = normalizeBaseUrl(input.baseUrl)
+  const providerName = typeof input.providerName === 'string' && input.providerName.trim().length > 0
+    ? input.providerName.trim()
+    : current.provider_name ?? 'openai'
   const next: PersistedPreferences = {
     ...current,
+    provider_name: providerName,
     provider_base_url: normalizedBaseUrl,
   }
 
@@ -132,6 +147,7 @@ export function saveProviderSettings(app: App, input: UpdateProviderSettingsInpu
   writePersistedPreferences(app, next)
 
   return {
+    providerName,
     baseUrl: normalizedBaseUrl,
     hasToken: hasStoredToken(next),
   }

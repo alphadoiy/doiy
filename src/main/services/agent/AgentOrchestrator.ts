@@ -2,6 +2,7 @@ import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { AgentJobQueue } from './AgentJobQueue'
 import { AgentQueryEngine } from './AgentQueryEngine'
+import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
 import { appendLogLine, finishRun, markRunningRunsInterrupted, startRun } from './AgentRunLogger'
 import { AgentIdempotencyRepository } from './repository/AgentIdempotencyRepository'
 import { AgentJobRepository } from './repository/AgentJobRepository'
@@ -12,10 +13,23 @@ import type {
   AgentTaskLogAppendedPayload,
   AgentTaskStatusChangedPayload,
   AgentTaskType,
-  AgentQueryStreamUpdate,
   ListAgentJobsInput,
   StartAgentJobInput,
 } from './types'
+
+type AgentEngineEvent = {
+  [K in AgentStreamEventKind]: {
+    kind: K
+    payload: AgentStreamEventPayloadMap[K]
+  }
+}[AgentStreamEventKind]
+
+type AgentQueryStreamUpdate<K extends AgentStreamEventKind = AgentStreamEventKind> = {
+  jobId: string
+  runId: string
+  kind: K
+  payload: AgentStreamEventPayloadMap[K]
+}
 
 type OrchestratorEvents = {
   statusChanged: (payload: AgentTaskStatusChangedPayload) => void
@@ -168,7 +182,7 @@ export class AgentOrchestrator {
     this.emitter.emit('logAppended', payload)
   }
 
-  private emitQueryStreamUpdate(payload: AgentQueryStreamUpdate): void {
+  private emitQueryStreamUpdate<K extends AgentStreamEventKind>(payload: AgentQueryStreamUpdate<K>): void {
     this.emitter.emit('queryStreamUpdate', payload)
   }
 
@@ -227,7 +241,7 @@ export class AgentOrchestrator {
     payload: Record<string, unknown>,
     runId: string,
     abortSignal?: AbortSignal,
-    onEvent?: (event: { kind: AgentQueryStreamUpdate['kind']; payload: Record<string, unknown> }) => void,
+    onEvent?: (event: AgentEngineEvent) => void,
   ): Promise<Record<string, unknown>> {
     switch (taskType) {
       case 'query': {

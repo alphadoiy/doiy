@@ -1,7 +1,7 @@
 import type { App } from 'electron'
 import { randomUUID } from 'node:crypto'
-import type { CoreMessage } from 'ai'
 import type {
+  AgentStreamEventPayloadMap,
   ChatMessage,
   ChatMessagePart,
   ChatMessageToolPart,
@@ -20,6 +20,17 @@ export type EmitChatStreamEvent = (event: ChatStreamEvent) => void
 
 const MAX_CONTEXT_MESSAGES = 24
 const MAX_LOG_MESSAGE_CHARS = 4000
+
+type ChatModelMessage = {
+  role: 'system' | 'user' | 'assistant'
+  content: string
+}
+
+type AgentToolEventPayload =
+  | AgentStreamEventPayloadMap['agent.query.tool.start']
+  | AgentStreamEventPayloadMap['agent.query.tool.delta']
+  | AgentStreamEventPayloadMap['agent.query.tool.complete']
+  | AgentStreamEventPayloadMap['agent.query.tool.error']
 
 type ActiveChatStream = {
   streamId: string
@@ -45,7 +56,7 @@ function toSafeError(error: unknown): { code: string; message: string } {
   }
 }
 
-function toModelMessage(message: ChatMessage): CoreMessage | null {
+function toModelMessage(message: ChatMessage): ChatModelMessage | null {
   if (message.status !== 'done') {
     return null
   }
@@ -68,7 +79,7 @@ function toModelMessage(message: ChatMessage): CoreMessage | null {
   }
 }
 
-function toLoggableModelMessages(messages: CoreMessage[]): Array<{ role: CoreMessage['role']; content: string }> {
+function toLoggableModelMessages(messages: ChatModelMessage[]): Array<{ role: ChatModelMessage['role']; content: string }> {
   return messages.map((message) => {
     const raw = typeof message.content === 'string' ? message.content : JSON.stringify(message.content)
     const content = raw.length > MAX_LOG_MESSAGE_CHARS
@@ -81,7 +92,7 @@ function toLoggableModelMessages(messages: CoreMessage[]): Array<{ role: CoreMes
   })
 }
 
-function pickLatestUserQuestion(messages: CoreMessage[]): string {
+function pickLatestUserQuestion(messages: ChatModelMessage[]): string {
   for (let i = messages.length - 1; i >= 0; i -= 1) {
     const message = messages[i]
     if (message.role !== 'user') continue
@@ -116,21 +127,19 @@ function upsertToolPart(
   return next
 }
 
-function readAgentToolPayload(payload: Record<string, unknown>): {
+function readAgentToolPayload(payload: AgentToolEventPayload): {
   toolCallId: string
   toolName: string
   input?: string
   output?: string
   errorMessage?: string
 } | null {
-  const toolCallId = typeof payload.toolCallId === 'string' ? payload.toolCallId : ''
-  const toolName = typeof payload.toolName === 'string' ? payload.toolName : ''
+  const toolCallId = payload.toolCallId
+  const toolName = payload.toolName
   if (!toolCallId || !toolName) return null
-  const input = typeof payload.inputPreview === 'string' ? payload.inputPreview : undefined
-  const output = typeof payload.outputPreview === 'string' ? payload.outputPreview : undefined
-  const errorMessage = payload.error && typeof payload.error === 'object'
-    ? String((payload.error as { message?: unknown }).message ?? 'Tool failed')
-    : undefined
+  const input = payload.inputPreview
+  const output = 'outputPreview' in payload ? payload.outputPreview : undefined
+  const errorMessage = 'error' in payload ? payload.error.message : undefined
   return { toolCallId, toolName, input, output, errorMessage }
 }
 
@@ -197,11 +206,11 @@ export class ChatStreamService {
     })
   }
 
-  private buildContextMessages(sessionId: string): CoreMessage[] {
+  private buildContextMessages(sessionId: string): ChatModelMessage[] {
     const persistedMessages = this.messageService.listMessages(sessionId)
     const modelMessages = persistedMessages
       .map(toModelMessage)
-      .filter((message): message is CoreMessage => message !== null)
+      .filter((message): message is ChatModelMessage => message !== null)
 
     const systemMessages = modelMessages.filter((message) => message.role === 'system')
     const conversationMessages = modelMessages.filter((message) => message.role !== 'system')
@@ -306,7 +315,7 @@ export class ChatStreamService {
   private async runModelStream(
     active: ActiveChatStream,
     sessionId: string,
-    contextMessages: CoreMessage[],
+    contextMessages: ChatModelMessage[],
     requestedModel: string,
   ): Promise<void> {
     try {
@@ -331,7 +340,7 @@ export class ChatStreamService {
           modelId,
           systemPrompt: '你是 Doiy 助手，可以调用只读工具帮助回答，中文输出并保持简洁。',
           modelMessages: contextMessages
-            .filter((message): message is CoreMessage & { role: 'system' | 'user' | 'assistant' } =>
+            .filter((message): message is ChatModelMessage =>
               message.role === 'system' || message.role === 'user' || message.role === 'assistant',
             )
             .map((message) => ({
@@ -414,12 +423,28 @@ export class ChatStreamService {
       const hasTextContent = Boolean(
         current?.parts.some((part) => (part.type === 'text' || part.type === 'thinking') && part.text.trim()),
       )
-      if (!hasTextContent && result.answer.trim()) {
-        this.messageService.updateMessageParts(active.messageId, [{ type: 'text', text: result.answer }], 'streaming')
+      const normalizedAnswer = result.answer.trim()
+      const toolParts = (current?.parts ?? []).filter((part): part is ChatMessageToolPart => part.type === 'tool')
+      const fallbackText = (() => {
+        if (normalizedAnswer) {
+          return result.answer
+        }
+        if (toolParts.length === 0) {
+          return ''
+        }
+        const lastTool = toolParts[toolParts.length - 1]
+        if (lastTool.status === 'error') {
+          return `工具 ${lastTool.toolName} 调用失败：${lastTool.output ?? '请展开工具卡片查看详情。'}`
+        }
+        return `已完成工具 ${lastTool.toolName} 调用。`
+      })()
+
+      if (!hasTextContent && fallbackText) {
+        this.messageService.updateMessageParts(active.messageId, [{ type: 'text', text: fallbackText }], 'streaming')
         this.emit(active, 'chat.stream.delta', 'update', {
           partType: 'text',
-          delta: result.answer,
-          fullText: result.answer,
+          delta: fallbackText,
+          fullText: fallbackText,
         })
       }
 

@@ -1,13 +1,17 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { pathToFileURL } from 'node:url'
-import { streamText, tool, jsonSchema } from 'ai'
-import { createOpenAI } from '@ai-sdk/openai'
 import type { App } from 'electron'
+import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as PiUserMessage } from '@mariozechner/pi-ai'
+import { Agent } from '@mariozechner/pi-agent-core'
+import type { AgentEvent, AgentMessage } from '@mariozechner/pi-agent-core'
 import { lexicalJsonToMarkdown } from '@/shared/editor/config'
+import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
 import { getAllDocuments, getDocumentById, getDocumentFilePath, readDocumentContent } from '../knowledge'
 import { getDatabase } from '../database'
-import { loadAgentWorkspaceSettings, loadChatModelSettings, loadProviderSettings, loadProviderToken } from '../preferences/PreferenceService'
+import { loadAgentWorkspaceSettings } from '../preferences/PreferenceService'
+import { resolveModelConfig } from './PiModelResolver'
+import { buildAgentTools } from './tools'
 import type { AgentCitation, AgentQueryRequest, AgentQueryResult } from './types'
 
 type QueryChunk = {
@@ -19,13 +23,12 @@ type QueryChunk = {
   paragraph?: number
 }
 
-type AgentQueryStreamEvent =
-  | { kind: 'agent.query.delta'; payload: { delta: string; fullText?: string } }
-  | { kind: 'agent.query.meta'; payload: { citations: AgentCitation[] } }
-  | { kind: 'agent.query.tool.start'; payload: Record<string, unknown> }
-  | { kind: 'agent.query.tool.delta'; payload: Record<string, unknown> }
-  | { kind: 'agent.query.tool.complete'; payload: Record<string, unknown> }
-  | { kind: 'agent.query.tool.error'; payload: Record<string, unknown> }
+type AgentQueryStreamEvent = {
+  [K in AgentStreamEventKind]: {
+    kind: K
+    payload: AgentStreamEventPayloadMap[K]
+  }
+}[AgentStreamEventKind]
 
 type ExecuteOptions = {
   abortSignal?: AbortSignal
@@ -39,21 +42,11 @@ type ExecuteOptions = {
   }>
 }
 
-type ToolCallState = {
-  toolName: string
-  inputPreview: string
-  startedAt: number
-}
-
 const MAX_GLOBAL_DOCS = 50
 const MAX_PDF_PAGES = 3
 const MAX_CITATIONS = 5
-const MAX_TOOL_PREVIEW_CHARS = 1600
-const MAX_TOOL_FILE_BYTES = 1024 * 1024
-const MAX_SEARCH_FILES = 4000
-const MAX_SEARCH_RESULTS = 200
-const MAX_FILE_MATCHES = 20
 const MAX_AGENT_LOG_CHARS = 4000
+const MAX_TOOL_PREVIEW_CHARS = 1600
 
 function normalizeText(text: string): string {
   return text.replace(/\s+/g, ' ').trim()
@@ -118,6 +111,27 @@ function splitParagraphChunks(documentId: string, documentName: string, text: st
   }))
 }
 
+function clipForLog(value: string): string {
+  if (value.length <= MAX_AGENT_LOG_CHARS) return value
+  return `${value.slice(0, MAX_AGENT_LOG_CHARS)}…`
+}
+
+type ModelMessageInput = { role: 'system' | 'user' | 'assistant'; content: string }
+
+function normalizeModelMessages(messages: ModelMessageInput[]): ModelMessageInput[] {
+  const normalized: ModelMessageInput[] = []
+  for (const message of messages) {
+    const content = message.content.trim()
+    if (!content) continue
+    const last = normalized[normalized.length - 1]
+    if (last && last.role === message.role && last.content === content) {
+      continue
+    }
+    normalized.push({ role: message.role, content })
+  }
+  return normalized
+}
+
 function limitPreview(value: string): string {
   if (value.length <= MAX_TOOL_PREVIEW_CHARS) return value
   return `${value.slice(0, MAX_TOOL_PREVIEW_CHARS)}…`
@@ -132,43 +146,12 @@ function stringifyPreview(value: unknown): string {
   }
 }
 
-function clipForLog(value: string): string {
-  if (value.length <= MAX_AGENT_LOG_CHARS) return value
-  return `${value.slice(0, MAX_AGENT_LOG_CHARS)}…`
-}
-
-function normalizePath(input: string): string {
-  const trimmed = input.trim()
-  if (!trimmed) throw new Error('Path is required.')
-  return path.isAbsolute(trimmed) ? path.normalize(trimmed) : path.normalize(path.resolve(process.cwd(), trimmed))
-}
-
-function toReadableFilePath(fullPath: string, roots: string[]): string {
-  for (const root of roots) {
-    const rel = path.relative(root, fullPath)
-    if (!rel.startsWith('..') && !path.isAbsolute(rel)) {
-      return rel || '.'
-    }
-  }
-  return fullPath
-}
-
-function isPathWithinRoots(fullPath: string, roots: string[]): boolean {
-  const normalized = path.resolve(fullPath)
-  return roots.some((root) => {
-    const rel = path.relative(root, normalized)
-    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))
-  })
-}
-
-function globPatternToRegExp(pattern: string): RegExp {
-  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&')
-  const withGlob = escaped
-    .replaceAll('\\*\\*', '::DOUBLE_STAR::')
-    .replaceAll('\\*', '[^/]*')
-    .replaceAll('\\?', '[^/]')
-    .replaceAll('::DOUBLE_STAR::', '.*')
-  return new RegExp(`^${withGlob}$`)
+function extractAssistantErrorMessage(message: unknown): string | null {
+  if (!message || typeof message !== 'object') return null
+  if (!('role' in message) || message.role !== 'assistant') return null
+  if (!('errorMessage' in message) || typeof message.errorMessage !== 'string') return null
+  const text = message.errorMessage.trim()
+  return text || null
 }
 
 function flattenWorkspaceRoots(baseCwd: string, additionalWorkingDirectories: string[]): string[] {
@@ -230,6 +213,8 @@ async function readPdfTextChunks(documentId: string, documentName: string): Prom
   return chunks
 }
 
+// ── AgentQueryEngine ──────────────────────────────────────────────────────
+
 export class AgentQueryEngine {
   constructor(private readonly app: App) {}
 
@@ -239,15 +224,6 @@ export class AgentQueryEngine {
       throw new Error('Question is required.')
     }
     try {
-      const provider = loadProviderSettings(this.app)
-      const token = loadProviderToken(this.app)
-      if (!provider.baseUrl) {
-        throw new Error('Provider base URL is not configured.')
-      }
-      if (!token) {
-        throw new Error('Provider token is not configured.')
-      }
-
       const skipKnowledgeRetrieval = options?.skipKnowledgeRetrieval === true
       const docs = skipKnowledgeRetrieval ? [] : this.pickCandidateDocuments(request)
       const questionTokens = skipKnowledgeRetrieval ? [] : tokenize(question)
@@ -268,216 +244,288 @@ export class AgentQueryEngine {
         payload: { citations },
       })
 
-      const context = ranked
+      const knowledgeContext = ranked
         .slice(0, 3)
         .map((chunk) => `- ${chunk.documentName}: ${chunk.quote}`)
         .join('\n')
 
-      const toolCalls = new Map<string, ToolCallState>()
       const workspace = loadAgentWorkspaceSettings(this.app)
       const baseCwd = process.cwd()
       const roots = flattenWorkspaceRoots(baseCwd, workspace.additionalWorkingDirectories)
-      const openai = createOpenAI({
-        baseURL: provider.baseUrl,
-        apiKey: token,
-      })
-      const modelId = options?.modelId?.trim() || loadChatModelSettings(this.app).model || 'gpt-4o-mini'
-      const tools = this.buildTools(roots)
-      const modelMessages = options?.modelMessages?.length
-        ? options.modelMessages
-        : [
-            {
-              role: 'user' as const,
-              content: `问题：${question}\n\n知识库候选片段：\n${context || '（暂无命中片段）'}`,
-            },
-          ]
+      const agentTools = buildAgentTools(roots)
+
       const systemPrompt = options?.systemPrompt ?? [
         '你是 Doiy Agent。你必须优先根据知识库上下文回答问题。',
         '当需要读取本地文件时，可以调用只读工具，但绝不能提出写操作。',
         '回答尽量简洁，中文输出。',
       ].join('\n')
+
+      // Build model input messages
+      const modelMessages: ModelMessageInput[] =
+        options?.modelMessages?.length
+          ? options.modelMessages
+          : [
+              {
+                role: 'user' as const,
+                content: `问题：${question}\n\n知识库候选片段：\n${knowledgeContext || '（暂无命中片段）'}`,
+              },
+            ]
+      const messages = normalizeModelMessages(modelMessages)
+
       console.info('[agent.query.start]', {
         runId,
-        model: modelId,
         mode: request.mode ?? 'global',
         contextDocumentIds: request.contextDocumentIds ?? [],
         candidateDocumentCount: docs.length,
         citationCount: citations.length,
       })
 
-      let fullText = ''
+      const { model, apiKey } = resolveModelConfig(this.app, options?.modelId)
       console.info('[agent.model.request]', {
         runId,
-        model: modelId,
-        toolNames: Object.keys(tools),
+        model: model.id,
+        requestedModel: options?.modelId,
+        toolNames: agentTools.map((t) => t.name),
         roots,
         system: clipForLog(systemPrompt),
-        messages: modelMessages.map((message) => ({
+        messages: messages.map((message) => ({
           role: message.role,
           content: clipForLog(message.content),
         })),
       })
-      const result = streamText({
-        model: openai(modelId),
-        abortSignal: options?.abortSignal,
-        system: systemPrompt,
-        messages: modelMessages,
-        tools,
-        maxSteps: 5,
+
+      console.info('[agent.model.config]', {
+        runId,
+        provider: model.provider,
+        api: model.api,
+        modelId: model.id,
+        hasApiKey: Boolean(apiKey),
+        baseUrl: 'baseUrl' in model ? (model as { baseUrl?: string }).baseUrl : undefined,
       })
 
-      for await (const part of result.fullStream) {
-        if (part.type === 'text-delta' && part.textDelta) {
-          fullText += part.textDelta
-          options?.onEvent?.({
-            kind: 'agent.query.delta',
-            payload: {
-              delta: part.textDelta,
-              fullText,
-            },
-          })
-          continue
-        }
-
-        if (part.type === 'tool-call-streaming-start') {
-          const startedAt = Date.now()
-          const state: ToolCallState = {
-            toolName: part.toolName,
-            inputPreview: '',
-            startedAt,
-          }
-          toolCalls.set(part.toolCallId, state)
-          console.info('[agent.tool.start]', {
-            runId,
-            toolCallId: part.toolCallId,
-            toolName: part.toolName,
-            state: 'input-streaming',
-          })
-          options?.onEvent?.({
-            kind: 'agent.query.tool.start',
-            payload: {
-              toolCallId: part.toolCallId,
-              toolName: part.toolName,
-              state: 'input-streaming',
-              inputPreview: '',
-              startedAt,
-            },
-          })
-          continue
-        }
-
-        if (part.type === 'tool-call-delta') {
-          const existing = toolCalls.get(part.toolCallId)
-          const nextPreview = limitPreview(`${existing?.inputPreview ?? ''}${part.argsTextDelta ?? ''}`)
-          const startedAt = existing?.startedAt ?? Date.now()
-          toolCalls.set(part.toolCallId, {
-            toolName: existing?.toolName ?? part.toolName,
-            inputPreview: nextPreview,
-            startedAt,
-          })
-
-          options?.onEvent?.({
-            kind: 'agent.query.tool.delta',
-            payload: {
-              toolCallId: part.toolCallId,
-              toolName: part.toolName,
-              state: 'input-streaming',
-              delta: part.argsTextDelta ?? '',
-              inputPreview: nextPreview,
-              startedAt,
-            },
-          })
-          continue
-        }
-
-        if (part.type === 'tool-call') {
-          const inputPreview = stringifyPreview(part.args)
-          const startedAt = toolCalls.get(part.toolCallId)?.startedAt ?? Date.now()
-          toolCalls.set(part.toolCallId, {
-            toolName: part.toolName,
-            inputPreview,
-            startedAt,
-          })
-          console.info('[agent.tool.input]', {
-            runId,
-            toolCallId: part.toolCallId,
-            toolName: part.toolName,
-            state: 'input-available',
-            inputPreview,
-          })
-          options?.onEvent?.({
-            kind: 'agent.query.tool.start',
-            payload: {
-              toolCallId: part.toolCallId,
-              toolName: part.toolName,
-              state: 'input-available',
-              inputPreview,
-              startedAt,
-            },
-          })
-          continue
-        }
-
-        if (part.type === 'tool-result') {
-          const trace = toolCalls.get(part.toolCallId)
-          const finishedAt = Date.now()
-          const inputPreview = trace?.inputPreview
-          if ('isError' in part && part.isError) {
-            console.error('[agent.tool.error]', {
-              runId,
-              toolCallId: part.toolCallId,
-              toolName: part.toolName,
-              state: 'error',
-              error: stringifyPreview(part.result),
-            })
-            options?.onEvent?.({
-              kind: 'agent.query.tool.error',
-              payload: {
-                toolCallId: part.toolCallId,
-                toolName: part.toolName,
-                state: 'error',
-                inputPreview,
-                startedAt: trace?.startedAt,
-                finishedAt,
-                error: {
-                  code: 'AGENT_TOOL_FAILED',
-                  message: stringifyPreview(part.result),
-                },
+      const piMessages: Message[] = []
+      let syntheticTimestamp = Date.now()
+      for (const message of messages) {
+        if (message.role === 'system') continue
+        if (message.role === 'user') {
+          piMessages.push({
+            role: 'user',
+            content: message.content,
+            timestamp: syntheticTimestamp++,
+          } satisfies PiUserMessage)
+        } else if (message.role === 'assistant') {
+          piMessages.push({
+            role: 'assistant',
+            content: [{ type: 'text', text: message.content }],
+            api: model.api,
+            provider: model.provider,
+            model: model.id,
+            usage: {
+              input: 0,
+              output: 0,
+              cacheRead: 0,
+              cacheWrite: 0,
+              totalTokens: 0,
+              cost: {
+                input: 0,
+                output: 0,
+                cacheRead: 0,
+                cacheWrite: 0,
+                total: 0,
               },
-            })
-          } else {
-            console.info('[agent.tool.result]', {
-              runId,
-              toolCallId: part.toolCallId,
-              toolName: part.toolName,
-              state: 'result',
-              outputPreview: stringifyPreview(part.result),
-            })
-            options?.onEvent?.({
-              kind: 'agent.query.tool.complete',
-              payload: {
-                toolCallId: part.toolCallId,
-                toolName: part.toolName,
-                state: 'result',
-                inputPreview,
-                outputPreview: stringifyPreview(part.result),
-                result: part.result,
-                startedAt: trace?.startedAt,
-                finishedAt,
-              },
-            })
-          }
-          continue
-        }
-
-        if (part.type === 'error') {
-          throw (part.error instanceof Error ? part.error : new Error('Agent stream part error'))
+            },
+            stopReason: 'stop',
+            timestamp: syntheticTimestamp++,
+          } satisfies PiAssistantMessage)
         }
       }
 
-      const answer = fullText.trim() || (
+      const agent = new Agent({
+        initialState: {
+          systemPrompt,
+          model,
+          tools: agentTools,
+          messages: piMessages,
+        },
+        convertToLlm: (agentMessages: AgentMessage[]): Message[] => {
+          return agentMessages.filter((message): message is Message =>
+            typeof message === 'object'
+            && message !== null
+            && 'role' in message
+            && (
+              message.role === 'user'
+              || message.role === 'assistant'
+              || message.role === 'toolResult'
+            ),
+          )
+        },
+        getApiKey: async () => apiKey,
+        toolExecution: 'parallel',
+        beforeToolCall: async ({ toolCall, args }) => {
+          console.info('[pi-agent.beforeToolCall]', {
+            toolCallId: toolCall.id,
+            toolName: toolCall.name,
+            argsPreview: stringifyPreview(args),
+          })
+          return undefined
+        },
+      })
+
+      let fullText = ''
+      const toolTimestamps = new Map<string, number>()
+      let hasToolEvent = false
+      let modelErrorMessage: string | null = null
+
+      agent.subscribe((event: AgentEvent) => {
+        switch (event.type) {
+          case 'message_update': {
+            const aEvent = event.assistantMessageEvent
+            if (aEvent.type === 'text_delta') {
+              fullText += aEvent.delta
+              options?.onEvent?.({
+                kind: 'agent.query.delta',
+                payload: {
+                  delta: aEvent.delta,
+                  fullText,
+                },
+              })
+            } else if (aEvent.type === 'toolcall_start') {
+              hasToolEvent = true
+              const partialCall = aEvent.partial.content[aEvent.contentIndex]
+              const toolName = partialCall?.type === 'toolCall' ? partialCall.name : 'unknown'
+              const toolCallId = partialCall?.type === 'toolCall' ? partialCall.id : `idx-${aEvent.contentIndex}`
+              toolTimestamps.set(toolCallId, Date.now())
+              options?.onEvent?.({
+                kind: 'agent.query.tool.start',
+                payload: {
+                  toolCallId,
+                  toolName,
+                  state: 'input-streaming',
+                  inputPreview: '',
+                  startedAt: Date.now(),
+                },
+              })
+            } else if (aEvent.type === 'toolcall_delta') {
+              hasToolEvent = true
+              const partialCall = aEvent.partial.content[aEvent.contentIndex]
+              const toolName = partialCall?.type === 'toolCall' ? partialCall.name : 'unknown'
+              const toolCallId = partialCall?.type === 'toolCall' ? partialCall.id : `idx-${aEvent.contentIndex}`
+              const argsPreview = partialCall?.type === 'toolCall'
+                ? stringifyPreview(partialCall.arguments ?? {})
+                : ''
+              options?.onEvent?.({
+                kind: 'agent.query.tool.delta',
+                payload: {
+                  toolCallId,
+                  toolName,
+                  state: 'input-streaming',
+                  delta: aEvent.delta,
+                  inputPreview: argsPreview,
+                  startedAt: toolTimestamps.get(toolCallId),
+                },
+              })
+            } else if (aEvent.type === 'toolcall_end') {
+              hasToolEvent = true
+              const call = aEvent.toolCall
+              options?.onEvent?.({
+                kind: 'agent.query.tool.start',
+                payload: {
+                  toolCallId: call.id,
+                  toolName: call.name,
+                  state: 'input-available',
+                  inputPreview: stringifyPreview(call.arguments),
+                  startedAt: toolTimestamps.get(call.id),
+                },
+              })
+            }
+            break
+          }
+          case 'tool_execution_end': {
+            hasToolEvent = true
+            const startedAt = toolTimestamps.get(event.toolCallId)
+            const finishedAt = Date.now()
+
+            if (event.isError) {
+              const errorMessage = event.result?.content?.[0]?.type === 'text'
+                ? event.result.content[0].text
+                : 'Tool execution failed'
+              options?.onEvent?.({
+                kind: 'agent.query.tool.error',
+                payload: {
+                  toolCallId: event.toolCallId,
+                  toolName: event.toolName,
+                  state: 'error',
+                  inputPreview: '',
+                  startedAt,
+                  finishedAt,
+                  error: {
+                    code: 'AGENT_TOOL_FAILED',
+                    message: errorMessage,
+                  },
+                },
+              })
+            } else {
+              const outputPreview = event.result?.content?.[0]?.type === 'text'
+                ? limitPreview(event.result.content[0].text)
+                : ''
+              options?.onEvent?.({
+                kind: 'agent.query.tool.complete',
+                payload: {
+                  toolCallId: event.toolCallId,
+                  toolName: event.toolName,
+                  state: 'result',
+                  inputPreview: '',
+                  outputPreview,
+                  result: event.result,
+                  startedAt,
+                  finishedAt,
+                },
+              })
+            }
+            break
+          }
+          case 'agent_start':
+          case 'agent_end':
+          case 'turn_start':
+          case 'message_start':
+          case 'tool_execution_start':
+          case 'tool_execution_update':
+            break
+          case 'message_end':
+            modelErrorMessage = extractAssistantErrorMessage(event.message) ?? modelErrorMessage
+            break
+          case 'turn_end':
+            modelErrorMessage = extractAssistantErrorMessage(event.message) ?? modelErrorMessage
+            break
+        }
+      })
+
+      let abortHandler: (() => void) | null = null
+      if (options?.abortSignal) {
+        abortHandler = () => agent.abort()
+        options.abortSignal.addEventListener('abort', abortHandler, { once: true })
+      }
+
+      try {
+        await agent.continue()
+        await agent.waitForIdle()
+      } finally {
+        if (abortHandler) {
+          options?.abortSignal?.removeEventListener('abort', abortHandler)
+        }
+      }
+
+      if (modelErrorMessage) {
+        throw new Error(`MODEL_API_ERROR: ${modelErrorMessage}`)
+      }
+
+      const trimmedText = fullText.trim()
+      if (options?.skipKnowledgeRetrieval && !trimmedText && !hasToolEvent) {
+        throw new Error('MODEL_EMPTY_RESPONSE: No text delta or tool events were emitted.')
+      }
+      const answer = trimmedText || (
         options?.skipKnowledgeRetrieval
-          ? '未生成回答。'
+          ? ''
           : buildFallbackAnswer(question, ranked)
       )
       this.persistCitations(runId, citations)
@@ -499,225 +547,6 @@ export class AgentQueryEngine {
         message,
       })
       throw error
-    }
-  }
-
-  private buildTools(roots: string[]) {
-    const readTool = tool({
-      description: 'Read UTF-8 text files in workspace. Supports optional line range.',
-      parameters: jsonSchema<{
-        path: string
-        startLine?: number
-        endLine?: number
-      }>({
-        type: 'object',
-        properties: {
-          path: { type: 'string', description: 'Absolute or workspace-relative path.' },
-          startLine: { type: 'number', minimum: 1 },
-          endLine: { type: 'number', minimum: 1 },
-        },
-        required: ['path'],
-        additionalProperties: false,
-      }),
-      execute: async (args) => {
-        const resolved = normalizePath(args.path)
-        if (!isPathWithinRoots(resolved, roots)) {
-          throw new Error('Path is outside workspace.')
-        }
-        const stat = fs.statSync(resolved)
-        if (!stat.isFile()) {
-          throw new Error('Path is not a file.')
-        }
-        if (stat.size > MAX_TOOL_FILE_BYTES) {
-          throw new Error('File is too large for read tool.')
-        }
-        const content = fs.readFileSync(resolved, 'utf8')
-        const lines = content.split(/\r?\n/g)
-        const startLine = Math.max(1, Math.floor(args.startLine ?? 1))
-        const endLine = Math.max(startLine, Math.floor(args.endLine ?? lines.length))
-        const selected = lines.slice(startLine - 1, endLine)
-        return {
-          path: toReadableFilePath(resolved, roots),
-          startLine,
-          endLine: Math.min(endLine, lines.length),
-          content: selected.join('\n'),
-        }
-      },
-    })
-
-    const globTool = tool({
-      description: 'Find files by glob pattern in workspace.',
-      parameters: jsonSchema<{
-        pattern: string
-        rootPath?: string
-        maxResults?: number
-      }>({
-        type: 'object',
-        properties: {
-          pattern: { type: 'string', description: 'Glob pattern like **/*.ts or src/**/*.tsx' },
-          rootPath: { type: 'string' },
-          maxResults: { type: 'number', minimum: 1, maximum: 500 },
-        },
-        required: ['pattern'],
-        additionalProperties: false,
-      }),
-      execute: async (args) => {
-        const root = normalizePath(args.rootPath ?? process.cwd())
-        if (!isPathWithinRoots(root, roots)) {
-          throw new Error('rootPath is outside workspace.')
-        }
-        const pattern = args.pattern.trim()
-        if (!pattern) throw new Error('pattern is required.')
-        const maxResults = Math.min(500, Math.max(1, Math.floor(args.maxResults ?? 100)))
-        const matcher = globPatternToRegExp(pattern)
-        const files: string[] = []
-        const stack = [root]
-        let scanned = 0
-
-        while (stack.length > 0 && files.length < maxResults && scanned < MAX_SEARCH_FILES) {
-          const current = stack.pop()
-          if (!current) break
-          const entries = fs.readdirSync(current, { withFileTypes: true })
-          for (const entry of entries) {
-            if (entry.name.startsWith('.')) continue
-            const fullPath = path.join(current, entry.name)
-            scanned += 1
-            if (entry.isDirectory()) {
-              stack.push(fullPath)
-              continue
-            }
-            if (!entry.isFile()) continue
-
-            const relative = toReadableFilePath(fullPath, [root])
-            if (matcher.test(relative.replaceAll(path.sep, '/'))) {
-              files.push(toReadableFilePath(fullPath, roots))
-              if (files.length >= maxResults) break
-            }
-          }
-        }
-
-        return {
-          pattern,
-          rootPath: toReadableFilePath(root, roots),
-          files,
-        }
-      },
-    })
-
-    const rgTool = tool({
-      description: 'Search file content by JavaScript regular expression in workspace.',
-      parameters: jsonSchema<{
-        pattern: string
-        rootPath?: string
-        maxResults?: number
-        caseInsensitive?: boolean
-      }>({
-        type: 'object',
-        properties: {
-          pattern: { type: 'string' },
-          rootPath: { type: 'string' },
-          maxResults: { type: 'number', minimum: 1, maximum: 500 },
-          caseInsensitive: { type: 'boolean' },
-        },
-        required: ['pattern'],
-        additionalProperties: false,
-      }),
-      execute: async (args) => {
-        const root = normalizePath(args.rootPath ?? process.cwd())
-        if (!isPathWithinRoots(root, roots)) {
-          throw new Error('rootPath is outside workspace.')
-        }
-        const flags = args.caseInsensitive ? 'i' : undefined
-        const regex = new RegExp(args.pattern, flags)
-        const maxResults = Math.min(500, Math.max(1, Math.floor(args.maxResults ?? MAX_SEARCH_RESULTS)))
-        const matches: Array<{ path: string; line: number; content: string }> = []
-        const stack = [root]
-        let scanned = 0
-
-        while (stack.length > 0 && matches.length < maxResults && scanned < MAX_SEARCH_FILES) {
-          const current = stack.pop()
-          if (!current) break
-          const entries = fs.readdirSync(current, { withFileTypes: true })
-          for (const entry of entries) {
-            if (entry.name.startsWith('.')) continue
-            const fullPath = path.join(current, entry.name)
-            scanned += 1
-            if (entry.isDirectory()) {
-              stack.push(fullPath)
-              continue
-            }
-            if (!entry.isFile()) continue
-
-            const stat = fs.statSync(fullPath)
-            if (stat.size > MAX_TOOL_FILE_BYTES) continue
-
-            const content = fs.readFileSync(fullPath, 'utf8')
-            const lines = content.split(/\r?\n/g)
-            let fileMatches = 0
-            for (let i = 0; i < lines.length; i += 1) {
-              if (!regex.test(lines[i])) continue
-              matches.push({
-                path: toReadableFilePath(fullPath, roots),
-                line: i + 1,
-                content: lines[i],
-              })
-              fileMatches += 1
-              if (fileMatches >= MAX_FILE_MATCHES || matches.length >= maxResults) break
-            }
-          }
-        }
-
-        return {
-          pattern: args.pattern,
-          rootPath: toReadableFilePath(root, roots),
-          matches,
-        }
-      },
-    })
-
-    const webFetchTool = tool({
-      description: 'Fetch a web page over HTTPS and return trimmed plain text.',
-      parameters: jsonSchema<{
-        url: string
-        maxChars?: number
-      }>({
-        type: 'object',
-        properties: {
-          url: { type: 'string', description: 'HTTP or HTTPS URL' },
-          maxChars: { type: 'number', minimum: 500, maximum: 20000 },
-        },
-        required: ['url'],
-        additionalProperties: false,
-      }),
-      execute: async (args) => {
-        const url = new URL(args.url)
-        if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-          throw new Error('Only http/https URLs are allowed.')
-        }
-        const response = await fetch(url.toString(), {
-          method: 'GET',
-          headers: {
-            'User-Agent': 'Doiy-Agent/1.0',
-          },
-        })
-        if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`)
-        }
-        const text = await response.text()
-        const maxChars = Math.min(20000, Math.max(500, Math.floor(args.maxChars ?? 5000)))
-        return {
-          url: url.toString(),
-          status: response.status,
-          content: text.slice(0, maxChars),
-        }
-      },
-    })
-
-    return {
-      read: readTool,
-      glob: globTool,
-      rg: rgTool,
-      web_fetch: webFetchTool,
     }
   }
 

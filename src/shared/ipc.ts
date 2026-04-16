@@ -237,11 +237,13 @@ export type AnnotationAnchorRelocatedPayload = {
 }
 
 export type ProviderSettings = {
+  providerName: string
   baseUrl: string
   hasToken: boolean
 }
 
 export type UpdateProviderSettingsInput = {
+  providerName?: string
   baseUrl: string
   token?: string
 }

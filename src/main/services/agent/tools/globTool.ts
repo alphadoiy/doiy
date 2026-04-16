@@ -1,0 +1,64 @@
+import fs from 'node:fs'
+import path from 'node:path'
+import { Type } from '@mariozechner/pi-ai'
+import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
+import { normalizePath, toReadableFilePath, isPathWithinRoots } from './pathUtils'
+
+const MAX_SEARCH_FILES = 4000
+
+function globPatternToRegExp(pattern: string): RegExp {
+  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+  const withGlob = escaped
+    .replaceAll('\\*\\*', '::DOUBLE_STAR::')
+    .replaceAll('\\*', '[^/]*')
+    .replaceAll('\\?', '[^/]')
+    .replaceAll('::DOUBLE_STAR::', '.*')
+  return new RegExp(`^${withGlob}$`)
+}
+
+export function createGlobTool(roots: string[]): AgentTool {
+  return {
+    name: 'glob',
+    label: 'Find Files',
+    description: 'Find files by glob pattern in workspace.',
+    parameters: Type.Object({
+      pattern: Type.String({ description: 'Glob pattern like **/*.ts or src/**/*.tsx' }),
+      rootPath: Type.Optional(Type.String()),
+      maxResults: Type.Optional(Type.Number({ minimum: 1, maximum: 500 })),
+    }),
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
+      const params = rawParams as { pattern: string; rootPath?: string; maxResults?: number }
+      const root = normalizePath(params.rootPath ?? process.cwd())
+      if (!isPathWithinRoots(root, roots)) throw new Error('rootPath is outside workspace.')
+      const pattern = params.pattern.trim()
+      if (!pattern) throw new Error('pattern is required.')
+
+      const maxResults = Math.min(500, Math.max(1, Math.floor(params.maxResults ?? 100)))
+      const matcher = globPatternToRegExp(pattern)
+      const files: string[] = []
+      const stack = [root]
+      let scanned = 0
+
+      while (stack.length > 0 && files.length < maxResults && scanned < MAX_SEARCH_FILES) {
+        const current = stack.pop()
+        if (!current) break
+        const entries = fs.readdirSync(current, { withFileTypes: true })
+        for (const entry of entries) {
+          if (entry.name.startsWith('.')) continue
+          const fullPath = path.join(current, entry.name)
+          scanned += 1
+          if (entry.isDirectory()) { stack.push(fullPath); continue }
+          if (!entry.isFile()) continue
+          const relative = toReadableFilePath(fullPath, [root])
+          if (matcher.test(relative.replaceAll(path.sep, '/'))) {
+            files.push(toReadableFilePath(fullPath, roots))
+            if (files.length >= maxResults) break
+          }
+        }
+      }
+
+      const result = { pattern, rootPath: toReadableFilePath(root, roots), files }
+      return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result }
+    },
+  }
+}

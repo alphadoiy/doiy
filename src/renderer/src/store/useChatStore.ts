@@ -71,6 +71,43 @@ function mergeMessage(list: ChatMessage[], message: ChatMessage): ChatMessage[] 
   return next
 }
 
+function hasVisibleParts(message: ChatMessage): boolean {
+  return message.parts.some((part) => {
+    if (part.type === 'text' || part.type === 'thinking') {
+      return part.text.trim().length > 0
+    }
+    return true
+  })
+}
+
+function mergeMessagePreservingProgress(list: ChatMessage[], incoming: ChatMessage): ChatMessage[] {
+  const idx = list.findIndex((item) => item.id === incoming.id)
+  if (idx < 0) {
+    return [...list, incoming]
+  }
+
+  const existing = list[idx]
+  const shouldKeepExisting =
+    existing.updatedAt > incoming.updatedAt
+    || (hasVisibleParts(existing) && !hasVisibleParts(incoming))
+
+  const next = [...list]
+  next[idx] = shouldKeepExisting ? existing : incoming
+  return next
+}
+
+function makeStreamingAssistantMessage(sessionId: string, messageId: string, timestamp: number): ChatMessage {
+  return {
+    id: messageId,
+    sessionId,
+    role: 'assistant',
+    parts: [],
+    status: 'streaming',
+    createdAt: timestamp,
+    updatedAt: timestamp,
+  }
+}
+
 function replaceLastTypedPart(
   parts: ChatMessagePart[],
   partType: 'text' | 'thinking',
@@ -153,8 +190,8 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
 
       if (event.kind === 'chat.stream.started') {
         const e = event as ChatStreamEvent<'chat.stream.started'>
-        const nextMessages = mergeMessage(
-          mergeMessage(messages, e.payload.userMessage),
+        const nextMessages = mergeMessagePreservingProgress(
+          mergeMessagePreservingProgress(messages, e.payload.userMessage),
           e.payload.assistantMessage,
         )
 
@@ -178,17 +215,19 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       if (event.kind === 'chat.stream.delta') {
         const e = event as ChatStreamEvent<'chat.stream.delta'>
         const idx = messages.findIndex((item) => item.id === event.messageId)
-        if (idx < 0) return {}
-
-        const target = messages[idx]
+        const target = idx >= 0
+          ? messages[idx]
+          : makeStreamingAssistantMessage(event.sessionId, event.messageId, event.timestamp)
         const updated: ChatMessage = {
           ...target,
           status: 'streaming',
           parts: replaceLastTypedPart(target.parts, e.payload.partType, e.payload.fullText, e.payload.delta),
           updatedAt: event.timestamp,
         }
-        const nextMessages = [...messages]
-        nextMessages[idx] = updated
+        const nextMessages = idx >= 0 ? [...messages] : [...messages, updated]
+        if (idx >= 0) {
+          nextMessages[idx] = updated
+        }
 
         return {
           messagesBySession: {
@@ -202,16 +241,19 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       if (event.kind === 'chat.stream.tool') {
         const e = event as ChatStreamEvent<'chat.stream.tool'>
         const idx = messages.findIndex((item) => item.id === event.messageId)
-        if (idx < 0) return {}
-        const target = messages[idx]
+        const target = idx >= 0
+          ? messages[idx]
+          : makeStreamingAssistantMessage(event.sessionId, event.messageId, event.timestamp)
         const updated: ChatMessage = {
           ...target,
           status: 'streaming',
           parts: upsertToolPart(target.parts, e.payload),
           updatedAt: event.timestamp,
         }
-        const nextMessages = [...messages]
-        nextMessages[idx] = updated
+        const nextMessages = idx >= 0 ? [...messages] : [...messages, updated]
+        if (idx >= 0) {
+          nextMessages[idx] = updated
+        }
 
         return {
           messagesBySession: {
@@ -519,8 +561,8 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         currentSessionId: result.data.session.id,
         messagesBySession: {
           ...state.messagesBySession,
-          [result.data.session.id]: mergeMessage(
-            mergeMessage(state.messagesBySession[result.data.session.id] ?? [], result.data.userMessage),
+          [result.data.session.id]: mergeMessagePreservingProgress(
+            mergeMessagePreservingProgress(state.messagesBySession[result.data.session.id] ?? [], result.data.userMessage),
             result.data.assistantMessage,
           ),
         },
