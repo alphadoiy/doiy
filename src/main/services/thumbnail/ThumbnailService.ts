@@ -2,6 +2,7 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { pathToFileURL } from 'node:url'
 import { createCanvas, GlobalFonts } from '@napi-rs/canvas'
+import sharp from 'sharp'
 import { BrowserWindow } from 'electron'
 import type { App } from 'electron'
 import { lexicalJsonToMarkdown } from '@/shared/editor/config'
@@ -14,6 +15,10 @@ import { THUMBNAIL_CONFIG } from '@/shared/config'
 
 const THUMBNAILS_DIR = 'thumbnails'
 const MAX_CONCURRENT = 2
+const WEB_SNAPSHOT_WINDOW_WIDTH = 1280
+const WEB_SNAPSHOT_WINDOW_HEIGHT = 800
+const WEB_SNAPSHOT_TIMEOUT_MS = 15000
+const WEB_SNAPSHOT_SETTLE_MS = 1200
 interface ThumbnailDocumentRow {
   storage_path: string
   file_type: SupportedFileType
@@ -77,6 +82,22 @@ export function addToQueue(documentId: string): void {
   if (!isProcessing) {
     processQueue()
   }
+}
+
+export function enqueuePendingThumbnails(): void {
+  const db = getDatabase()
+  const rows = db
+    .prepare(`
+      SELECT id
+      FROM documents
+      WHERE thumbnail_status IS NULL
+         OR thumbnail_status = 'pending'
+    `)
+    .all() as Array<{ id: string }>
+
+  rows.forEach(({ id }) => {
+    addToQueue(id)
+  })
 }
 
 async function processQueue(): Promise<void> {
@@ -154,10 +175,90 @@ function notifyThumbnailStatusChanged(
 async function generateThumbnailByType(sourcePath: string, fileType: SupportedFileType, outputPath: string): Promise<void> {
   if (fileType === 'pdf') {
     await generatePdfThumbnail(sourcePath, outputPath)
-  } else if (fileType === 'md' || fileType === 'web') {
+  } else if (fileType === 'web') {
+    await generateWebThumbnail(sourcePath, outputPath)
+  } else if (fileType === 'md') {
     await generateMdThumbnail(sourcePath, outputPath)
   } else {
     throw new Error(`Unsupported file type: ${fileType}`)
+  }
+}
+
+function extractFirstAbsoluteUrl(content: string): string | null {
+  const match = content.match(/https?:\/\/[^\s)]+/)
+  return match?.[0] ?? null
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms)
+  })
+}
+
+async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
+  let timeoutId: NodeJS.Timeout | null = null
+  try {
+    const timeoutPromise = new Promise<never>((_, reject) => {
+      timeoutId = setTimeout(() => {
+        reject(new Error(`${label} timed out after ${timeoutMs}ms`))
+      }, timeoutMs)
+    })
+    return await Promise.race([promise, timeoutPromise])
+  } finally {
+    if (timeoutId) {
+      clearTimeout(timeoutId)
+    }
+  }
+}
+
+async function generateWebThumbnail(mdPath: string, outputPath: string): Promise<void> {
+  const content = fs.readFileSync(mdPath, 'utf-8')
+  const rawUrl = extractFirstAbsoluteUrl(content)
+  if (!rawUrl) {
+    throw new Error('WEB_DOCUMENT_URL_NOT_FOUND')
+  }
+
+  const url = new URL(rawUrl)
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
+    throw new Error(`Unsupported web url protocol: ${url.protocol}`)
+  }
+
+  const win = new BrowserWindow({
+    show: false,
+    width: WEB_SNAPSHOT_WINDOW_WIDTH,
+    height: WEB_SNAPSHOT_WINDOW_HEIGHT,
+    backgroundColor: '#ffffff',
+    webPreferences: {
+      sandbox: true
+    }
+  })
+
+  try {
+    await withTimeout(
+      win.loadURL(url.toString(), {
+        userAgent:
+          'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36'
+      }),
+      WEB_SNAPSHOT_TIMEOUT_MS,
+      'Web page load'
+    )
+    await delay(WEB_SNAPSHOT_SETTLE_MS)
+    const image = await withTimeout(win.webContents.capturePage(), 5000, 'Web snapshot')
+    const buffer = await sharp(image.toPNG())
+      .resize(THUMBNAIL_CONFIG.WIDTH, THUMBNAIL_CONFIG.HEIGHT, {
+        fit: 'cover',
+        position: 'top'
+      })
+      .png()
+      .toBuffer()
+    fs.writeFileSync(outputPath, buffer)
+  } catch (error) {
+    console.warn('[ThumbnailService] Web snapshot failed, fallback to markdown thumbnail:', error)
+    await generateMdThumbnailFromContent(content, outputPath)
+  } finally {
+    if (!win.isDestroyed()) {
+      win.destroy()
+    }
   }
 }
 

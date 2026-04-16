@@ -421,6 +421,8 @@ export function createDocumentFromWebLink(folderId: string, url: string): Docume
     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
   `).run(id, originalName, 'web', stats.size, storagePath, folderId, now, now)
 
+  addThumbnailToQueue(id)
+
   return {
     id,
     originalName,

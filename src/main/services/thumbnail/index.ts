@@ -1,6 +1,7 @@
 export {
   initThumbnailService,
   addToQueue,
+  enqueuePendingThumbnails,
   generateThumbnail,
   getThumbnailPath,
   thumbnailExists,

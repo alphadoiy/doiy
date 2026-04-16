@@ -6,7 +6,7 @@ import { registerIpc } from './ipc'
 import { initDatabase, closeDatabase } from './services/database'
 import { initFileStorage } from './services/files'
 import { ensureDefaultFolders } from './services/knowledge'
-import { initThumbnailService } from './services/thumbnail'
+import { enqueuePendingThumbnails, initThumbnailService } from './services/thumbnail'
 import { initAgentServices, stopAgentServices } from './services/agent'
 import { stopChatServices } from './services/chat'
 
@@ -35,6 +35,7 @@ app.whenReady().then(() => {
   initThumbnailService(app)
   initAgentServices(app)
   ensureDefaultFolders()
+  enqueuePendingThumbnails()
 
   createMainWindow(app, getWindowBootstrapOptions())
   registerIpc(ipcMain, app)
