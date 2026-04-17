@@ -85,7 +85,7 @@ export default function DocumentViewer({ documentId }: DocumentViewerProps) {
       </header>
 
       {/* Content area */}
-      <div className="flex-1 min-h-0 overflow-hidden">
+      <div className="flex-1 min-h-0 overflow-hidden flex flex-col">
         {fileType === "pdf" ? (
           <PdfViewer
             content={content as ArrayBuffer}
