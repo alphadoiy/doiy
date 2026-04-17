@@ -21,6 +21,15 @@
   border-radius: 3px;
 }
 
+.kb-agent-history::-webkit-scrollbar {
+  width: 6px;
+}
+
+.kb-agent-history::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.08);
+  border-radius: 3px;
+}
+
 /* ── Animations (no Tailwind utility for @keyframes) ── */
 
 @keyframes tree-expand {

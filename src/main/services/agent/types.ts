@@ -22,8 +22,12 @@ export interface AgentError {
 }
 
 export interface AgentCitation {
+  chunkId?: string
   documentId: string
   documentName?: string
+  startOffset?: number
+  endOffset?: number
+  offsetScope?: 'document' | 'region'
   page?: number
   paragraph?: number
   quote?: string

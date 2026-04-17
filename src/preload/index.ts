@@ -35,9 +35,12 @@ import type {
   DeleteChatSessionResult,
   DocumentContentResult,
   DocumentDeleteResult,
+  DocumentIndexStatusChangedPayload,
+  DocumentIndexStatusResult,
   DocumentListResult,
   DocumentResult,
   DocumentsResult,
+  EmbeddingSettingsResult,
   FolderDeleteResult,
   FolderListResult,
   FolderResult,
@@ -55,6 +58,7 @@ import type {
   RenameChatSessionResult,
   ReanchorNoteInput,
   SaveChatModelSettingsResult,
+  SaveEmbeddingSettingsResult,
   SaveProviderSettingsResult,
   StartAgentJobInput,
   StartAgentQueryStreamInput,
@@ -65,10 +69,12 @@ import type {
   TabCreateResult,
   TabResult,
   ThumbnailPathResult,
+  ThumbnailRegenerateResult,
   ThumbnailStatusChangedPayload,
   TwitterImportPrepareResult,
   UpdateAnnotationStatusInput,
   UpdateChatModelSettingsInput,
+  UpdateEmbeddingSettingsInput,
   UpdateNoteInput,
   UpdateProviderSettingsInput,
   WindowControlAction,
@@ -137,10 +143,25 @@ const api: WorkbenchApi = {
     ipcRenderer.invoke(IPC_CHANNELS.knowledgePrepareTwitterImport, { url }),
   openWebDocument: (documentId: string): Promise<IpcResponse<OpenWebDocumentResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.knowledgeOpenWebDocument, { documentId }),
+  getDocumentIndexStatus: (documentId: string): Promise<IpcResponse<DocumentIndexStatusResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeGetDocumentIndexStatus, { documentId }),
+  onDocumentIndexStatusChanged: (
+    listener: (payload: DocumentIndexStatusChangedPayload) => void
+  ): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: DocumentIndexStatusChangedPayload) => {
+      listener(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.knowledgeDocumentIndexStatusChanged, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.knowledgeDocumentIndexStatusChanged, handler)
+    }
+  },
 
   // Thumbnails API
   getThumbnailPath: (documentId: string): Promise<IpcResponse<ThumbnailPathResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.getThumbnailPath, { documentId }),
+  regenerateThumbnail: (documentId: string): Promise<IpcResponse<ThumbnailRegenerateResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.regenerateThumbnail, { documentId }),
   onThumbnailStatusChanged: (
     listener: (payload: ThumbnailStatusChangedPayload) => void
   ): (() => void) => {
@@ -209,6 +230,10 @@ const api: WorkbenchApi = {
     ipcRenderer.invoke(IPC_CHANNELS.settingsGetChatModel),
   saveChatModelSettings: (input: UpdateChatModelSettingsInput): Promise<IpcResponse<SaveChatModelSettingsResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.settingsSaveChatModel, input),
+  getEmbeddingSettings: (): Promise<IpcResponse<EmbeddingSettingsResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.settingsGetEmbedding),
+  saveEmbeddingSettings: (input: UpdateEmbeddingSettingsInput): Promise<IpcResponse<SaveEmbeddingSettingsResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.settingsSaveEmbedding, input),
 
   // Chat API
   listChatSessions: (): Promise<IpcResponse<ListChatSessionsResult>> =>

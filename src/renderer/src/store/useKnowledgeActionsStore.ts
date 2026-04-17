@@ -4,8 +4,27 @@ import { useKnowledgeDataStore } from "./useKnowledgeDataStore";
 import { useKnowledgeNavigationStore } from "./useKnowledgeNavigationStore";
 import { useKnowledgeUIStore, type ViewMode } from "./useKnowledgeUIStore";
 import { useTabStore } from "./useTabStore";
-import { useAgentStore } from "./useAgentStore";
+import { useKnowledgeQueryStore } from "./useKnowledgeQueryStore";
 import { createDocumentFromNoteAndRefresh } from "./knowledgeDocumentActions";
+
+async function loadDocumentIndexStatuses(documents: Document[]): Promise<void> {
+  const api = window.workbench;
+  if (!api) return;
+
+  const entries = await Promise.all(documents.map(async (document) => {
+    try {
+      const res = await api.getDocumentIndexStatus(document.id);
+      return [document.id, res.ok ? res.data.status : null] as const;
+    } catch {
+      return [document.id, null] as const;
+    }
+  }));
+
+  useKnowledgeDataStore.setState({
+    documentIndexStatusMap: Object.fromEntries(entries),
+  });
+}
+
 interface KnowledgeActions {
   loadFolders: () => Promise<void>;
   loadDocuments: (folderId: string) => Promise<void>;
@@ -33,6 +52,7 @@ interface KnowledgeActions {
   openWebDocument: (documentId: string) => Promise<void>;
 
   getThumbnailDataUrl: (documentId: string) => Promise<string | null>;
+  regenerateThumbnail: (documentId: string) => Promise<void>;
 
   submitQuery: (text: string) => void;
 }
@@ -105,6 +125,7 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
       const res = await api.listDocuments(folderId);
       if (res.ok) {
         useKnowledgeDataStore.setState({ documents: res.data.documents });
+        await loadDocumentIndexStatuses(res.data.documents);
       }
     } catch (e) {
       console.error("[useKnowledgeActionsStore] loadDocuments error:", e);
@@ -116,7 +137,7 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
 
     useKnowledgeNavigationStore.setState({ currentFolderId: folderId });
     useKnowledgeUIStore.setState({ searchQuery: "" });
-    useKnowledgeDataStore.setState({ documents: [] });
+    useKnowledgeDataStore.setState({ documents: [], documentIndexStatusMap: {} });
 
     if (pushHistory) {
       const newHistory = history.slice(0, historyIndex + 1);
@@ -136,7 +157,7 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
 
     useKnowledgeNavigationStore.setState({ historyIndex: newIndex, currentFolderId: folderId });
     useKnowledgeUIStore.setState({ searchQuery: "" });
-    useKnowledgeDataStore.setState({ documents: [] });
+    useKnowledgeDataStore.setState({ documents: [], documentIndexStatusMap: {} });
 
     void get().loadDocuments(folderId);
   },
@@ -150,7 +171,7 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
 
     useKnowledgeNavigationStore.setState({ historyIndex: newIndex, currentFolderId: folderId });
     useKnowledgeUIStore.setState({ searchQuery: "" });
-    useKnowledgeDataStore.setState({ documents: [] });
+    useKnowledgeDataStore.setState({ documents: [], documentIndexStatusMap: {} });
 
     void get().loadDocuments(folderId);
   },
@@ -439,6 +460,27 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
     }
   },
 
+  regenerateThumbnail: async (documentId: string) => {
+    const api = window.workbench;
+    if (!api) return;
+
+    try {
+      const res = await api.regenerateThumbnail(documentId);
+      if (!res.ok) {
+        useKnowledgeDataStore.setState({ error: res.error.message });
+        return;
+      }
+
+      const { currentFolderId } = useKnowledgeNavigationStore.getState();
+      if (currentFolderId) {
+        await get().loadDocuments(currentFolderId);
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Unknown error";
+      useKnowledgeDataStore.setState({ error: msg });
+    }
+  },
+
   submitQuery: (text: string) => {
     const trimmed = text.trim();
     if (!trimmed) return;
@@ -450,8 +492,7 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
       ? documents.map((document) => document.id)
       : undefined;
 
-    void useAgentStore.getState().query({
-      question: trimmed,
+    void useKnowledgeQueryStore.getState().submitPrompt(trimmed, {
       contextDocumentIds,
       mode: contextDocumentIds && contextDocumentIds.length > 0 ? "focused" : "global",
     });

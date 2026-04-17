@@ -1,8 +1,8 @@
-import { Folder as FolderIcon, FileText, Files } from "lucide-react";
+import { Folder as FolderIcon, FileText, Files, RefreshCw } from "lucide-react";
 import HypotrochoidLoader from "../ui/HypotrochoidLoader";
 import { useMemo, useState, useEffect } from "react";
 import type { Folder, Document } from "../../store";
-import { useKnowledgeActionsStore } from "../../store";
+import { useKnowledgeActionsStore, useKnowledgeDataStore } from "../../store";
 
 // ── Types ─────────────────────────────────────────────────────────────────────
 
@@ -60,6 +60,24 @@ function formatTimestamp(timestamp: number): string {
   return '刚刚';
 }
 
+function getIndexStatusLabel(status?: string | null): { text: string; color: string } | null {
+  switch (status) {
+    case "ready":
+      return { text: "已索引", color: "text-emerald-300" };
+    case "indexing":
+      return { text: "索引中", color: "text-sky-300" };
+    case "pending":
+    case "stale":
+      return { text: "待更新", color: "text-amber-300" };
+    case "failed":
+      return { text: "索引失败", color: "text-rose-300" };
+    case "skipped":
+      return { text: "未索引", color: "text-[var(--on-surface-variant)]" };
+    default:
+      return null;
+  }
+}
+
 // ── Component ─────────────────────────────────────────────────────────────────
 
 export default function KnowledgeCard({
@@ -74,6 +92,9 @@ export default function KnowledgeCard({
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
   const [thumbnailError, setThumbnailError] = useState(false);
   const getThumbnailDataUrl = useKnowledgeActionsStore((s) => s.getThumbnailDataUrl);
+  const regenerateThumbnail = useKnowledgeActionsStore((s) => s.regenerateThumbnail);
+  const indexStatusMap = useKnowledgeDataStore((s) => s.documentIndexStatusMap);
+  const [isRetryingThumbnail, setIsRetryingThumbnail] = useState(false);
 
   // Handle click - both folders and documents use single click
   const handleClick = () => {
@@ -107,6 +128,13 @@ export default function KnowledgeCard({
       });
   }, [doc, getThumbnailDataUrl]);
 
+  useEffect(() => {
+    if (!doc) return;
+    if (doc.thumbnailStatus !== "failed") {
+      setIsRetryingThumbnail(false);
+    }
+  }, [doc]);
+
   // Generate pseudo-random thumbnail lines for document cards (fallback)
   const thumbnailLines = useMemo(() => {
     if (isFolder || !doc) return [];
@@ -129,6 +157,8 @@ export default function KnowledgeCard({
   }, [isFolder, doc]);
 
   const displayName = isFolder ? folder!.name : doc!.originalName;
+  const indexStatus = doc ? indexStatusMap[doc.id] : null;
+  const indexStatusLabel = getIndexStatusLabel(indexStatus?.status);
   const meta = doc
     ? doc.fileType === "web"
       ? formatTimestamp(doc.createdAt)
@@ -137,7 +167,7 @@ export default function KnowledgeCard({
 
   // Determine thumbnail content
   const showRealThumbnail = thumbnailUrl && !thumbnailError;
-  const showGenerating = doc?.thumbnailStatus === "generating";
+  const showGenerating = doc?.thumbnailStatus === "pending" || doc?.thumbnailStatus === "generating" || isRetryingThumbnail;
   const showFailed = doc?.thumbnailStatus === "failed";
   // Thumbnail display strategy: object-cover + object-top to fill container, align to top
   const thumbnailImageClassName = "absolute inset-0 h-full w-full object-cover object-top";
@@ -192,11 +222,36 @@ export default function KnowledgeCard({
                 onError={() => setThumbnailError(true)}
               />
             ) : showGenerating ? (
-              <div className="absolute inset-0 flex flex-col items-center justify-center text-[var(--on-surface-variant)] opacity-60">
-                <HypotrochoidLoader size={24} className="gap-1" />
-                <span className="mt-1 text-[10px]">
+              <div
+                className="absolute inset-0 flex flex-col items-center justify-center text-[var(--on-surface-variant)]"
+                style={{
+                  background:
+                    "radial-gradient(circle at 30% 22%, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.02) 36%), linear-gradient(155deg, rgba(20,24,34,0.92) 0%, rgba(14,18,28,0.95) 100%)",
+                }}
+              >
+                <HypotrochoidLoader size={24} className="gap-1 text-[var(--on-surface)] opacity-80" />
+                <span className="mt-1 text-[10px] opacity-75">
                   生成中...
                 </span>
+              </div>
+            ) : showFailed ? (
+              <div className="absolute inset-0 flex items-center justify-center px-4">
+                <button
+                  type="button"
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--kb-border)] bg-[rgba(0,0,0,0.32)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--on-surface)] transition-colors hover:bg-[rgba(0,0,0,0.42)]"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    if (!doc || isRetryingThumbnail) return;
+                    setIsRetryingThumbnail(true);
+                    void regenerateThumbnail(doc.id);
+                  }}
+                  onContextMenu={(e) => e.stopPropagation()}
+                  aria-label="刷新缩略图"
+                  disabled={isRetryingThumbnail}
+                >
+                  <RefreshCw size={12} className={isRetryingThumbnail ? "animate-spin" : ""} />
+                  刷新缩略图
+                </button>
               </div>
             ) : (
               <div className="absolute inset-3 flex flex-col gap-[5px] opacity-35">
@@ -221,12 +276,17 @@ export default function KnowledgeCard({
             </div>
             <div className="flex items-center justify-between gap-2">
               {tagStyle && (
-                <span
-                  className="inline-flex items-center gap-[3px] rounded text-[11px] font-medium whitespace-nowrap"
-                  style={{ padding: "2px 6px", background: tagStyle.bg, color: tagStyle.text }}
-                >
-                  <FileText size={10} /> {tagStyle.label}
-                </span>
+                <div className="flex items-center gap-2">
+                  <span
+                    className="inline-flex items-center gap-[3px] rounded text-[11px] font-medium whitespace-nowrap"
+                    style={{ padding: "2px 6px", background: tagStyle.bg, color: tagStyle.text }}
+                  >
+                    <FileText size={10} /> {tagStyle.label}
+                  </span>
+                  {indexStatusLabel && (
+                    <span className={`text-[11px] ${indexStatusLabel.color}`}>{indexStatusLabel.text}</span>
+                  )}
+                </div>
               )}
               <span className="text-[11px] whitespace-nowrap text-[var(--on-surface-variant)] opacity-70">
                 {meta}

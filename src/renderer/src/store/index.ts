@@ -30,6 +30,13 @@ export {
 export {
   useKnowledgeActionsStore,
 } from "./useKnowledgeActionsStore";
+export {
+  useKnowledgeQueryStore,
+  selectKnowledgeQueryMessages,
+  selectKnowledgeQueryPanelExpanded,
+  selectKnowledgeQueryIsStreaming,
+  selectKnowledgeQueryError,
+} from "./useKnowledgeQueryStore";
 
 export {
   useAgentStore,
@@ -44,12 +51,14 @@ export {
   selectIsLoading as selectViewerIsLoading,
   selectError as selectViewerError,
   selectSelection,
+  selectCitationFocus,
   selectFileType,
 } from "./useDocumentViewerStore";
 export type {
   FileType,
   ViewerDocument,
   SelectionInfo,
+  CitationFocusTarget,
 } from "./useDocumentViewerStore";
 
 export {
@@ -97,12 +106,18 @@ export {
 export {
   useSettingsStore,
   selectSettingsBaseUrl,
+  selectSettingsEmbeddingBaseUrl,
+  selectSettingsEmbeddingDimensions,
+  selectSettingsEmbeddingHasToken,
+  selectSettingsEmbeddingModel,
+  selectSettingsEmbeddingTokenInput,
   selectSettingsTokenInput,
   selectSettingsHasToken,
   selectSettingsIsLoading,
   selectSettingsIsSaving,
   selectSettingsError,
   selectSettingsSavedAt,
+  selectSettingsModel,
 } from './useSettingsStore'
 
 export {

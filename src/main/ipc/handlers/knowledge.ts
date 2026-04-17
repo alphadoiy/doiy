@@ -26,6 +26,8 @@ import {
   type FolderWithChildren,
   type Document
 } from '../../services/knowledge'
+import { getRetrievalRepository, scheduleDocumentIngest } from '../../services/retrieval'
+import { getLogger } from '../../services/logging/LoggerService'
 
 // ── Payload Types ─────────────────────────────────────────────────────────────
 
@@ -103,9 +105,14 @@ interface OpenWebDocumentPayload {
   documentId: string
 }
 
+interface GetDocumentIndexStatusPayload {
+  documentId: string
+}
+
 // ── Handler Registration ──────────────────────────────────────────────────────
 
 export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
+  const logger = getLogger('ipc.knowledge')
   // ── Folder Handlers ──
 
   ipcMain.handle(IPC_CHANNELS.knowledgeListFolders, () => {
@@ -215,9 +222,16 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
 
       try {
         const documents = await openFileDialogAndUpload(payload.folderId)
+        logger.info({
+          folderId: payload.folderId,
+          documentCount: documents.length,
+          documentIds: documents.map((document) => document.id),
+        }, 'documents uploaded, scheduling ingest')
+        await Promise.all(documents.map((document) => scheduleDocumentIngest(document.id, 'upload')))
         return ok({ documents })
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'
+        logger.error({ folderId: payload.folderId, message: msg }, 'knowledge upload failed')
         return fail('UPLOAD_DOCUMENTS_FAILED', msg)
       }
     }
@@ -225,7 +239,7 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
 
   ipcMain.handle(
     IPC_CHANNELS.knowledgeUploadFromPaths,
-    (_event, payload?: UploadFromPathsPayload) => {
+    async (_event, payload?: UploadFromPathsPayload) => {
       if (!payload?.filePaths || !Array.isArray(payload.filePaths)) {
         return fail('INVALID_PAYLOAD', 'File paths array is required.')
       }
@@ -235,9 +249,17 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
 
       try {
         const documents = uploadDocuments(payload.filePaths, payload.folderId)
+        logger.info({
+          folderId: payload.folderId,
+          filePathCount: payload.filePaths.length,
+          documentCount: documents.length,
+          documentIds: documents.map((document) => document.id),
+        }, 'documents uploaded from paths, scheduling ingest')
+        await Promise.all(documents.map((document) => scheduleDocumentIngest(document.id, 'upload')))
         return ok({ documents })
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'
+        logger.error({ folderId: payload.folderId, message: msg }, 'knowledge upload from paths failed')
         return fail('UPLOAD_FROM_PATHS_FAILED', msg)
       }
     }
@@ -252,6 +274,9 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
 
       try {
         const success = deleteDocument(payload.documentId)
+        if (success) {
+          getRetrievalRepository().deleteDocumentArtifacts(payload.documentId)
+        }
         return ok({ success, documentId: payload.documentId })
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'
@@ -318,7 +343,7 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
 
   ipcMain.handle(
     IPC_CHANNELS.knowledgeCreateDocumentFromText,
-    (_event, payload?: CreateDocumentFromTextPayload) => {
+    async (_event, payload?: CreateDocumentFromTextPayload) => {
       if (!payload?.folderId) {
         return fail('INVALID_PAYLOAD', 'Folder ID is required.')
       }
@@ -331,6 +356,7 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
 
       try {
         const document = createDocumentFromText(payload.folderId, payload.originalName, payload.content)
+        await scheduleDocumentIngest(document.id, 'create')
         return ok({ document })
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'
@@ -341,7 +367,7 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
 
   ipcMain.handle(
     IPC_CHANNELS.knowledgeCreateDocumentFromNote,
-    (_event, payload?: CreateDocumentFromNotePayload) => {
+    async (_event, payload?: CreateDocumentFromNotePayload) => {
       if (!payload?.noteId) {
         return fail('INVALID_PAYLOAD', 'Note ID is required.')
       }
@@ -351,6 +377,7 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
 
       try {
         const document = createDocumentFromNote(payload.noteId, payload.folderId)
+        await scheduleDocumentIngest(document.id, 'create')
         return ok({ document })
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'
@@ -361,7 +388,7 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
 
   ipcMain.handle(
     IPC_CHANNELS.knowledgeCreateDocumentFromWebLink,
-    (_event, payload?: CreateDocumentFromWebLinkPayload) => {
+    async (_event, payload?: CreateDocumentFromWebLinkPayload) => {
       if (!payload?.folderId) {
         return fail('INVALID_PAYLOAD', 'Folder ID is required.')
       }
@@ -372,6 +399,7 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
       try {
         const parsed = new URL(payload.url)
         const document = createDocumentFromWebLink(payload.folderId, parsed.toString())
+        await scheduleDocumentIngest(document.id, 'create')
         return ok({ document })
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'
@@ -413,5 +441,21 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
       }
     }
   )
-}
 
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeGetDocumentIndexStatus,
+    (_event, payload?: GetDocumentIndexStatusPayload) => {
+      if (!payload?.documentId) {
+        return fail('INVALID_PAYLOAD', 'Document ID is required.')
+      }
+
+      try {
+        const status = getRetrievalRepository().getIndexStatus(payload.documentId)
+        return ok({ status })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('GET_DOCUMENT_INDEX_STATUS_FAILED', msg)
+      }
+    }
+  )
+}

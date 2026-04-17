@@ -7,6 +7,8 @@ import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin";
 import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
 import {
   $getRoot,
+  $createParagraphNode,
+  $createTextNode,
   KEY_ENTER_COMMAND,
   COMMAND_PRIORITY_HIGH,
 } from "lexical";
@@ -65,6 +67,48 @@ function SubmitBridgePlugin({
   return null;
 }
 
+function TextChangePlugin({
+  onTextChange,
+}: {
+  onTextChange?: (text: string) => void;
+}) {
+  const [editor] = useLexicalComposerContext();
+  useEffect(() => {
+    if (!onTextChange) return;
+    return editor.registerUpdateListener(({ editorState }) => {
+      editorState.read(() => {
+        onTextChange($getRoot().getTextContent());
+      });
+    });
+  }, [editor, onTextChange]);
+  return null;
+}
+
+function ReplaceTextPlugin({
+  request,
+}: {
+  request?: { id: number; text: string };
+}) {
+  const [editor] = useLexicalComposerContext();
+  const lastAppliedIdRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    if (!request) return;
+    if (lastAppliedIdRef.current === request.id) return;
+    lastAppliedIdRef.current = request.id;
+    editor.update(() => {
+      const root = $getRoot();
+      root.clear();
+      const paragraph = $createParagraphNode();
+      paragraph.append($createTextNode(request.text));
+      root.append(paragraph);
+    });
+    editor.focus();
+  }, [editor, request]);
+
+  return null;
+}
+
 // ── Stable module-level Lexical config ───────────────────────────────────────
 
 function onError(error: Error) {
@@ -92,6 +136,10 @@ export interface RichInputProps {
   autoFocus?: boolean;
   /** Callback when Enter is pressed (Shift+Enter for newline) */
   onSubmit?: (text: string) => void;
+  /** Callback when editor text changes */
+  onTextChange?: (text: string) => void;
+  /** One-shot replace editor content */
+  replaceTextRequest?: { id: number; text: string };
   /** Content rendered in the toolbar below the editor (left side) */
   toolbarLeft?: ReactNode;
   /** Content rendered in the toolbar below the editor (right side) */
@@ -120,6 +168,8 @@ export default function RichInput({
   paddingBottom = "8px",
   autoFocus = false,
   onSubmit,
+  onTextChange,
+  replaceTextRequest,
   toolbarLeft,
   toolbarRight,
   showToolbar,
@@ -194,6 +244,8 @@ export default function RichInput({
           {autoFocus && <AutoFocusPlugin />}
           <EnterKeyPlugin onSubmit={handleSubmit} />
           <SubmitBridgePlugin onSubmitRef={submitRef} />
+          <TextChangePlugin onTextChange={onTextChange} />
+          <ReplaceTextPlugin request={replaceTextRequest} />
         </div>
       </LexicalComposer>
 

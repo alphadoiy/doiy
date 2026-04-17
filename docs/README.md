@@ -22,6 +22,7 @@
 - [iterations/](./iterations/)
   - [2026-03](./iterations/2026-03/)
   - [2026-04](./iterations/2026-04/)
+  - [Embedding RAG 解析链路与可观测性（2026-04-16）](./iterations/2026-04/embedding-rag-parsing-and-observability-2026-04-16.md)
 
 ### 3) 归档层
 

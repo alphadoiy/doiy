@@ -17,6 +17,17 @@ export interface SelectionInfo {
   rect: DOMRect;
 }
 
+export interface CitationFocusTarget {
+  documentId: string;
+  startOffset?: number;
+  endOffset?: number;
+  offsetScope?: 'document' | 'region';
+  page?: number;
+  paragraph?: number;
+  quote?: string;
+  nonce: number;
+}
+
 interface DocumentViewerState {
   // Current document being viewed
   currentDocId: string | null;
@@ -30,6 +41,7 @@ interface DocumentViewerState {
 
   // Text selection
   selection: SelectionInfo | null;
+  citationFocus: CitationFocusTarget | null;
 }
 
 interface DocumentViewerActions {
@@ -40,6 +52,16 @@ interface DocumentViewerActions {
   // Selection operations
   setSelection: (selection: SelectionInfo | null) => void;
   clearSelection: () => void;
+  jumpToCitation: (input: {
+    documentId: string;
+    startOffset?: number;
+    endOffset?: number;
+    offsetScope?: 'document' | 'region';
+    page?: number;
+    paragraph?: number;
+    quote?: string;
+  }) => void;
+  clearCitationFocus: () => void;
 
   // Reset state
   reset: () => void;
@@ -55,6 +77,7 @@ const initialState: DocumentViewerState = {
   isLoading: false,
   error: null,
   selection: null,
+  citationFocus: null,
 };
 
 // ── Selectors ─────────────────────────────────────────────────────────────────
@@ -79,6 +102,9 @@ export const selectError = (s: DocumentViewerState): string | null =>
 
 export const selectSelection = (s: DocumentViewerState): SelectionInfo | null =>
   s.selection;
+
+export const selectCitationFocus = (s: DocumentViewerState): CitationFocusTarget | null =>
+  s.citationFocus;
 
 export const selectFileType = (s: DocumentViewerState): FileType | null =>
   s.document?.fileType ?? null;
@@ -145,6 +171,25 @@ export const useDocumentViewerStore = create<DocumentViewerState & DocumentViewe
 
     clearSelection: () => {
       set({ selection: null });
+    },
+
+    jumpToCitation: (input) => {
+      set({
+        citationFocus: {
+          documentId: input.documentId,
+          startOffset: input.startOffset,
+          endOffset: input.endOffset,
+          offsetScope: input.offsetScope,
+          page: input.page,
+          paragraph: input.paragraph,
+          quote: input.quote,
+          nonce: Date.now(),
+        },
+      });
+    },
+
+    clearCitationFocus: () => {
+      set({ citationFocus: null });
     },
 
     reset: () => {

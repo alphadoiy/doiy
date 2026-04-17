@@ -6,6 +6,7 @@ import {
   FolderOpen,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useMachine } from "@xstate/react";
 import {
   useKnowledgeActionsStore,
   useKnowledgeDataStore,
@@ -16,6 +17,7 @@ import {
   type Document,
 } from "../../store";
 import { useTabStore } from "../../store/useTabStore";
+import { knowledgeIndexWorkflowMachine } from "../../store/knowledgeIndexWorkflowMachine";
 import KnowledgeCard, { type CardItem } from "./KnowledgeCard";
 import KnowledgeModal from "./KnowledgeModal";
 
@@ -57,6 +59,7 @@ export default function KnowledgeGrid() {
   const deleteDocument = useKnowledgeActionsStore((s) => s.deleteDocument);
   const loadFolders = useKnowledgeActionsStore((s) => s.loadFolders);
   const error = useKnowledgeDataStore((s) => s.error);
+  const [, sendIndexEvent] = useMachine(knowledgeIndexWorkflowMachine);
 
   // Local UI state
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
@@ -78,6 +81,30 @@ export default function KnowledgeGrid() {
       unsubscribe();
     };
   }, []);
+
+  // Keep XState context in sync with visible document scope.
+  useEffect(() => {
+    sendIndexEvent({
+      type: "CONTEXT_CHANGED",
+      currentFolderId,
+      visibleDocumentIds: documents.map((doc) => doc.id),
+    });
+  }, [currentFolderId, documents, sendIndexEvent]);
+
+  // Subscribe index status push events and apply incremental status updates.
+  useEffect(() => {
+    const api = window.workbench;
+    if (!api?.onDocumentIndexStatusChanged) return;
+
+    const unsubscribe = api.onDocumentIndexStatusChanged((payload) => {
+      sendIndexEvent({
+        type: "INDEX_STATUS_PUSH",
+        payload,
+      });
+    });
+
+    return () => unsubscribe();
+  }, [sendIndexEvent]);
 
   // Filter items by search query
   const filteredItems = useMemo(() => {

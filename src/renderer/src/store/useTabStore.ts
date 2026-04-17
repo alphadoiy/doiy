@@ -168,7 +168,11 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
 
     const action = result.data.action;
     if (action === "reload") {
-      window.location.reload();
+      set((state) => ({
+        tabs: state.tabs.map((t) =>
+          t.id === tabId ? { ...t, reloadToken: (t.reloadToken ?? 0) + 1 } : t
+        ),
+      }));
     } else if (action === "close") {
       void closeTab(tabId);
     } else if (action === "close-others") {

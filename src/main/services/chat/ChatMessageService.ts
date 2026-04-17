@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type { ChatMessage, ChatMessagePart, ChatMessageRole, ChatMessageStatus } from '@/shared/ipc'
 import { getDatabase } from '../database'
+import { getLogger } from '../logging/LoggerService'
 
 type ChatMessageRow = {
   id: string
@@ -15,11 +16,17 @@ type ChatMessageRow = {
   updated_at: number
 }
 
+const logger = getLogger('chat.message')
+
 function parseParts(partsJson: string): ChatMessagePart[] {
   try {
     const parsed = JSON.parse(partsJson)
     return Array.isArray(parsed) ? (parsed as ChatMessagePart[]) : []
-  } catch {
+  } catch (error) {
+    logger.warn({
+      error: error instanceof Error ? error.message : String(error),
+      partsJsonPreview: partsJson.slice(0, 200),
+    }, 'failed to parse message parts json')
     return []
   }
 }

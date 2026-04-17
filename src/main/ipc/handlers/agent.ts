@@ -5,6 +5,7 @@ import type { AgentStreamEvent, IpcError } from '@/shared/ipc'
 import { IPC_CHANNELS } from '../channels'
 import { fail, ok } from '../response'
 import { getAgentOrchestrator, getAgentScheduler } from '../../services/agent'
+import { getLogger } from '../../services/logging/LoggerService'
 import type {
   AgentJob,
   AgentQueryRequest,
@@ -41,19 +42,31 @@ type ActiveQueryStream = {
   seq: number
 }
 
+const logger = getLogger('ipc.agent')
+
 function isTerminalJobStatus(status: AgentJob['status']): status is 'succeeded' | 'failed' | 'cancelled' {
   return status === 'succeeded' || status === 'failed' || status === 'cancelled'
 }
 
 function parseAgentQueryResult(job: AgentJob): AgentQueryResult | undefined {
   const raw = job.result
-  if (!raw || typeof raw !== 'object') return undefined
+  if (!raw || typeof raw !== 'object') {
+    logger.warn({ jobId: job.id, runId: job.runId }, 'query result payload missing')
+    return undefined
+  }
 
   const answer = (raw as Record<string, unknown>).answer
   const citations = (raw as Record<string, unknown>).citations
   const runId = (raw as Record<string, unknown>).runId
 
   if (typeof answer !== 'string' || !Array.isArray(citations) || typeof runId !== 'string') {
+    logger.warn({
+      jobId: job.id,
+      runId: job.runId,
+      hasAnswer: typeof answer === 'string',
+      hasCitations: Array.isArray(citations),
+      hasRunId: typeof runId === 'string',
+    }, 'query result payload shape invalid')
     return undefined
   }
 

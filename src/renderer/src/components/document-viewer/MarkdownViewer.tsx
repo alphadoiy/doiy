@@ -1,14 +1,82 @@
+import { useEffect, useRef } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import type { CitationFocusTarget } from "../../store";
 
 interface MarkdownViewerProps {
   content: string;
+  citationFocus?: CitationFocusTarget | null;
+  onCitationFocusConsumed?: () => void;
 }
 
-export default function MarkdownViewer({ content }: MarkdownViewerProps) {
+export default function MarkdownViewer({ content, citationFocus, onCitationFocusConsumed }: MarkdownViewerProps) {
+  const articleRef = useRef<HTMLElement | null>(null);
+  const paragraphRefs = useRef(new Map<number, HTMLParagraphElement>());
+  const paragraphCounterRef = useRef(0);
+  paragraphCounterRef.current = 0;
+
+  useEffect(() => {
+    if (!citationFocus) return;
+
+    const rangeSnippet = (() => {
+      if (typeof citationFocus.startOffset !== "number" || typeof citationFocus.endOffset !== "number") return "";
+      if (citationFocus.offsetScope !== "document") return "";
+      if (citationFocus.endOffset <= citationFocus.startOffset) return "";
+      return content.slice(citationFocus.startOffset, citationFocus.endOffset).trim();
+    })();
+
+    if (rangeSnippet && articleRef.current) {
+      const compactSnippet = rangeSnippet
+        .replace(/[`*_#[\]()>!-]/g, " ")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 64);
+      if (compactSnippet) {
+        const paragraphs = Array.from(articleRef.current.querySelectorAll("p"));
+        const target = paragraphs.find((node) =>
+          node.textContent?.replace(/\s+/g, " ").includes(compactSnippet),
+        );
+        if (target) {
+          target.scrollIntoView({ behavior: "smooth", block: "center" });
+          onCitationFocusConsumed?.();
+          return;
+        }
+      }
+    }
+
+    const quote = citationFocus.quote?.trim();
+    if (quote && articleRef.current) {
+      const compactQuote = quote.slice(0, 48);
+      const paragraphs = Array.from(articleRef.current.querySelectorAll("p"));
+      const target = paragraphs.find((node) => node.textContent?.includes(compactQuote));
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        onCitationFocusConsumed?.();
+        return;
+      }
+    }
+
+    if (citationFocus.paragraph) {
+      const target = paragraphRefs.current.get(citationFocus.paragraph);
+      if (target) {
+        target.scrollIntoView({ behavior: "smooth", block: "center" });
+        onCitationFocusConsumed?.();
+      }
+    }
+  }, [
+    content,
+    citationFocus?.nonce,
+    citationFocus?.paragraph,
+    citationFocus?.quote,
+    citationFocus?.startOffset,
+    citationFocus?.endOffset,
+    citationFocus?.offsetScope,
+    onCitationFocusConsumed,
+  ]);
+
   return (
     <div className="flex-1 overflow-auto md-viewer-scroll">
-      <article className="max-w-3xl mx-auto px-8 py-8">
+      <article ref={articleRef} className="max-w-3xl mx-auto px-8 py-8">
         <ReactMarkdown
           remarkPlugins={[remarkGfm]}
           components={{
@@ -45,9 +113,24 @@ export default function MarkdownViewer({ content }: MarkdownViewerProps) {
             ),
 
             // Paragraphs and text
-            p: ({ children }) => (
-              <p className="text-(--on-surface) leading-7 mb-4">{children}</p>
-            ),
+            p: ({ children }) => {
+              const paragraph = ++paragraphCounterRef.current;
+              return (
+                <p
+                  ref={(node) => {
+                    if (node) {
+                      paragraphRefs.current.set(paragraph, node);
+                    } else {
+                      paragraphRefs.current.delete(paragraph);
+                    }
+                  }}
+                  data-paragraph={paragraph}
+                  className="text-(--on-surface) leading-7 mb-4"
+                >
+                  {children}
+                </p>
+              );
+            },
             strong: ({ children }) => (
               <strong className="font-semibold text-(--on-surface)">{children}</strong>
             ),

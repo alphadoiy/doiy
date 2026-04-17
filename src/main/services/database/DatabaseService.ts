@@ -89,6 +89,159 @@ function runMigrations(database: Database.Database): void {
   if (userVersion < 9) {
     migrateToV9(database)
   }
+
+  if (userVersion < 10) {
+    migrateToV10(database)
+  }
+
+  if (userVersion < 11) {
+    migrateToV11(database)
+  }
+
+  if (userVersion < 12) {
+    migrateToV12(database)
+  }
+}
+
+function migrateToV12(database: Database.Database): void {
+  if (!tableHasColumn(database, 'chunks', 'start_offset')) {
+    database.exec('ALTER TABLE chunks ADD COLUMN start_offset INTEGER NOT NULL DEFAULT 0')
+  }
+  if (!tableHasColumn(database, 'chunks', 'end_offset')) {
+    database.exec('ALTER TABLE chunks ADD COLUMN end_offset INTEGER NOT NULL DEFAULT 0')
+  }
+  if (!tableHasColumn(database, 'chunks', 'offset_scope')) {
+    database.exec("ALTER TABLE chunks ADD COLUMN offset_scope TEXT NOT NULL DEFAULT 'document'")
+  }
+  if (!tableHasColumn(database, 'citations', 'chunk_id')) {
+    database.exec('ALTER TABLE citations ADD COLUMN chunk_id TEXT')
+  }
+  if (!tableHasColumn(database, 'citations', 'start_offset')) {
+    database.exec('ALTER TABLE citations ADD COLUMN start_offset INTEGER')
+  }
+  if (!tableHasColumn(database, 'citations', 'end_offset')) {
+    database.exec('ALTER TABLE citations ADD COLUMN end_offset INTEGER')
+  }
+  if (!tableHasColumn(database, 'citations', 'offset_scope')) {
+    database.exec("ALTER TABLE citations ADD COLUMN offset_scope TEXT")
+  }
+
+  database.exec(`
+    UPDATE chunks
+    SET offset_scope = CASE
+      WHEN region_type = 'page' THEN 'region'
+      ELSE 'document'
+    END
+    WHERE offset_scope IS NULL OR offset_scope = ''
+  `)
+  database.exec(`
+    UPDATE citations
+    SET offset_scope = COALESCE(offset_scope, 'document')
+  `)
+
+  database.pragma('user_version = 12')
+}
+
+function migrateToV11(database: Database.Database): void {
+  if (!tableHasColumn(database, 'chunks', 'chunk_identity')) {
+    database.exec('ALTER TABLE chunks ADD COLUMN chunk_identity TEXT')
+  }
+  if (!tableHasColumn(database, 'chunks', 'region_type')) {
+    database.exec("ALTER TABLE chunks ADD COLUMN region_type TEXT NOT NULL DEFAULT 'section'")
+  }
+  if (!tableHasColumn(database, 'chunks', 'region_key')) {
+    database.exec("ALTER TABLE chunks ADD COLUMN region_key TEXT NOT NULL DEFAULT 'section:root'")
+  }
+  if (!tableHasColumn(database, 'chunks', 'region_hash')) {
+    database.exec("ALTER TABLE chunks ADD COLUMN region_hash TEXT NOT NULL DEFAULT ''")
+  }
+
+  database.exec(`
+    UPDATE chunks
+    SET chunk_identity = lower(hex(randomblob(16)))
+    WHERE chunk_identity IS NULL OR chunk_identity = ''
+  `)
+
+  database.exec(`
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_chunks_document_identity
+      ON chunks(document_id, chunk_identity);
+    CREATE INDEX IF NOT EXISTS idx_chunks_region
+      ON chunks(document_id, region_type, region_key);
+
+    CREATE VIRTUAL TABLE IF NOT EXISTS chunks_fts
+      USING fts5(
+        chunk_id UNINDEXED,
+        document_id UNINDEXED,
+        content,
+        section_title,
+        tokenize = 'unicode61'
+      );
+  `)
+
+  database.exec(`
+    INSERT INTO chunks_fts (chunk_id, document_id, content, section_title)
+    SELECT id, document_id, content, COALESCE(section_title, '')
+    FROM chunks
+    WHERE id NOT IN (SELECT chunk_id FROM chunks_fts)
+  `)
+
+  database.pragma('user_version = 11')
+}
+
+function migrateToV10(database: Database.Database): void {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS chunks (
+      id TEXT PRIMARY KEY,
+      document_id TEXT NOT NULL,
+      chunk_index INTEGER NOT NULL,
+      content TEXT NOT NULL,
+      content_hash TEXT NOT NULL,
+      token_count INTEGER,
+      char_count INTEGER NOT NULL,
+      start_offset INTEGER NOT NULL DEFAULT 0,
+      end_offset INTEGER NOT NULL DEFAULT 0,
+      offset_scope TEXT NOT NULL DEFAULT 'document',
+      page INTEGER,
+      paragraph INTEGER,
+      section_title TEXT,
+      document_name TEXT,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_chunks_document ON chunks(document_id);
+    CREATE INDEX IF NOT EXISTS idx_chunks_document_index ON chunks(document_id, chunk_index);
+    CREATE INDEX IF NOT EXISTS idx_chunks_hash ON chunks(content_hash);
+
+    CREATE TABLE IF NOT EXISTS embeddings (
+      chunk_id TEXT PRIMARY KEY,
+      model_name TEXT NOT NULL,
+      dimensions INTEGER NOT NULL,
+      vector_json TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (chunk_id) REFERENCES chunks(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_embeddings_model ON embeddings(model_name);
+
+    CREATE TABLE IF NOT EXISTS document_index_status (
+      document_id TEXT PRIMARY KEY,
+      status TEXT NOT NULL,
+      content_version TEXT,
+      indexed_version TEXT,
+      active_job_id TEXT,
+      last_indexed_at INTEGER,
+      chunk_count INTEGER NOT NULL DEFAULT 0,
+      error_message TEXT,
+      updated_at INTEGER NOT NULL,
+      FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_document_index_status_status ON document_index_status(status);
+  `)
+
+  database.pragma('user_version = 10')
 }
 
 function migrateToV9(database: Database.Database): void {

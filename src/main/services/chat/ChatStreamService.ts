@@ -2,6 +2,7 @@ import type { App } from 'electron'
 import { randomUUID } from 'node:crypto'
 import type {
   AgentStreamEventPayloadMap,
+  AgentCitation,
   ChatMessage,
   ChatMessagePart,
   ChatMessageToolPart,
@@ -15,6 +16,7 @@ import { loadChatModelSettings } from '../preferences/PreferenceService'
 import { getAgentQueryEngine } from '../agent'
 import { ChatMessageService } from './ChatMessageService'
 import { ChatSessionService } from './ChatSessionService'
+import { getLogger } from '../logging/LoggerService'
 
 export type EmitChatStreamEvent = (event: ChatStreamEvent) => void
 
@@ -143,10 +145,27 @@ function readAgentToolPayload(payload: AgentToolEventPayload): {
   return { toolCallId, toolName, input, output, errorMessage }
 }
 
+function toCitationPart(citation: AgentCitation): Extract<ChatMessagePart, { type: 'citation' }> {
+  const title = citation.documentName ?? citation.documentId
+  return {
+    type: 'citation',
+    title,
+    documentId: citation.documentId,
+    documentName: citation.documentName,
+    startOffset: citation.startOffset,
+    endOffset: citation.endOffset,
+    offsetScope: citation.offsetScope,
+    page: citation.page,
+    paragraph: citation.paragraph,
+    quote: citation.quote,
+  }
+}
+
 export class ChatStreamService {
   private readonly sessionService = new ChatSessionService()
   private readonly messageService = new ChatMessageService()
   private readonly activeStreams = new Map<string, ActiveChatStream>()
+  private readonly logger = getLogger('chat.stream')
 
   constructor(
     private readonly app: App,
@@ -264,13 +283,13 @@ export class ChatStreamService {
     }
 
     this.activeStreams.set(streamId, active)
-    console.info('[chat.stream.start]', {
+    this.logger.info({
       streamId,
       sessionId: session.id,
       model: requestedModel,
       messageLength: message.length,
       clientViewId: input.clientViewId,
-    })
+    }, 'stream started')
 
     this.emit(active, 'chat.stream.started', 'start', {
       session,
@@ -322,13 +341,13 @@ export class ChatStreamService {
       const modelId = requestedModel
       const queryEngine = getAgentQueryEngine()
       const question = pickLatestUserQuestion(contextMessages)
-      console.info('[chat.model.request]', {
+      this.logger.info({
         streamId: active.streamId,
         sessionId,
         model: modelId,
         messageCount: contextMessages.length,
         messages: toLoggableModelMessages(contextMessages),
-      })
+      }, 'model request')
       const runId = `chat:${active.streamId}`
 
       const result = await queryEngine.execute(
@@ -367,12 +386,12 @@ export class ChatStreamService {
               || event.kind === 'agent.query.tool.complete'
               || event.kind === 'agent.query.tool.error'
             ) {
-              console.info('[chat.tool.event]', {
+              this.logger.debug({
                 streamId: active.streamId,
                 sessionId,
                 kind: event.kind,
                 payload: event.payload,
-              })
+              }, 'tool event')
               const parsed = readAgentToolPayload(event.payload)
               if (!parsed) return
               if (event.kind === 'agent.query.tool.start' || event.kind === 'agent.query.tool.delta') {
@@ -448,6 +467,15 @@ export class ChatStreamService {
         })
       }
 
+      if (Array.isArray(result.citations) && result.citations.length > 0) {
+        const latestMessage = this.messageService.getMessage(active.messageId)
+        if (latestMessage) {
+          const nonCitationParts = latestMessage.parts.filter((part) => part.type !== 'citation')
+          const citationParts = result.citations.slice(0, 8).map(toCitationPart)
+          this.messageService.updateMessageParts(active.messageId, [...nonCitationParts, ...citationParts], 'streaming')
+        }
+      }
+
       const finalMessage = this.messageService.markDone(active.messageId)
       if (!finalMessage) {
         throw new Error('Assistant message not found after stream.')
@@ -460,6 +488,11 @@ export class ChatStreamService {
       })
     } catch (error) {
       if (active.controller.signal.aborted) {
+        this.logger.info({
+          streamId: active.streamId,
+          sessionId,
+          reason: String(active.controller.signal.reason ?? 'aborted'),
+        }, 'stream aborted')
         if (!active.cancelled) {
           active.cancelled = true
         }
@@ -471,6 +504,12 @@ export class ChatStreamService {
         }
       } else {
         const safeError = toSafeError(error)
+        this.logger.error({
+          streamId: active.streamId,
+          sessionId,
+          errorCode: safeError.code,
+          errorMessage: safeError.message,
+        }, 'stream failed')
         const errorMessage = this.messageService.markError(active.messageId, safeError.code, safeError.message)
 
         if (errorMessage) {

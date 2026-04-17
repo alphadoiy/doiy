@@ -30,9 +30,12 @@ export const IPC_CHANNELS = {
   knowledgeCreateDocumentFromWebLink: 'knowledge:create-document-from-web-link',
   knowledgePrepareTwitterImport: 'knowledge:prepare-twitter-import',
   knowledgeOpenWebDocument: 'knowledge:open-web-document',
+  knowledgeGetDocumentIndexStatus: 'knowledge:get-document-index-status',
+  knowledgeDocumentIndexStatusChanged: 'knowledge:document-index-status-changed',
 
   // Thumbnails
   getThumbnailPath: 'thumbnail:get-path',
+  regenerateThumbnail: 'thumbnail:regenerate',
   thumbnailStatusChanged: 'thumbnail:status-changed',
 
   // Notes
@@ -60,6 +63,8 @@ export const IPC_CHANNELS = {
   settingsSaveProvider: 'settings:save-provider',
   settingsGetChatModel: 'settings:get-chat-model',
   settingsSaveChatModel: 'settings:save-chat-model',
+  settingsGetEmbedding: 'settings:get-embedding',
+  settingsSaveEmbedding: 'settings:save-embedding',
 
   // Chat
   chatListSessions: 'chat:list-sessions',

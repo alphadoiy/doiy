@@ -128,6 +128,14 @@ export function getAllDocuments(): Document[] {
   return rows.map(rowToDocument)
 }
 
+export function getDocumentsByNoteId(noteId: string): Document[] {
+  const db = getDatabase()
+  const rows = db
+    .prepare(`SELECT * FROM documents WHERE file_type = 'note' AND storage_path = ? ORDER BY created_at DESC`)
+    .all(noteId) as DocumentRow[]
+  return rows.map(rowToDocument)
+}
+
 /**
  * Get the full path to a document's file.
  */

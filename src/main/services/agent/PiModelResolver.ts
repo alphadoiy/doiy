@@ -1,7 +1,14 @@
 import type { App } from 'electron'
 import type { Model } from '@mariozechner/pi-ai'
 import { getModel, getProviders } from '@mariozechner/pi-ai'
-import { loadProviderName, loadProviderSettings, loadProviderToken, loadChatModelSettings } from '../preferences/PreferenceService'
+import {
+  loadEmbeddingSettings,
+  loadEmbeddingToken,
+  loadProviderName,
+  loadProviderSettings,
+  loadProviderToken,
+  loadChatModelSettings,
+} from '../preferences/PreferenceService'
 
 /**
  * Maps Doiy preference settings to a pi-ai Model object.
@@ -65,5 +72,21 @@ export function resolveModelConfig(app: App, modelIdOverride?: string): {
   return {
     model: resolveModel(app, modelIdOverride),
     apiKey: token ?? undefined,
+  }
+}
+
+export function resolveEmbeddingConfig(app: App): {
+  model: string
+  baseUrl: string
+  apiKey: string | undefined
+  dimensions?: number
+} {
+  const settings = loadEmbeddingSettings(app)
+  const token = loadEmbeddingToken(app)
+  return {
+    model: settings.model,
+    baseUrl: settings.baseUrl,
+    apiKey: token ?? undefined,
+    dimensions: settings.dimensions,
   }
 }

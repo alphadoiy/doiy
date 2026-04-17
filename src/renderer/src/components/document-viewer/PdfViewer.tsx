@@ -1,7 +1,8 @@
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { ZoomIn, ZoomOut, RotateCw } from "lucide-react";
 import { Document, Page, pdfjs } from "react-pdf";
 import HypotrochoidLoader from "../ui/HypotrochoidLoader";
+import type { CitationFocusTarget } from "../../store";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 
@@ -13,9 +14,11 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
 
 interface PdfViewerProps {
   content: ArrayBuffer;
+  citationFocus?: CitationFocusTarget | null;
+  onCitationFocusConsumed?: () => void;
 }
 
-export default function PdfViewer({ content }: PdfViewerProps) {
+export default function PdfViewer({ content, citationFocus, onCitationFocusConsumed }: PdfViewerProps) {
   const [numPages, setNumPages] = useState<number | null>(null);
   const [scale, setScale] = useState(1.0);
 
@@ -33,6 +36,98 @@ export default function PdfViewer({ content }: PdfViewerProps) {
   const onDocumentLoadError = (error: Error) => {
     console.error("[PdfViewer] Failed to load PDF:", error);
   };
+
+  useEffect(() => {
+    const highlighted: HTMLElement[] = [];
+    const clearHighlights = () => {
+      for (const el of highlighted) {
+        el.style.backgroundColor = "";
+      }
+      highlighted.length = 0;
+    };
+
+    const highlightByRange = (): boolean => {
+      const start = citationFocus?.startOffset;
+      const end = citationFocus?.endOffset;
+      if (!citationFocus || !citationFocus.page) return false;
+      if (citationFocus.offsetScope !== "region") return false;
+      if (!Number.isFinite(start) || !Number.isFinite(end)) return false;
+      if (typeof start !== "number" || typeof end !== "number" || end <= start) return false;
+
+      const pageScope = document.getElementById(`pdf-page-anchor-${citationFocus.page}`);
+      if (!pageScope) return false;
+      const textRoots = Array.from(pageScope.querySelectorAll(".react-pdf__Page__textContent"));
+      if (textRoots.length === 0) return false;
+
+      let firstMatched: HTMLElement | null = null;
+      for (const root of textRoots) {
+        const spans = Array.from(root.querySelectorAll("span")) as HTMLElement[];
+        let cursor = 0;
+        for (const span of spans) {
+          const text = span.textContent ?? "";
+          const spanStart = cursor;
+          const spanEnd = cursor + text.length;
+          cursor = spanEnd;
+          const overlaps = spanEnd > start && spanStart < end;
+          if (!overlaps) continue;
+          span.style.backgroundColor = "rgba(250, 204, 21, 0.35)";
+          highlighted.push(span);
+          firstMatched ??= span;
+        }
+      }
+
+      if (!firstMatched) return false;
+      firstMatched.scrollIntoView({ behavior: "smooth", block: "center" });
+      return true;
+    };
+
+    if (!citationFocus) return;
+    clearHighlights();
+
+    if (highlightByRange()) {
+      onCitationFocusConsumed?.();
+      return () => clearHighlights();
+    }
+
+    const normalizedQuote = citationFocus.quote?.trim().replace(/\s+/g, " ").slice(0, 80);
+    if (normalizedQuote) {
+      const pageScope = citationFocus.page
+        ? document.getElementById(`pdf-page-anchor-${citationFocus.page}`)
+        : document.querySelector(".pdf-viewer-scroll");
+      const textRoots = Array.from((pageScope ?? document).querySelectorAll(".react-pdf__Page__textContent"));
+      for (const root of textRoots) {
+        const spans = Array.from(root.querySelectorAll("span"));
+        const targetSpan = spans.find((span) => {
+          const text = span.textContent?.trim().replace(/\s+/g, " ");
+          return Boolean(text && (text.includes(normalizedQuote) || normalizedQuote.includes(text)));
+        });
+        if (targetSpan) {
+          targetSpan.style.backgroundColor = "rgba(250, 204, 21, 0.35)";
+          highlighted.push(targetSpan);
+          targetSpan.scrollIntoView({ behavior: "smooth", block: "center" });
+          onCitationFocusConsumed?.();
+          return () => clearHighlights();
+        }
+      }
+    }
+
+    if (citationFocus.page) {
+      const target = document.getElementById(`pdf-page-anchor-${citationFocus.page}`);
+      if (!target) return;
+      target.scrollIntoView({ behavior: "smooth", block: "start" });
+      onCitationFocusConsumed?.();
+    }
+    return () => clearHighlights();
+  }, [
+    citationFocus?.nonce,
+    citationFocus?.page,
+    citationFocus?.quote,
+    citationFocus?.startOffset,
+    citationFocus?.endOffset,
+    citationFocus?.offsetScope,
+    numPages,
+    onCitationFocusConsumed,
+  ]);
 
   return (
     <div className="flex-1 flex flex-col min-h-0">
@@ -90,19 +185,20 @@ export default function PdfViewer({ content }: PdfViewerProps) {
           >
             {numPages &&
               Array.from({ length: numPages }, (_, i) => i + 1).map((pageNumber) => (
-                <Page
-                  key={pageNumber}
-                  pageNumber={pageNumber}
-                  scale={scale}
-                  renderTextLayer={true}
-                  renderAnnotationLayer={true}
-                  loading={
-                    <div className="flex items-center justify-center bg-white shadow-lg text-(--on-surface-variant)" style={{ minHeight: 200 }}>
-                      <HypotrochoidLoader size={20} />
-                    </div>
-                  }
-                  className="shadow-lg"
-                />
+                <div key={pageNumber} id={`pdf-page-anchor-${pageNumber}`}>
+                  <Page
+                    pageNumber={pageNumber}
+                    scale={scale}
+                    renderTextLayer={true}
+                    renderAnnotationLayer={true}
+                    loading={
+                      <div className="flex items-center justify-center bg-white shadow-lg text-(--on-surface-variant)" style={{ minHeight: 200 }}>
+                        <HypotrochoidLoader size={20} />
+                      </div>
+                    }
+                    className="shadow-lg"
+                  />
+                </div>
               ))}
           </Document>
         </div>

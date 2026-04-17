@@ -13,7 +13,6 @@ import {
   FolderSearch,
   Search,
   Globe,
-  Loader2,
   RotateCcw,
   Quote,
   Calendar,
@@ -32,6 +31,8 @@ import type {
 } from '@/shared/ipc'
 import { chatMarkdownComponents } from './chat-markdown'
 import { useChatStore } from '../../store/useChatStore'
+import { useDocumentViewerStore } from '../../store/useDocumentViewerStore'
+import { useTabStore } from '../../store/useTabStore'
 import HypotrochoidLoader from '../ui/HypotrochoidLoader'
 
 // ── Part Renderers ──────────────────────────────────────────────────────────
@@ -116,7 +117,7 @@ function ToolPartView({ part }: { part: ChatMessageToolPart }) {
         <span className="flex-1">{part.toolName}</span>
         {part.status === 'running' && (
           <span className="inline-flex items-center gap-1 text-[11px] text-(--outline-variant)">
-            <Loader2 size={11} strokeWidth={2} className="animate-spin text-(--kb-accent)" />
+            <HypotrochoidLoader size={11} className="!gap-0 text-(--kb-accent)" />
             运行中…
           </span>
         )}
@@ -167,12 +168,28 @@ function ToolPartView({ part }: { part: ChatMessageToolPart }) {
   )
 }
 
-function CitationPartView({ part }: { part: ChatMessageCitationPart }) {
+function CitationPartView({
+  part,
+  onOpen,
+}: {
+  part: ChatMessageCitationPart
+  onOpen: (part: ChatMessageCitationPart) => void
+}) {
+  const clickable = Boolean(part.documentId || part.url)
   return (
-    <div className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-(--kb-card) border border-(--kb-border) text-[12px] text-(--kb-accent) cursor-pointer hover:bg-(--kb-hover) transition-colors duration-100">
+    <button
+      type="button"
+      disabled={!clickable}
+      onClick={() => onOpen(part)}
+      className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-(--kb-card) border border-(--kb-border) text-[12px] transition-colors duration-100 ${
+        clickable
+          ? 'text-(--kb-accent) cursor-pointer hover:bg-(--kb-hover)'
+          : 'text-(--outline-variant) cursor-default opacity-70'
+      }`}
+    >
       <Quote size={11} strokeWidth={2} />
       <span>{part.title}</span>
-    </div>
+    </button>
   )
 }
 
@@ -191,10 +208,12 @@ function PartRenderer({
   part,
   isLastTextPart,
   isStreaming,
+  onOpenCitation,
 }: {
   part: ChatMessagePart
   isLastTextPart: boolean
   isStreaming: boolean
+  onOpenCitation: (part: ChatMessageCitationPart) => void
 }) {
   switch (part.type) {
     case 'text':
@@ -204,7 +223,7 @@ function PartRenderer({
     case 'tool':
       return <ToolPartView part={part} />
     case 'citation':
-      return <CitationPartView part={part} />
+      return <CitationPartView part={part} onOpen={onOpenCitation} />
     case 'error':
       return <ErrorPartView part={part} />
     default:
@@ -223,6 +242,9 @@ interface MessageBubbleProps {
 export default memo(function MessageBubble({ message, isStreaming, shouldAnimateMount = true }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false)
   const retryLastAssistantMessage = useChatStore((s) => s.retryLastAssistantMessage)
+  const openDocumentInTab = useTabStore((s) => s.openDocumentInTab)
+  const openWebLinkInTab = useTabStore((s) => s.openWebLinkInTab)
+  const jumpToCitation = useDocumentViewerStore((s) => s.jumpToCitation)
 
   const isUser = message.role === 'user'
   const isAssistant = message.role === 'assistant'
@@ -255,6 +277,26 @@ export default memo(function MessageBubble({ message, isStreaming, shouldAnimate
       // clipboard API may fail in some contexts
     }
   }, [message.parts])
+
+  const handleOpenCitation = useCallback(async (part: ChatMessageCitationPart) => {
+    if (part.documentId) {
+      await openDocumentInTab(part.documentId, part.documentName ?? part.title ?? part.documentId)
+      jumpToCitation({
+        documentId: part.documentId,
+        startOffset: part.startOffset,
+        endOffset: part.endOffset,
+        offsetScope: part.offsetScope,
+        page: part.page,
+        paragraph: part.paragraph,
+        quote: part.quote,
+      })
+      return
+    }
+
+    if (part.url) {
+      await openWebLinkInTab(part.url, part.title)
+    }
+  }, [jumpToCitation, openDocumentInTab, openWebLinkInTab])
 
   return (
     <motion.div
@@ -317,6 +359,7 @@ export default memo(function MessageBubble({ message, isStreaming, shouldAnimate
                   part={part}
                   isLastTextPart={index === lastTextPartIndex}
                   isStreaming={isStreaming}
+                  onOpenCitation={handleOpenCitation}
                 />
               ))
             )}

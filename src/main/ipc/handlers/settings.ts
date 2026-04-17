@@ -3,11 +3,17 @@ import { IPC_CHANNELS } from '../channels'
 import { fail, ok } from '../response'
 import {
   loadChatModelSettings,
+  loadEmbeddingSettings,
   loadProviderSettings,
   saveChatModelSettings,
+  saveEmbeddingSettings,
   saveProviderSettings,
 } from '../../services/preferences/PreferenceService'
-import type { UpdateChatModelSettingsInput, UpdateProviderSettingsInput } from '@/shared/ipc'
+import type {
+  UpdateChatModelSettingsInput,
+  UpdateEmbeddingSettingsInput,
+  UpdateProviderSettingsInput,
+} from '@/shared/ipc'
 
 export function registerSettingsHandlers(ipcMain: IpcMain, app: App): void {
   ipcMain.handle(IPC_CHANNELS.settingsGetProvider, async () => {
@@ -56,6 +62,35 @@ export function registerSettingsHandlers(ipcMain: IpcMain, app: App): void {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error'
       const code = message === 'Model is required.' ? 'INVALID_MODEL' : 'SAVE_CHAT_MODEL_SETTINGS_FAILED'
+      return fail(code, message)
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.settingsGetEmbedding, async () => {
+    try {
+      const settings = loadEmbeddingSettings(app)
+      return ok({ settings })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error'
+      return fail('GET_EMBEDDING_SETTINGS_FAILED', message)
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.settingsSaveEmbedding, async (_event, input: UpdateEmbeddingSettingsInput) => {
+    if (!input || typeof input.baseUrl !== 'string' || typeof input.model !== 'string') {
+      return fail('INVALID_PAYLOAD', 'Payload.baseUrl and payload.model must be strings.')
+    }
+
+    try {
+      const settings = saveEmbeddingSettings(app, input)
+      return ok({ settings })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error'
+      const code = message === 'Base URL must use http or https.'
+        ? 'INVALID_BASE_URL'
+        : message === 'Embedding model is required.'
+          ? 'INVALID_EMBEDDING_MODEL'
+          : 'SAVE_EMBEDDING_SETTINGS_FAILED'
       return fail(code, message)
     }
   })

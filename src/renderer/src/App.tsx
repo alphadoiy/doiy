@@ -81,6 +81,8 @@ export default function App() {
   const syncAgentJobs = useAgentStore((s) => s.syncJobs);
 
   const activeTabId = activeTab?.id;
+  const activeReloadToken = activeTab?.reloadToken ?? 0;
+  const activePageKey = `${activeTabId ?? "tab-unknown"}:${activeReloadToken}`;
 
   useEffect(() => {
     const dispose = subscribeAgentEvents();
@@ -315,19 +317,19 @@ export default function App() {
           {/* Content area */}
           <section className="overflow-hidden min-w-0 flex flex-col">
             {activeTabId === "tab-home" ? (
-              <HomePage />
+              <HomePage key={activePageKey} />
             ) : activeViewerDocId ? (
-              <DocumentViewer documentId={activeViewerDocId} />
+              <DocumentViewer key={activePageKey} documentId={activeViewerDocId} />
             ) : activeViewerUrl ? (
-              <WebViewer url={activeViewerUrl} />
+              <WebViewer key={activePageKey} url={activeViewerUrl} />
             ) : activeSidebarItem === "knowledge" ? (
-              <KnowledgePage />
+              <KnowledgePage key={activePageKey} />
             ) : activeSidebarItem === "notes" ? (
-              <NotesPage />
+              <NotesPage key={activePageKey} />
             ) : activeSidebarItem === 'chat' ? (
-              <ChatPage />
+              <ChatPage key={activePageKey} />
             ) : activeSidebarItem === 'settings' ? (
-              <SettingsPage />
+              <SettingsPage key={activePageKey} />
             ) : (
               <div className="p-4">
                 <div className="text-[13px] font-semibold text-(--on-surface) mb-3">

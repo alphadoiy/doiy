@@ -2,10 +2,12 @@ import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import { AgentJobQueue } from './AgentJobQueue'
 import { AgentQueryEngine } from './AgentQueryEngine'
+import type { IngestPipelineService } from '../retrieval/IngestPipelineService'
 import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
 import { appendLogLine, finishRun, markRunningRunsInterrupted, startRun } from './AgentRunLogger'
 import { AgentIdempotencyRepository } from './repository/AgentIdempotencyRepository'
 import { AgentJobRepository } from './repository/AgentJobRepository'
+import { getLogger } from '../logging/LoggerService'
 import type {
   AgentJob,
   AgentQueryRequest,
@@ -40,14 +42,17 @@ type OrchestratorEvents = {
 export class AgentOrchestrator {
   private readonly queue: AgentJobQueue
   private readonly queryEngine: AgentQueryEngine
+  private readonly ingestPipeline: IngestPipelineService
   private readonly emitter = new EventEmitter()
   private readonly jobRepo = new AgentJobRepository()
   private readonly idempotencyRepo = new AgentIdempotencyRepository()
   private readonly runAbortControllers = new Map<string, AbortController>()
+  private readonly logger = getLogger('agent.orchestrator')
 
-  constructor(queue: AgentJobQueue, queryEngine: AgentQueryEngine) {
+  constructor(queue: AgentJobQueue, queryEngine: AgentQueryEngine, ingestPipeline: IngestPipelineService) {
     this.queue = queue
     this.queryEngine = queryEngine
+    this.ingestPipeline = ingestPipeline
 
     this.queue.setWorker((job) => this.handleJob(job))
     this.queue.onStatusChanged((job) => {
@@ -188,6 +193,14 @@ export class AgentOrchestrator {
 
   private async handleJob(job: AgentJob): Promise<Record<string, unknown> | undefined> {
     const run = startRun(job.id, job.taskType, job.traceId)
+    if (job.taskType === 'ingest') {
+      this.logger.info({
+        jobId: job.id,
+        runId: run.runId,
+        documentId: typeof job.payload.documentId === 'string' ? job.payload.documentId : undefined,
+        targetContentVersion: typeof job.payload.targetContentVersion === 'string' ? job.payload.targetContentVersion : undefined,
+      }, 'ingest job started')
+    }
     const abortController = new AbortController()
     this.runAbortControllers.set(job.id, abortController)
     job.runId = run.runId
@@ -195,7 +208,7 @@ export class AgentOrchestrator {
     this.jobRepo.upsert(job)
 
     try {
-      const result = await this.executeByTaskType(job.taskType, job.payload, run.runId, abortController.signal, (update) => {
+      const result = await this.executeByTaskType(job.id, job.taskType, job.payload, run.runId, abortController.signal, (update) => {
         this.emitQueryStreamUpdate({
           jobId: job.id,
           runId: run.runId,
@@ -213,6 +226,13 @@ export class AgentOrchestrator {
       }
 
       finishRun(run, 'succeeded')
+      if (job.taskType === 'ingest') {
+        this.logger.info({
+          jobId: job.id,
+          runId: run.runId,
+          documentId: typeof job.payload.documentId === 'string' ? job.payload.documentId : undefined,
+        }, 'ingest job completed')
+      }
       const line = appendLogLine(run.runId, job.taskType, 'job completed')
       this.emitLog(job.id, run.runId, line)
       return { ...result, runId: run.runId }
@@ -228,6 +248,15 @@ export class AgentOrchestrator {
       }
 
       finishRun(run, 'failed', { code: 'AGENT_JOB_FAILED', message })
+      if (job.taskType === 'ingest' && typeof job.payload.documentId === 'string') {
+        this.ingestPipeline.markFailed(job.payload.documentId, message, job.id)
+        this.logger.error({
+          jobId: job.id,
+          runId: run.runId,
+          documentId: job.payload.documentId,
+          errorMessage: message,
+        }, 'ingest job failed')
+      }
       const line = appendLogLine(run.runId, job.taskType, `job failed: ${message}`)
       this.emitLog(job.id, run.runId, line)
       throw error
@@ -237,6 +266,7 @@ export class AgentOrchestrator {
   }
 
   private async executeByTaskType(
+    jobId: string,
     taskType: AgentTaskType,
     payload: Record<string, unknown>,
     runId: string,
@@ -261,7 +291,13 @@ export class AgentOrchestrator {
       case 'lint':
         return { message: 'Lint flow placeholder: wiki consistency checks queued.' }
       case 'ingest':
-        return { message: 'Ingest flow placeholder: parse/chunk/embed pipeline queued.' }
+        return await this.ingestPipeline.ingestDocument({
+          documentId: String(payload.documentId ?? ''),
+          targetContentVersion: typeof payload.targetContentVersion === 'string'
+            ? payload.targetContentVersion
+            : undefined,
+          activeJobId: jobId,
+        }) as unknown as Record<string, unknown>
       case 'extract':
         return { message: 'Memory extraction placeholder executed.' }
       case 'write':
@@ -269,7 +305,21 @@ export class AgentOrchestrator {
       case 'verification':
         return { verdict: 'PARTIAL', message: 'Verification agent placeholder executed.' }
       case 'rebuild_index':
-        return { message: 'Index rebuild placeholder executed.' }
+        {
+          const { getAllDocuments } = await import('../knowledge')
+          const results = []
+          for (const document of getAllDocuments()) {
+            const targetContentVersion = typeof payload.targetContentVersion === 'string'
+              ? payload.targetContentVersion
+              : undefined
+            const result = await this.ingestPipeline.ingestDocument({
+              documentId: document.id,
+              targetContentVersion,
+            })
+            results.push(result)
+          }
+          return { count: results.length }
+        }
       default:
         throw new Error(`Unsupported task type: ${taskType}`)
     }

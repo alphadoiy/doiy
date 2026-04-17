@@ -42,6 +42,7 @@ export type Tab = {
   sidebarId?: SidebarItemId
   viewerDocId?: string
   viewerUrl?: string
+  reloadToken?: number
 }
 
 export type TabCreateInput = {
@@ -93,6 +94,7 @@ export type TwitterImportPrepareResult = { supported: boolean; reason?: string }
 export type OpenWebDocumentResult = { documentId: string; url: string }
 
 export type ThumbnailPathResult = { path: string; dataUrl?: string }
+export type ThumbnailRegenerateResult = { success: boolean; documentId: string }
 export type ThumbnailStatusChangedPayload = {
   documentId: string
   folderId: string
@@ -262,6 +264,42 @@ export type UpdateChatModelSettingsInput = {
 export type ChatModelSettingsResult = { settings: ChatModelSettings }
 export type SaveChatModelSettingsResult = { settings: ChatModelSettings }
 
+export type EmbeddingSettings = {
+  model: string
+  baseUrl: string
+  hasToken: boolean
+  dimensions?: number
+}
+
+export type UpdateEmbeddingSettingsInput = {
+  model: string
+  baseUrl: string
+  token?: string
+  dimensions?: number
+}
+
+export type EmbeddingSettingsResult = { settings: EmbeddingSettings }
+export type SaveEmbeddingSettingsResult = { settings: EmbeddingSettings }
+
+export type DocumentIndexStatus = {
+  documentId: string
+  status: 'pending' | 'indexing' | 'ready' | 'failed' | 'stale' | 'skipped'
+  chunkCount: number
+  contentVersion?: string
+  indexedVersion?: string
+  activeJobId?: string | null
+  lastIndexedAt?: number | null
+  errorMessage?: string | null
+  updatedAt: number
+}
+
+export type DocumentIndexStatusResult = { status: DocumentIndexStatus | null }
+export type DocumentIndexStatusChangedPayload = {
+  documentId: string
+  folderId: string | null
+  status: DocumentIndexStatus
+}
+
 export type AgentTaskType =
   | 'query'
   | 'ingest'
@@ -282,9 +320,13 @@ export type AgentTaskStatus =
 export type AgentCitation = {
   documentId: string
   documentName?: string
+  startOffset?: number
+  endOffset?: number
+  offsetScope?: 'document' | 'region'
   page?: number
   paragraph?: number
   quote?: string
+  chunkId?: string
 }
 
 export type AgentQueryRequest = {
@@ -481,6 +523,13 @@ export type ChatMessageToolPart = {
 export type ChatMessageCitationPart = {
   type: 'citation'
   title: string
+  documentId?: string
+  documentName?: string
+  startOffset?: number
+  endOffset?: number
+  offsetScope?: 'document' | 'region'
+  page?: number
+  paragraph?: number
   url?: string
   quote?: string
 }
@@ -674,8 +723,11 @@ export interface WorkbenchApi {
   createDocumentFromWebLink: (folderId: string, url: string) => Promise<IpcResponse<DocumentResult>>
   prepareTwitterImport: (url: string) => Promise<IpcResponse<TwitterImportPrepareResult>>
   openWebDocument: (documentId: string) => Promise<IpcResponse<OpenWebDocumentResult>>
+  getDocumentIndexStatus: (documentId: string) => Promise<IpcResponse<DocumentIndexStatusResult>>
+  onDocumentIndexStatusChanged: (listener: (payload: DocumentIndexStatusChangedPayload) => void) => (() => void)
 
   getThumbnailPath: (documentId: string) => Promise<IpcResponse<ThumbnailPathResult>>
+  regenerateThumbnail: (documentId: string) => Promise<IpcResponse<ThumbnailRegenerateResult>>
   onThumbnailStatusChanged: (listener: (payload: ThumbnailStatusChangedPayload) => void) => (() => void)
 
   listNotes: () => Promise<IpcResponse<NotesResult>>
@@ -702,6 +754,8 @@ export interface WorkbenchApi {
   saveProviderSettings: (input: UpdateProviderSettingsInput) => Promise<IpcResponse<SaveProviderSettingsResult>>
   getChatModelSettings: () => Promise<IpcResponse<ChatModelSettingsResult>>
   saveChatModelSettings: (input: UpdateChatModelSettingsInput) => Promise<IpcResponse<SaveChatModelSettingsResult>>
+  getEmbeddingSettings: () => Promise<IpcResponse<EmbeddingSettingsResult>>
+  saveEmbeddingSettings: (input: UpdateEmbeddingSettingsInput) => Promise<IpcResponse<SaveEmbeddingSettingsResult>>
 
   listChatSessions: () => Promise<IpcResponse<ListChatSessionsResult>>
   createChatSession: (input?: CreateChatSessionInput) => Promise<IpcResponse<CreateChatSessionResult>>

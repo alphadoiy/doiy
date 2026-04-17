@@ -4,6 +4,7 @@ import { AgentOrchestrator } from './AgentOrchestrator'
 import { AgentQueryEngine } from './AgentQueryEngine'
 import { initAgentRunLogger } from './AgentRunLogger'
 import { AgentScheduler } from './AgentScheduler'
+import { getHybridSearchService, getIngestPipelineService, initRetrievalServices, recoverPendingIndexes } from '../retrieval'
 
 let orchestrator: AgentOrchestrator | null = null
 let scheduler: AgentScheduler | null = null
@@ -13,12 +14,14 @@ export function initAgentServices(app: App): void {
   if (orchestrator && scheduler) return
 
   initAgentRunLogger(app)
+  initRetrievalServices(app)
   const queue = new AgentJobQueue(2)
-  queryEngine = new AgentQueryEngine(app)
-  orchestrator = new AgentOrchestrator(queue, queryEngine)
+  queryEngine = new AgentQueryEngine(app, getHybridSearchService())
+  orchestrator = new AgentOrchestrator(queue, queryEngine, getIngestPipelineService())
   orchestrator.recoverPersistedJobs()
   scheduler = new AgentScheduler(orchestrator)
   scheduler.start()
+  void recoverPendingIndexes()
 }
 
 export function getAgentOrchestrator(): AgentOrchestrator {

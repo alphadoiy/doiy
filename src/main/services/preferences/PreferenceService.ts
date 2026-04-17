@@ -2,7 +2,14 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { safeStorage } from 'electron'
 import type { App } from 'electron'
-import type { ChatModelSettings, ProviderSettings, UpdateChatModelSettingsInput, UpdateProviderSettingsInput } from '@/shared/ipc'
+import type {
+  ChatModelSettings,
+  EmbeddingSettings,
+  ProviderSettings,
+  UpdateChatModelSettingsInput,
+  UpdateEmbeddingSettingsInput,
+  UpdateProviderSettingsInput,
+} from '@/shared/ipc'
 
 const PREFS_FILE = 'preferences.json'
 
@@ -12,6 +19,10 @@ type PersistedPreferences = {
   provider_base_url?: string
   provider_token_encrypted?: string
   chat_model?: string
+  embedding_model?: string
+  embedding_base_url?: string
+  embedding_token_encrypted?: string
+  embedding_dimensions?: number
   agent_additional_working_directories?: string[]
 }
 
@@ -79,9 +90,31 @@ function hasStoredToken(preferences: PersistedPreferences): boolean {
   return typeof preferences.provider_token_encrypted === 'string' && preferences.provider_token_encrypted.length > 0
 }
 
+function hasStoredEmbeddingToken(preferences: PersistedPreferences): boolean {
+  return typeof preferences.embedding_token_encrypted === 'string' && preferences.embedding_token_encrypted.length > 0
+}
+
 export function loadProviderToken(app: App): string | null {
   const prefs = readPersistedPreferences(app)
   const encrypted = prefs.provider_token_encrypted
+  if (typeof encrypted !== 'string' || encrypted.length === 0) {
+    return null
+  }
+
+  if (!safeStorage.isEncryptionAvailable()) {
+    throw new Error('System secure storage is not available.')
+  }
+
+  try {
+    return safeStorage.decryptString(Buffer.from(encrypted, 'base64'))
+  } catch {
+    return null
+  }
+}
+
+export function loadEmbeddingToken(app: App): string | null {
+  const prefs = readPersistedPreferences(app)
+  const encrypted = prefs.embedding_token_encrypted
   if (typeof encrypted !== 'string' || encrypted.length === 0) {
     return null
   }
@@ -177,6 +210,52 @@ export function saveChatModelSettings(app: App, input: UpdateChatModelSettingsIn
   writePersistedPreferences(app, next)
 
   return { model }
+}
+
+export function loadEmbeddingSettings(app: App): EmbeddingSettings {
+  const prefs = readPersistedPreferences(app)
+  return {
+    model: typeof prefs.embedding_model === 'string' && prefs.embedding_model.trim().length > 0
+      ? prefs.embedding_model.trim()
+      : 'text-embedding-3-small',
+    baseUrl: typeof prefs.embedding_base_url === 'string' ? prefs.embedding_base_url : '',
+    hasToken: hasStoredEmbeddingToken(prefs),
+    dimensions: typeof prefs.embedding_dimensions === 'number' && Number.isFinite(prefs.embedding_dimensions)
+      ? prefs.embedding_dimensions
+      : undefined,
+  }
+}
+
+export function saveEmbeddingSettings(app: App, input: UpdateEmbeddingSettingsInput): EmbeddingSettings {
+  if (!input || typeof input.model !== 'string' || input.model.trim().length === 0) {
+    throw new Error('Embedding model is required.')
+  }
+
+  const current = readPersistedPreferences(app)
+  const normalizedBaseUrl = normalizeBaseUrl(input.baseUrl)
+  const dimensions = typeof input.dimensions === 'number' && Number.isFinite(input.dimensions) && input.dimensions > 0
+    ? Math.floor(input.dimensions)
+    : undefined
+
+  const next: PersistedPreferences = {
+    ...current,
+    embedding_model: input.model.trim(),
+    embedding_base_url: normalizedBaseUrl,
+    embedding_dimensions: dimensions,
+  }
+
+  if (typeof input.token === 'string' && input.token.trim().length > 0) {
+    next.embedding_token_encrypted = encryptToken(input.token.trim())
+  }
+
+  writePersistedPreferences(app, next)
+
+  return {
+    model: input.model.trim(),
+    baseUrl: normalizedBaseUrl,
+    hasToken: hasStoredEmbeddingToken(next),
+    dimensions,
+  }
 }
 
 export function loadAgentWorkspaceSettings(app: App): AgentWorkspaceSettings {

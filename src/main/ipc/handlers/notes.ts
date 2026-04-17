@@ -3,6 +3,7 @@ import { IPC_CHANNELS } from '../channels'
 import { fail, ok } from '../response'
 import * as NoteService from '../../services/notes'
 import type { CreateNoteInput, UpdateNoteInput } from '@/shared/ipc'
+import { scheduleNoteLinkedDocumentIngest } from '../../services/retrieval'
 
 export function registerNotesHandlers(ipcMain: IpcMain): void {
   ipcMain.handle(IPC_CHANNELS.notesList, async () => {
@@ -58,6 +59,9 @@ export function registerNotesHandlers(ipcMain: IpcMain): void {
       const note = NoteService.updateNote(id, input)
       if (!note) {
         return fail('NOTE_NOT_FOUND', 'Note not found')
+      }
+      if (input.content !== undefined) {
+        await scheduleNoteLinkedDocumentIngest(id)
       }
       return ok({ note })
     } catch (error) {

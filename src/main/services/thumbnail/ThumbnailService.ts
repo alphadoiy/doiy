@@ -19,6 +19,10 @@ const WEB_SNAPSHOT_WINDOW_WIDTH = 1280
 const WEB_SNAPSHOT_WINDOW_HEIGHT = 800
 const WEB_SNAPSHOT_TIMEOUT_MS = 15000
 const WEB_SNAPSHOT_SETTLE_MS = 1200
+const WEB_SNAPSHOT_READY_TIMEOUT_MS = 9000
+const WEB_SNAPSHOT_CAPTURE_RETRY_COUNT = 4
+const WEB_SNAPSHOT_CAPTURE_RETRY_BASE_DELAY_MS = 450
+const WEB_SNAPSHOT_STABLE_MS = 800
 interface ThumbnailDocumentRow {
   storage_path: string
   file_type: SupportedFileType
@@ -242,8 +246,9 @@ async function generateWebThumbnail(mdPath: string, outputPath: string): Promise
       WEB_SNAPSHOT_TIMEOUT_MS,
       'Web page load'
     )
+    await waitForWebContentReady(win)
     await delay(WEB_SNAPSHOT_SETTLE_MS)
-    const image = await withTimeout(win.webContents.capturePage(), 5000, 'Web snapshot')
+    const image = await captureWebSnapshotWithRetry(win)
     const buffer = await sharp(image.toPNG())
       .resize(THUMBNAIL_CONFIG.WIDTH, THUMBNAIL_CONFIG.HEIGHT, {
         fit: 'cover',
@@ -253,13 +258,160 @@ async function generateWebThumbnail(mdPath: string, outputPath: string): Promise
       .toBuffer()
     fs.writeFileSync(outputPath, buffer)
   } catch (error) {
-    console.warn('[ThumbnailService] Web snapshot failed, fallback to markdown thumbnail:', error)
-    await generateMdThumbnailFromContent(content, outputPath)
+    console.warn('[ThumbnailService] Web snapshot failed after retries:', error)
+    throw error
   } finally {
     if (!win.isDestroyed()) {
       win.destroy()
     }
   }
+}
+
+async function captureWebSnapshotWithRetry(win: BrowserWindow): Promise<Electron.NativeImage> {
+  let lastError: Error | null = null
+
+  for (let attempt = 0; attempt < WEB_SNAPSHOT_CAPTURE_RETRY_COUNT; attempt += 1) {
+    try {
+      const hasLoadingState = await detectWebLoadingState(win)
+      if (hasLoadingState) {
+        throw new Error('WEB_PAGE_STILL_LOADING')
+      }
+
+      await win.webContents.executeJavaScript('window.scrollTo(0, 0)')
+      await win.webContents.executeJavaScript(
+        'new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)))'
+      )
+      return await withTimeout(win.webContents.capturePage(), 5000, 'Web snapshot')
+    } catch (error) {
+      lastError = error instanceof Error ? error : new Error(String(error))
+
+      if (attempt >= WEB_SNAPSHOT_CAPTURE_RETRY_COUNT - 1) {
+        break
+      }
+
+      const backoff = WEB_SNAPSHOT_CAPTURE_RETRY_BASE_DELAY_MS * 2 ** attempt
+      await delay(backoff)
+    }
+  }
+
+  throw lastError ?? new Error('WEB_SNAPSHOT_FAILED')
+}
+
+async function waitForWebContentReady(win: BrowserWindow): Promise<void> {
+  await withTimeout(
+    win.webContents.executeJavaScript(
+      `(function () {
+        return new Promise(function (resolve) {
+          var start = Date.now();
+          var timeoutMs = ${WEB_SNAPSHOT_READY_TIMEOUT_MS};
+          var stableMs = ${WEB_SNAPSHOT_STABLE_MS};
+          var lastMutationTs = Date.now();
+          var observedRoot = document.documentElement || document.body;
+          var observer = null;
+
+          function hasMeaningfulContent() {
+            if (!document.body) return false;
+            if ((document.body.innerText || '').trim().length > 0) return true;
+            return document.body.children.length > 0;
+          }
+
+          function hasSkeletonSignals() {
+            if (!document.body) return false;
+
+            var selector =
+              '[class*="skeleton" i],[class*="shimmer" i],[class*="placeholder" i],[data-loading="true"],[aria-busy="true"]';
+            if (document.querySelector(selector)) return true;
+
+            var elements = document.querySelectorAll('*');
+            for (var i = 0; i < elements.length; i += 1) {
+              var style = window.getComputedStyle(elements[i]);
+              var animationName = style && style.animationName ? style.animationName : '';
+              if (animationName && animationName !== 'none' && /(shimmer|skeleton|pulse|loading)/i.test(animationName)) {
+                return true;
+              }
+            }
+
+            return false;
+          }
+
+          function finish() {
+            if (observer) observer.disconnect();
+            resolve(true);
+          }
+
+          function check() {
+            var now = Date.now();
+            var quietEnough = now - lastMutationTs >= stableMs;
+            var complete = document.readyState === 'complete';
+            var contentReady = hasMeaningfulContent();
+            var loadingSignals = hasSkeletonSignals();
+
+            if (complete && quietEnough && contentReady && !loadingSignals) {
+              finish();
+              return;
+            }
+
+            if (now - start >= timeoutMs) {
+              finish();
+              return;
+            }
+
+            requestAnimationFrame(check);
+          }
+
+          if (observedRoot && window.MutationObserver) {
+            observer = new MutationObserver(function () {
+              lastMutationTs = Date.now();
+            });
+            observer.observe(observedRoot, {
+              childList: true,
+              subtree: true,
+              attributes: true,
+              characterData: true
+            });
+          }
+
+          var fontsReady = document.fonts && document.fonts.ready
+            ? document.fonts.ready
+            : Promise.resolve();
+
+          fontsReady
+            .catch(function () {
+              return undefined;
+            })
+            .finally(function () {
+              requestAnimationFrame(check);
+            });
+        });
+      })();`
+    ),
+    WEB_SNAPSHOT_READY_TIMEOUT_MS + 2000,
+    'Web content settle'
+  )
+}
+
+async function detectWebLoadingState(win: BrowserWindow): Promise<boolean> {
+  return withTimeout(
+    win.webContents.executeJavaScript(
+      `(function () {
+        if (!document.body) return false;
+        var selector =
+          '[class*="skeleton" i],[class*="shimmer" i],[class*="placeholder" i],[data-loading="true"],[aria-busy="true"]';
+        if (document.querySelector(selector)) return true;
+        var elements = document.querySelectorAll('*');
+        for (var i = 0; i < elements.length; i += 1) {
+          var style = window.getComputedStyle(elements[i]);
+          var animationName = style && style.animationName ? style.animationName : '';
+          if (animationName && animationName !== 'none' && /(shimmer|skeleton|pulse|loading)/i.test(animationName)) {
+            return true;
+          }
+        }
+        return false;
+      })();`
+    ),
+    1500,
+    'Web loading detect'
+  ) as Promise<boolean>
 }
 
 async function generatePdfThumbnail(pdfPath: string, outputPath: string): Promise<void> {

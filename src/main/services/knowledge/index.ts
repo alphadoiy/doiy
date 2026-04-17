@@ -19,6 +19,7 @@ export {
   getDocumentsByFolder,
   getDocumentById,
   getAllDocuments,
+  getDocumentsByNoteId,
   getDocumentFilePath,
   readDocumentContent,
   uploadDocument,

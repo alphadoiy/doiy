@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import {
   useDocumentViewerStore,
   selectContent,
+  selectCitationFocus,
   selectFileType,
   selectViewerIsLoading,
   selectViewerError,
@@ -23,8 +24,10 @@ export default function DocumentViewer({ documentId }: DocumentViewerProps) {
   const isLoading = useDocumentViewerStore(selectViewerIsLoading);
   const error = useDocumentViewerStore(selectViewerError);
   const document = useDocumentViewerStore(selectDocument);
+  const citationFocus = useDocumentViewerStore(selectCitationFocus);
   const openDocument = useDocumentViewerStore((s) => s.openDocument);
   const closeDocument = useDocumentViewerStore((s) => s.closeDocument);
+  const clearCitationFocus = useDocumentViewerStore((s) => s.clearCitationFocus);
 
   useEffect(() => {
     void openDocument(documentId);
@@ -69,6 +72,9 @@ export default function DocumentViewer({ documentId }: DocumentViewerProps) {
     );
   }
 
+  const activeCitationFocus =
+    citationFocus && citationFocus.documentId === document.id ? citationFocus : null;
+
   return (
     <div className="flex-1 flex flex-col min-h-0 relative">
       {/* Viewer header */}
@@ -81,11 +87,23 @@ export default function DocumentViewer({ documentId }: DocumentViewerProps) {
       {/* Content area */}
       <div className="flex-1 min-h-0 overflow-hidden">
         {fileType === "pdf" ? (
-          <PdfViewer content={content as ArrayBuffer} />
+          <PdfViewer
+            content={content as ArrayBuffer}
+            citationFocus={activeCitationFocus}
+            onCitationFocusConsumed={clearCitationFocus}
+          />
         ) : fileType === "note" ? (
-          <NoteViewer content={content as string} />
+          <NoteViewer
+            content={content as string}
+            citationFocus={activeCitationFocus}
+            onCitationFocusConsumed={clearCitationFocus}
+          />
         ) : (
-          <MarkdownViewer content={content as string} />
+          <MarkdownViewer
+            content={content as string}
+            citationFocus={activeCitationFocus}
+            onCitationFocusConsumed={clearCitationFocus}
+          />
         )}
       </div>
 
