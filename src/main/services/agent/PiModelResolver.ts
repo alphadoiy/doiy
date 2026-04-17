@@ -26,7 +26,10 @@ const CUSTOM_ENDPOINT_PROVIDERS = new Set([
 
 function resolveModel(app: App, modelIdOverride?: string): Model<any> {
   const providerName = loadProviderName(app)
-  const modelId = modelIdOverride?.trim() || loadChatModelSettings(app).model || 'gpt-4o-mini'
+  const modelId = modelIdOverride?.trim() || loadChatModelSettings(app).model
+  if (!modelId) {
+    throw new Error('聊天模型未配置，请先到设置页填写模型 ID。')
+  }
   const settings = loadProviderSettings(app)
 
   // For known built-in providers, try the pi-ai registry first

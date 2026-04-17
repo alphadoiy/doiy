@@ -1,7 +1,7 @@
 # IPC Contract（当前实现）
 
-版本：v0.9  
-更新时间：2026-04-15
+版本：v0.10  
+更新时间：2026-04-17
 
 ## 通用约定
 
@@ -937,7 +937,7 @@ const res = await window.workbench.saveProviderSettings({
 
 ---
 
-## Chat 相关（v0.9）
+## Chat 相关（v0.10）
 
 ### chat:start-stream
 
@@ -947,14 +947,18 @@ const res = await window.workbench.saveProviderSettings({
   sessionId?: string
   message: string
   model?: string
+  mode?: ChatPipelineMode  // 'default' | 'knowledge'，缺省为 'default'
   clientViewId?: string
 }
 ```
 - 成功返回：`IpcResponse<{ streamId: string; session: ChatSession; userMessage: ChatMessage; assistantMessage: ChatMessage }>`
 - 运行语义：
   - 仍通过 `chat:stream-event` 推送 `chat.stream.started/delta/meta/completed/error/cancelled`
-  - **模型执行链路统一复用 `AgentQueryEngine`**（含工具调用能力），不再维护独立 Chat LLM pipeline
-  - Chat 路由下默认关闭知识库检索拼接（`skipKnowledgeRetrieval=true`），按会话上下文直接驱动模型与工具
+  - **模型执行链路统一复用 `AgentQueryEngine`**（含工具调用能力），所有模式共享同一套 tools（`knowledge_search`、`note_write` 等）
+  - `mode` 字段控制前置检索行为（Pipeline Mode Routing）：
+    - `'default'`：`skipKnowledgeRetrieval=true`，纯 Agent 对话，不注入知识上下文，保留完整上下文窗口
+    - `'knowledge'`：`skipKnowledgeRetrieval=false`，运行 HybridSearch 预检索，将 top-K chunk 上下文注入 prompt
+  - Pipeline 通过 `PipelineRegistry` 注册/解析，新增模式只需扩展 `ChatPipelineMode` 联合类型并注册对应 pipeline
 
 ### chat:stream-event
 

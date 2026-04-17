@@ -75,7 +75,7 @@ function loadPreferences(): {
       providerName: (parsed.provider_name as string) || 'openai',
       baseUrl: (parsed.provider_base_url as string) || '',
       token: undefined,
-      chatModel: (parsed.chat_model as string) || 'gpt-4o-mini',
+      chatModel: typeof parsed.chat_model === 'string' ? parsed.chat_model.trim() : '',
       additionalWorkingDirectories: Array.isArray(parsed.agent_additional_working_directories)
         ? (parsed.agent_additional_working_directories as string[]).filter((s) => typeof s === 'string')
         : [],
@@ -85,7 +85,7 @@ function loadPreferences(): {
       providerName: 'openai',
       baseUrl: '',
       token: undefined,
-      chatModel: 'gpt-4o-mini',
+      chatModel: '',
       additionalWorkingDirectories: [],
     }
   }
@@ -136,6 +136,9 @@ async function executeQuery(id: string, params: AgentWorkerQueryParams): Promise
     ].join('\n')
 
     const modelId = params.modelId?.trim() || prefs.chatModel
+    if (!modelId) {
+      throw new Error('聊天模型未配置，请先到设置页填写模型 ID。')
+    }
     const model = resolveModel(prefs.providerName, modelId, prefs.baseUrl)
 
     type ModelMsg = { role: 'system' | 'user' | 'assistant'; content: string }

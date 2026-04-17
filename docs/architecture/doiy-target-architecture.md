@@ -1,6 +1,6 @@
 # Doiy 目标架构与模块设计（MVP -> v0.3）
 
-更新时间：2026-04-15
+更新时间：2026-04-17
 
 ## 1. 架构目标
 
@@ -43,6 +43,8 @@ doiy/
         notes/
         thumbnail/
         agent/
+        chat/
+          pipelines/
         database/
     preload/
       index.ts
@@ -98,6 +100,12 @@ doiy/
 
 11. `AgentQueryEngine`
 - Agent 统一模型执行面，负责上下文归并、工具调用、流式事件与回答组装；`agent:query*` 与 `chat:start-stream` 共享该执行链路。
+- 所有 Pipeline 模式（default / knowledge / 未来扩展）共享同一 QueryEngine 实例与同一 tools 集合。
+
+12. `ChatPipelineRegistry`
+- Chat 请求前置路由层，根据 `mode` 字段将请求分派到不同 Pipeline 策略。
+- 每个 Pipeline 仅控制 `skipKnowledgeRetrieval`、`systemPrompt`、`modelMessages` 等 `ExecuteOptions`，不干预工具集或执行引擎。
+- 位于 `src/main/services/chat/pipelines/`，通过 `registerPipeline` / `resolvePipeline` 管理。
 
 12. `AgentRunLogger`
 - 运行日志写入 SQLite 与本地 `wiki/log.md`。
@@ -116,6 +124,7 @@ doiy/
 2. `chat` 域
 - 消息流、消息块、重试/追问/改写。
 - 渲染层仍消费 `chat.stream.*` 协议；主进程执行链路统一复用 `AgentQueryEngine`（不再维护独立 LLM pipeline）。
+- 输入框支持 Pipeline Mode 选择器（默认模式 / 知识库模式），通过 `useChatStore.pipelineMode` 管理，经 IPC `mode` 字段传递至后端 `PipelineRegistry` 路由。
 
 3. `knowledge` 域
 - 文档导入、索引状态、引用预览与跳转。
@@ -183,6 +192,8 @@ doiy/
 7. `src/preload/index.ts` 已新增 Agent API 桥接
 8. `src/shared/ipc.ts` 已新增 Agent 类型定义
 9. `src/main/services/chat/ChatStreamService.ts` 已改为委托 `AgentQueryEngine` 执行模型与工具调用
+10. `src/main/services/chat/pipelines/` Pipeline Mode 路由层（DefaultPipeline / KnowledgePipeline / PipelineRegistry）
+11. `src/renderer/src/components/chat/ModeSelector.tsx` 前端 Pipeline 模式选择器组件
 
 ## 6. 三阶段实施计划
 

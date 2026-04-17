@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type {
   ChatMessage,
+  ChatPipelineMode,
   ChatSession,
   ChatStreamEvent,
   ChatMessagePart,
@@ -39,6 +40,7 @@ interface ChatState {
   isInitialized: boolean
   error: string | null
   model: string
+  pipelineMode: ChatPipelineMode
 }
 
 interface ChatActions {
@@ -53,6 +55,7 @@ interface ChatActions {
   retryLastAssistantMessage: () => Promise<void>
   cancelActiveStream: () => Promise<void>
   setModel: (model: string) => Promise<boolean>
+  setPipelineMode: (mode: ChatPipelineMode) => void
   applyChatStreamEvent: (event: ChatStreamEvent) => void
   subscribeChatStream: (handler?: (event: ChatStreamEvent) => void) => () => void
 }
@@ -316,7 +319,8 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
     isSending: false,
     isInitialized: false,
     error: null,
-    model: 'gpt-4o-mini',
+    model: '',
+    pipelineMode: 'default',
 
     applyChatStreamEvent: (event) => {
       applyStreamEvent(event)
@@ -499,6 +503,25 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         await get().bootstrapChat()
       }
 
+      const activeModel = get().model.trim()
+      if (!activeModel) {
+        const modelError = '聊天模型未配置，请先到设置页填写模型 ID。'
+        set({ error: modelError })
+        const sid = get().currentSessionId
+        if (sid) {
+          set((state) => {
+            const messages = state.messagesBySession[sid] ?? []
+            return {
+              messagesBySession: {
+                ...state.messagesBySession,
+                [sid]: [...messages, makeErrorMessage(modelError)],
+              },
+            }
+          })
+        }
+        return
+      }
+
       // Home page always starts a new session; chat page reuses current
       const existingSessionId = options?.source === 'home' ? null : get().currentSessionId
       const sessionId = existingSessionId ?? (await get().createSession())?.id ?? null
@@ -528,7 +551,8 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       const result = await api.startChatStream({
         sessionId,
         message: content,
-        model: get().model,
+        model: activeModel,
+        mode: get().pipelineMode,
       })
 
       if (existingSessionId === null) {
@@ -634,6 +658,10 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       return true
     },
 
+    setPipelineMode: (mode) => {
+      set({ pipelineMode: mode })
+    },
+
     subscribeChatStream: (handler) => {
       const api = window.workbench
       if (!api?.onChatStreamEvent) return () => {}
@@ -651,3 +679,4 @@ export const selectCurrentChatMessages = (s: ChatState & ChatActions) =>
 export const selectChatIsSending = (s: ChatState & ChatActions) => s.isSending
 export const selectChatError = (s: ChatState & ChatActions) => s.error
 export const selectChatModel = (s: ChatState & ChatActions) => s.model
+export const selectChatPipelineMode = (s: ChatState & ChatActions) => s.pipelineMode

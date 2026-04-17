@@ -2,6 +2,7 @@ import { Square, ArrowUp } from 'lucide-react'
 import { motion } from 'framer-motion'
 import RichInput from '../ui/RichInput'
 import { useChatStore, selectChatIsSending } from '../../store/useChatStore'
+import ModeSelector from './ModeSelector'
 
 export default function ChatInputBar() {
   const isSending = useChatStore(selectChatIsSending)
@@ -27,6 +28,7 @@ export default function ChatInputBar() {
           autoFocus
           onSubmit={handleSubmit}
           className="w-full bg-(--chat-input-bg) backdrop-blur-[12px] border border-(--chat-input-border) rounded-2xl shadow-[0_1px_4px_rgba(0,0,0,0.02),0_4px_16px_rgba(0,0,0,0.03)] dark:shadow-[0_1px_4px_rgba(0,0,0,0.08),0_4px_16px_rgba(0,0,0,0.1)] transition-[border-color,box-shadow] duration-200 focus-within:border-black/[0.14] dark:focus-within:border-white/[0.16]"
+          toolbarLeft={<ModeSelector />}
           toolbarRight={
             isSending ? (
               <motion.button

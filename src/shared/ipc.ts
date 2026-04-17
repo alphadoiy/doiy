@@ -607,10 +607,20 @@ export type ListChatMessagesResult = {
   messages: ChatMessage[]
 }
 
+export type ChatPipelineMode = 'default' | 'knowledge'
+
+export type ChatPipelineModeConfig = {
+  id: ChatPipelineMode
+  label: string
+  description: string
+  icon: string
+}
+
 export type StartChatStreamInput = {
   sessionId?: string
   message: string
   model?: string
+  mode?: ChatPipelineMode
   clientViewId?: string
 }
 

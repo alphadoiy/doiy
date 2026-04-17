@@ -6,6 +6,7 @@ import type {
   ChatMessage,
   ChatMessagePart,
   ChatMessageToolPart,
+  ChatPipelineMode,
   ChatSession,
   ChatStreamEvent,
   ChatStreamEventKind,
@@ -13,10 +14,10 @@ import type {
   StartChatStreamInput,
 } from '@/shared/ipc'
 import { loadChatModelSettings } from '../preferences/PreferenceService'
-import { getAgentQueryEngine } from '../agent'
 import { ChatMessageService } from './ChatMessageService'
 import { ChatSessionService } from './ChatSessionService'
 import { getLogger } from '../logging/LoggerService'
+import { resolvePipeline } from './pipelines'
 
 export type EmitChatStreamEvent = (event: ChatStreamEvent) => void
 
@@ -249,9 +250,13 @@ export class ChatStreamService {
       throw new Error('Message is required.')
     }
 
+    const requestedModel = input.model?.trim() || loadChatModelSettings(this.app).model
+    if (!requestedModel) {
+      throw new Error('聊天模型未配置，请先到设置页填写模型 ID。')
+    }
+
     const session = this.ensureSession(input.sessionId)
     const now = Date.now()
-    const requestedModel = input.model?.trim() || loadChatModelSettings(this.app).model || 'gpt-4o-mini'
 
     const userMessage = this.messageService.createMessage({
       sessionId: session.id,
@@ -297,7 +302,8 @@ export class ChatStreamService {
       assistantMessage,
     })
 
-    void this.runModelStream(active, session.id, contextMessages, requestedModel)
+    const mode: ChatPipelineMode = input.mode ?? 'default'
+    void this.runModelStream(active, session.id, contextMessages, requestedModel, mode)
 
     return {
       streamId,
@@ -336,99 +342,88 @@ export class ChatStreamService {
     sessionId: string,
     contextMessages: ChatModelMessage[],
     requestedModel: string,
+    mode: ChatPipelineMode,
   ): Promise<void> {
     try {
       const modelId = requestedModel
-      const queryEngine = getAgentQueryEngine()
       const question = pickLatestUserQuestion(contextMessages)
       this.logger.info({
         streamId: active.streamId,
         sessionId,
         model: modelId,
+        mode,
         messageCount: contextMessages.length,
         messages: toLoggableModelMessages(contextMessages),
       }, 'model request')
       const runId = `chat:${active.streamId}`
 
-      const result = await queryEngine.execute(
-        { question, mode: 'global' },
+      const pipeline = resolvePipeline(mode)
+      const result = await pipeline.execute({
+        question,
+        contextMessages,
+        modelId,
         runId,
-        {
-          abortSignal: active.controller.signal,
-          skipKnowledgeRetrieval: true,
-          modelId,
-          systemPrompt: '你是 Doiy 助手，可以调用只读工具帮助回答，中文输出并保持简洁。',
-          modelMessages: contextMessages
-            .filter((message): message is ChatModelMessage =>
-              message.role === 'system' || message.role === 'user' || message.role === 'assistant',
-            )
-            .map((message) => ({
-              role: message.role,
-              content: typeof message.content === 'string'
-                ? message.content
-                : JSON.stringify(message.content),
-            })),
-          onEvent: (event) => {
-            if (active.cancelled) return
-            if (event.kind === 'agent.query.delta') {
-              const delta = String(event.payload.delta ?? '')
-              if (!delta) return
-              this.messageService.appendTextDelta(active.messageId, delta, 'text')
-              this.emit(active, 'chat.stream.delta', 'update', {
-                partType: 'text',
-                delta,
+        abortSignal: active.controller.signal,
+        onEvent: (event) => {
+          if (active.cancelled) return
+          if (event.kind === 'agent.query.delta') {
+            const delta = String(event.payload.delta ?? '')
+            if (!delta) return
+            this.messageService.appendTextDelta(active.messageId, delta, 'text')
+            this.emit(active, 'chat.stream.delta', 'update', {
+              partType: 'text',
+              delta,
+            })
+            return
+          }
+          if (
+            event.kind === 'agent.query.tool.start'
+            || event.kind === 'agent.query.tool.delta'
+            || event.kind === 'agent.query.tool.complete'
+            || event.kind === 'agent.query.tool.error'
+          ) {
+            this.logger.debug({
+              streamId: active.streamId,
+              sessionId,
+              kind: event.kind,
+              payload: event.payload,
+            }, 'tool event')
+            const parsed = readAgentToolPayload(event.payload)
+            if (!parsed) return
+            if (event.kind === 'agent.query.tool.start' || event.kind === 'agent.query.tool.delta') {
+              this.applyToolPart(active, {
+                type: 'tool',
+                toolCallId: parsed.toolCallId,
+                toolName: parsed.toolName,
+                status: 'running',
+                input: parsed.input,
               })
               return
             }
-            if (
-              event.kind === 'agent.query.tool.start'
-              || event.kind === 'agent.query.tool.delta'
-              || event.kind === 'agent.query.tool.complete'
-              || event.kind === 'agent.query.tool.error'
-            ) {
-              this.logger.debug({
-                streamId: active.streamId,
-                sessionId,
-                kind: event.kind,
-                payload: event.payload,
-              }, 'tool event')
-              const parsed = readAgentToolPayload(event.payload)
-              if (!parsed) return
-              if (event.kind === 'agent.query.tool.start' || event.kind === 'agent.query.tool.delta') {
-                this.applyToolPart(active, {
-                  type: 'tool',
-                  toolCallId: parsed.toolCallId,
-                  toolName: parsed.toolName,
-                  status: 'running',
-                  input: parsed.input,
-                })
-                return
-              }
-              if (event.kind === 'agent.query.tool.complete') {
-                this.applyToolPart(active, {
-                  type: 'tool',
-                  toolCallId: parsed.toolCallId,
-                  toolName: parsed.toolName,
-                  status: 'done',
-                  input: parsed.input,
-                  output: parsed.output,
-                })
-                return
-              }
-              if (event.kind === 'agent.query.tool.error') {
-                this.applyToolPart(active, {
-                  type: 'tool',
-                  toolCallId: parsed.toolCallId,
-                  toolName: parsed.toolName,
-                  status: 'error',
-                  input: parsed.input,
-                  output: parsed.errorMessage ?? 'Tool failed',
-                })
-              }
+            if (event.kind === 'agent.query.tool.complete') {
+              this.applyToolPart(active, {
+                type: 'tool',
+                toolCallId: parsed.toolCallId,
+                toolName: parsed.toolName,
+                status: 'done',
+                input: parsed.input,
+                output: parsed.output,
+              })
+              return
             }
-          },
+            if (event.kind === 'agent.query.tool.error') {
+              this.applyToolPart(active, {
+                type: 'tool',
+                toolCallId: parsed.toolCallId,
+                toolName: parsed.toolName,
+                status: 'error',
+                input: parsed.input,
+                output: parsed.errorMessage ?? 'Tool failed',
+              })
+            }
+          }
         },
-      )
+      })
 
       if (active.cancelled) {
         return

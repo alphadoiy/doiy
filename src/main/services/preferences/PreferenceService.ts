@@ -191,7 +191,7 @@ export function loadChatModelSettings(app: App): ChatModelSettings {
   return {
     model: typeof prefs.chat_model === 'string' && prefs.chat_model.trim().length > 0
       ? prefs.chat_model.trim()
-      : 'gpt-4o-mini',
+      : '',
   }
 }
 

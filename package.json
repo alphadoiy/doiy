@@ -26,6 +26,7 @@
     "@mariozechner/pi-agent-core": "^0.67.3",
     "@mariozechner/pi-ai": "^0.67.3",
     "@napi-rs/canvas": "^0.1.97",
+    "@radix-ui/react-dropdown-menu": "^2.1.16",
     "@radix-ui/react-tooltip": "^1.2.8",
     "@xstate/react": "^5.0.5",
     "better-sqlite3": "^12.8.0",

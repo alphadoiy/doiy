@@ -108,7 +108,7 @@ export default function SettingsPage() {
                   type="text"
                   value={model}
                   onChange={(event) => setModel(event.target.value)}
-                  placeholder="gpt-4o-mini"
+                  placeholder="例如: gpt-4.1-mini"
                   disabled={isLoading || isSaving}
                   className="w-full rounded-xl border border-[var(--outline-variant)] bg-[var(--surface)] px-4 py-3 text-sm text-[var(--on-surface)] outline-none transition-[border-color,box-shadow] duration-150 placeholder:text-[var(--on-surface-variant)] focus:border-[var(--kb-accent)] focus:shadow-[0_0_0_3px_rgba(59,130,246,0.12)] disabled:cursor-not-allowed disabled:opacity-60"
                 />
