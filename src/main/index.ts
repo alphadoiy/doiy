@@ -9,6 +9,7 @@ import { ensureDefaultFolders } from './services/knowledge'
 import { enqueuePendingThumbnails, initThumbnailService } from './services/thumbnail'
 import { initAgentServices, stopAgentServices } from './services/agent'
 import { stopChatServices } from './services/chat'
+import { initWorkers, stopWorkers } from './workers/WorkerManager'
 
 function resolvePreloadPath(): string {
   const preloadJs = path.join(__dirname, '../preload/index.js')
@@ -34,6 +35,7 @@ app.whenReady().then(() => {
   initFileStorage(app)
   initThumbnailService(app)
   initAgentServices(app)
+  initWorkers(app)
   ensureDefaultFolders()
   enqueuePendingThumbnails()
 
@@ -54,6 +56,7 @@ app.on('window-all-closed', () => {
 })
 
 app.on('will-quit', () => {
+  stopWorkers()
   stopAgentServices()
   stopChatServices()
   closeDatabase()

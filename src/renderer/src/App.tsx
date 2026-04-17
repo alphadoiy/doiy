@@ -9,6 +9,7 @@ import NotesPage from "./components/notes/NotesPage";
 import SettingsPage from './components/settings/SettingsPage'
 import ChatPage from './components/chat/ChatPage'
 import { DocumentViewer, WebViewer } from "./components/document-viewer";
+import ErrorBoundary from "./components/ui/ErrorBoundary";
 import "./components/document-viewer/document-viewer.css";
 import {
   useWindowStore,
@@ -316,30 +317,32 @@ export default function App() {
 
           {/* Content area */}
           <section className="overflow-hidden min-w-0 flex flex-col">
-            {activeTabId === "tab-home" ? (
-              <HomePage key={activePageKey} />
-            ) : activeViewerDocId ? (
-              <DocumentViewer key={activePageKey} documentId={activeViewerDocId} />
-            ) : activeViewerUrl ? (
-              <WebViewer key={activePageKey} url={activeViewerUrl} />
-            ) : activeSidebarItem === "knowledge" ? (
-              <KnowledgePage key={activePageKey} />
-            ) : activeSidebarItem === "notes" ? (
-              <NotesPage key={activePageKey} />
-            ) : activeSidebarItem === 'chat' ? (
-              <ChatPage key={activePageKey} />
-            ) : activeSidebarItem === 'settings' ? (
-              <SettingsPage key={activePageKey} />
-            ) : (
-              <div className="p-4">
-                <div className="text-[13px] font-semibold text-(--on-surface) mb-3">
-                  {activeTab?.title}
+            <ErrorBoundary key={activePageKey}>
+              {activeTabId === "tab-home" ? (
+                <HomePage />
+              ) : activeViewerDocId ? (
+                <DocumentViewer documentId={activeViewerDocId} />
+              ) : activeViewerUrl ? (
+                <WebViewer url={activeViewerUrl} />
+              ) : activeSidebarItem === "knowledge" ? (
+                <KnowledgePage />
+              ) : activeSidebarItem === "notes" ? (
+                <NotesPage />
+              ) : activeSidebarItem === 'chat' ? (
+                <ChatPage />
+              ) : activeSidebarItem === 'settings' ? (
+                <SettingsPage />
+              ) : (
+                <div className="p-4">
+                  <div className="text-[13px] font-semibold text-(--on-surface) mb-3">
+                    {activeTab?.title}
+                  </div>
+                  <div className="text-(--on-surface-variant)">
+                    Active Tab: {activeTab?.title}
+                  </div>
                 </div>
-                <div className="text-(--on-surface-variant)">
-                  Active Tab: {activeTab?.title}
-                </div>
-              </div>
-            )}
+              )}
+            </ErrorBoundary>
           </section>
         </main>
       </div>

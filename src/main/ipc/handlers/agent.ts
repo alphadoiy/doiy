@@ -153,14 +153,28 @@ export function registerAgentHandlers(ipcMain: IpcMain): void {
     removeActiveStream(active.streamId)
   }
 
-  const emitToAll = (channel: string, payload: unknown): void => {
-    for (const win of BrowserWindow.getAllWindows()) {
-      win.webContents.send(channel, payload)
+  const subscribedWebContents = new Set<WebContents>()
+
+  const emitToSubscribers = (channel: string, payload: unknown): void => {
+    for (const wc of subscribedWebContents) {
+      if (wc.isDestroyed()) {
+        subscribedWebContents.delete(wc)
+        continue
+      }
+      wc.send(channel, payload)
+    }
+  }
+
+  // Auto-subscribe the focused window for status/log broadcasts
+  const trackSender = (sender: WebContents): void => {
+    if (!subscribedWebContents.has(sender)) {
+      subscribedWebContents.add(sender)
+      sender.once('destroyed', () => subscribedWebContents.delete(sender))
     }
   }
 
   orchestrator.onStatusChanged((payload) => {
-    emitToAll(IPC_CHANNELS.agentTaskStatusChanged, payload)
+    emitToSubscribers(IPC_CHANNELS.agentTaskStatusChanged, payload)
 
     if (!isTerminalJobStatus(payload.status)) {
       return
@@ -190,7 +204,7 @@ export function registerAgentHandlers(ipcMain: IpcMain): void {
   })
 
   orchestrator.onLogAppended((payload) => {
-    emitToAll(IPC_CHANNELS.agentTaskLogAppended, payload)
+    emitToSubscribers(IPC_CHANNELS.agentTaskLogAppended, payload)
   })
 
   orchestrator.onQueryStreamUpdate((payload) => {
@@ -226,10 +240,11 @@ export function registerAgentHandlers(ipcMain: IpcMain): void {
   })
 
   scheduler.onScheduledTaskFired((payload) => {
-    emitToAll(IPC_CHANNELS.agentScheduledTaskFired, payload)
+    emitToSubscribers(IPC_CHANNELS.agentScheduledTaskFired, payload)
   })
 
-  ipcMain.handle(IPC_CHANNELS.agentStartJob, (_event, payload?: StartAgentJobInput) => {
+  ipcMain.handle(IPC_CHANNELS.agentStartJob, (event, payload?: StartAgentJobInput) => {
+    trackSender(event.sender)
     if (!payload?.taskType) {
       return fail('INVALID_PAYLOAD', 'taskType is required.')
     }
@@ -298,6 +313,7 @@ export function registerAgentHandlers(ipcMain: IpcMain): void {
   })
 
   ipcMain.handle(IPC_CHANNELS.agentQueryStream, (event, payload?: QueryStreamPayload) => {
+    trackSender(event.sender)
     const question = payload?.question?.trim()
     if (!question) {
       return fail('INVALID_PAYLOAD', 'question is required.')

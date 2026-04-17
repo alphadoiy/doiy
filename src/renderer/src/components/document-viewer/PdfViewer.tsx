@@ -1,4 +1,4 @@
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef, useCallback } from "react";
 import { ZoomIn, ZoomOut, RotateCw } from "lucide-react";
 import { Document, Page, pdfjs } from "react-pdf";
 import HypotrochoidLoader from "../ui/HypotrochoidLoader";
@@ -6,11 +6,13 @@ import type { CitationFocusTarget } from "../../store";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
 
-// Configure pdf.js worker (react-pdf uses its own pdfjs-dist version)
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   "pdfjs-dist/build/pdf.worker.min.mjs",
   import.meta.url
 ).toString();
+
+const PAGE_BUFFER = 2;
+const ESTIMATED_PAGE_HEIGHT = 842;
 
 interface PdfViewerProps {
   content: ArrayBuffer;
@@ -18,11 +20,73 @@ interface PdfViewerProps {
   onCitationFocusConsumed?: () => void;
 }
 
+function useVisiblePages(
+  scrollRef: React.RefObject<HTMLDivElement | null>,
+  numPages: number | null,
+  forcedPage: number | null,
+): Set<number> {
+  const [visible, setVisible] = useState<Set<number>>(() => new Set([1, 2, 3]));
+  const observerRef = useRef<IntersectionObserver | null>(null);
+
+  useEffect(() => {
+    if (!numPages || !scrollRef.current) return;
+
+    const root = scrollRef.current;
+    const entries = new Map<number, boolean>();
+
+    observerRef.current = new IntersectionObserver(
+      (observed) => {
+        for (const entry of observed) {
+          const page = Number((entry.target as HTMLElement).dataset.page);
+          if (!Number.isFinite(page)) continue;
+          entries.set(page, entry.isIntersecting);
+        }
+
+        const visiblePages = new Set<number>();
+        for (const [page, isVisible] of entries) {
+          if (isVisible) {
+            for (let p = Math.max(1, page - PAGE_BUFFER); p <= Math.min(numPages, page + PAGE_BUFFER); p++) {
+              visiblePages.add(p);
+            }
+          }
+        }
+
+        if (forcedPage && forcedPage >= 1 && forcedPage <= numPages) {
+          visiblePages.add(forcedPage);
+        }
+
+        if (visiblePages.size === 0) {
+          visiblePages.add(1);
+        }
+
+        setVisible(visiblePages);
+      },
+      { root, rootMargin: "200px 0px", threshold: 0 },
+    );
+
+    const anchors = root.querySelectorAll("[data-page]");
+    for (const anchor of anchors) {
+      observerRef.current.observe(anchor);
+    }
+
+    return () => {
+      observerRef.current?.disconnect();
+      observerRef.current = null;
+    };
+  }, [numPages, scrollRef, forcedPage]);
+
+  return visible;
+}
+
 export default function PdfViewer({ content, citationFocus, onCitationFocusConsumed }: PdfViewerProps) {
   const [numPages, setNumPages] = useState<number | null>(null);
   const [scale, setScale] = useState(1.0);
+  const scrollRef = useRef<HTMLDivElement | null>(null);
+  const pageHeights = useRef<Map<number, number>>(new Map());
 
-  // Memoize file prop to avoid unnecessary reloads
+  const forcedPage = citationFocus?.page ?? null;
+  const visiblePages = useVisiblePages(scrollRef, numPages, forcedPage);
+
   const file = useMemo(() => ({ data: content }), [content]);
 
   const handleZoomIn = () => setScale((s) => Math.min(s + 0.25, 3.0));
@@ -36,6 +100,17 @@ export default function PdfViewer({ content, citationFocus, onCitationFocusConsu
   const onDocumentLoadError = (error: Error) => {
     console.error("[PdfViewer] Failed to load PDF:", error);
   };
+
+  const handlePageRenderSuccess = useCallback((pageNumber: number) => {
+    const anchor = document.getElementById(`pdf-page-anchor-${pageNumber}`);
+    if (anchor) {
+      pageHeights.current.set(pageNumber, anchor.offsetHeight);
+    }
+  }, []);
+
+  const getPageHeight = useCallback((pageNumber: number): number => {
+    return pageHeights.current.get(pageNumber) ?? Math.round(ESTIMATED_PAGE_HEIGHT * scale);
+  }, [scale]);
 
   useEffect(() => {
     const highlighted: HTMLElement[] = [];
@@ -84,39 +159,56 @@ export default function PdfViewer({ content, citationFocus, onCitationFocusConsu
     if (!citationFocus) return;
     clearHighlights();
 
-    if (highlightByRange()) {
-      onCitationFocusConsumed?.();
-      return () => clearHighlights();
-    }
+    const tryHighlight = () => {
+      if (highlightByRange()) {
+        onCitationFocusConsumed?.();
+        return true;
+      }
 
-    const normalizedQuote = citationFocus.quote?.trim().replace(/\s+/g, " ").slice(0, 80);
-    if (normalizedQuote) {
-      const pageScope = citationFocus.page
-        ? document.getElementById(`pdf-page-anchor-${citationFocus.page}`)
-        : document.querySelector(".pdf-viewer-scroll");
-      const textRoots = Array.from((pageScope ?? document).querySelectorAll(".react-pdf__Page__textContent"));
-      for (const root of textRoots) {
-        const spans = Array.from(root.querySelectorAll("span"));
-        const targetSpan = spans.find((span) => {
-          const text = span.textContent?.trim().replace(/\s+/g, " ");
-          return Boolean(text && (text.includes(normalizedQuote) || normalizedQuote.includes(text)));
-        });
-        if (targetSpan) {
-          targetSpan.style.backgroundColor = "rgba(250, 204, 21, 0.35)";
-          highlighted.push(targetSpan);
-          targetSpan.scrollIntoView({ behavior: "smooth", block: "center" });
-          onCitationFocusConsumed?.();
-          return () => clearHighlights();
+      const normalizedQuote = citationFocus.quote?.trim().replace(/\s+/g, " ").slice(0, 80);
+      if (normalizedQuote) {
+        const pageScope = citationFocus.page
+          ? document.getElementById(`pdf-page-anchor-${citationFocus.page}`)
+          : document.querySelector(".pdf-viewer-scroll");
+        const textRoots = Array.from((pageScope ?? document).querySelectorAll(".react-pdf__Page__textContent"));
+        for (const root of textRoots) {
+          const spans = Array.from(root.querySelectorAll("span"));
+          const targetSpan = spans.find((span) => {
+            const text = span.textContent?.trim().replace(/\s+/g, " ");
+            return Boolean(text && (text.includes(normalizedQuote) || normalizedQuote.includes(text)));
+          });
+          if (targetSpan) {
+            targetSpan.style.backgroundColor = "rgba(250, 204, 21, 0.35)";
+            highlighted.push(targetSpan);
+            targetSpan.scrollIntoView({ behavior: "smooth", block: "center" });
+            onCitationFocusConsumed?.();
+            return true;
+          }
         }
       }
+
+      if (citationFocus.page) {
+        const target = document.getElementById(`pdf-page-anchor-${citationFocus.page}`);
+        if (target) {
+          target.scrollIntoView({ behavior: "smooth", block: "start" });
+          onCitationFocusConsumed?.();
+          return true;
+        }
+      }
+
+      return false;
+    };
+
+    // The target page may not be rendered yet (virtualized out);
+    // retry after a short delay to allow the forced page to mount.
+    if (!tryHighlight()) {
+      const retryTimer = window.setTimeout(() => tryHighlight(), 300);
+      return () => {
+        window.clearTimeout(retryTimer);
+        clearHighlights();
+      };
     }
 
-    if (citationFocus.page) {
-      const target = document.getElementById(`pdf-page-anchor-${citationFocus.page}`);
-      if (!target) return;
-      target.scrollIntoView({ behavior: "smooth", block: "start" });
-      onCitationFocusConsumed?.();
-    }
     return () => clearHighlights();
   }, [
     citationFocus?.nonce,
@@ -165,7 +257,7 @@ export default function PdfViewer({ content, citationFocus, onCitationFocusConsu
       </div>
 
       {/* Pages container */}
-      <div className="flex-1 overflow-auto bg-neutral-100 dark:bg-neutral-900 pdf-viewer-scroll">
+      <div ref={scrollRef} className="flex-1 overflow-auto bg-neutral-100 dark:bg-neutral-900 pdf-viewer-scroll">
         <div className="flex flex-col items-center gap-4 py-6">
           <Document
             file={file}
@@ -184,22 +276,40 @@ export default function PdfViewer({ content, citationFocus, onCitationFocusConsu
             }
           >
             {numPages &&
-              Array.from({ length: numPages }, (_, i) => i + 1).map((pageNumber) => (
-                <div key={pageNumber} id={`pdf-page-anchor-${pageNumber}`}>
-                  <Page
-                    pageNumber={pageNumber}
-                    scale={scale}
-                    renderTextLayer={true}
-                    renderAnnotationLayer={true}
-                    loading={
-                      <div className="flex items-center justify-center bg-white shadow-lg text-(--on-surface-variant)" style={{ minHeight: 200 }}>
-                        <HypotrochoidLoader size={20} />
-                      </div>
-                    }
-                    className="shadow-lg"
-                  />
-                </div>
-              ))}
+              Array.from({ length: numPages }, (_, i) => i + 1).map((pageNumber) => {
+                const isVisible = visiblePages.has(pageNumber);
+                return (
+                  <div
+                    key={pageNumber}
+                    id={`pdf-page-anchor-${pageNumber}`}
+                    data-page={pageNumber}
+                  >
+                    {isVisible ? (
+                      <Page
+                        pageNumber={pageNumber}
+                        scale={scale}
+                        renderTextLayer={true}
+                        renderAnnotationLayer={true}
+                        onRenderSuccess={() => handlePageRenderSuccess(pageNumber)}
+                        loading={
+                          <div
+                            className="flex items-center justify-center bg-white shadow-lg text-(--on-surface-variant)"
+                            style={{ minHeight: getPageHeight(pageNumber) }}
+                          >
+                            <HypotrochoidLoader size={20} />
+                          </div>
+                        }
+                        className="shadow-lg"
+                      />
+                    ) : (
+                      <div
+                        className="bg-white shadow-lg"
+                        style={{ height: getPageHeight(pageNumber), width: Math.round(595 * scale) }}
+                      />
+                    )}
+                  </div>
+                );
+              })}
           </Document>
         </div>
       </div>

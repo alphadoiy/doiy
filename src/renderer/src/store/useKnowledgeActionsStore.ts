@@ -37,6 +37,7 @@ interface KnowledgeActions {
   setSearchQuery: (query: string) => void;
   setError: (error: string | null) => void;
   subscribeThumbnailUpdates: () => () => void;
+  subscribeIndexStatusUpdates: (callback: (payload: import("@/shared/ipc").DocumentIndexStatusChangedPayload) => void) => () => void;
 
   createFolder: (name: string, parentId?: string | null) => Promise<void>;
   renameFolder: (folderId: string, newName: string) => Promise<void>;
@@ -190,6 +191,12 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
         void get().loadDocuments(payload.folderId);
       }
     });
+  },
+
+  subscribeIndexStatusUpdates: (callback) => {
+    const api = window.workbench;
+    if (!api?.onDocumentIndexStatusChanged) return () => {};
+    return api.onDocumentIndexStatusChanged(callback);
   },
 
   createFolder: async (name, parentId) => {

@@ -1,5 +1,4 @@
-import type { App, IpcMain } from 'electron'
-import { BrowserWindow } from 'electron'
+import type { App, IpcMain, WebContents } from 'electron'
 import {
   type CancelChatStreamInput,
   type CreateChatSessionInput,
@@ -18,11 +17,24 @@ import {
 } from '../../services/chat'
 
 export function registerChatHandlers(ipcMain: IpcMain, app: App): void {
+  const chatSubscribers = new Set<WebContents>()
+
   initChatServices(app, (event) => {
-    for (const win of BrowserWindow.getAllWindows()) {
-      win.webContents.send(IPC_CHANNELS.chatStreamEvent, event)
+    for (const wc of chatSubscribers) {
+      if (wc.isDestroyed()) {
+        chatSubscribers.delete(wc)
+        continue
+      }
+      wc.send(IPC_CHANNELS.chatStreamEvent, event)
     }
   })
+
+  const trackChatSender = (sender: WebContents): void => {
+    if (!chatSubscribers.has(sender)) {
+      chatSubscribers.add(sender)
+      sender.once('destroyed', () => chatSubscribers.delete(sender))
+    }
+  }
 
   ipcMain.handle(IPC_CHANNELS.chatListSessions, async () => {
     try {
@@ -92,7 +104,8 @@ export function registerChatHandlers(ipcMain: IpcMain, app: App): void {
     }
   })
 
-  ipcMain.handle(IPC_CHANNELS.chatStartStream, async (_event, input?: StartChatStreamInput) => {
+  ipcMain.handle(IPC_CHANNELS.chatStartStream, async (event, input?: StartChatStreamInput) => {
+    trackChatSender(event.sender)
     if (!input?.message || typeof input.message !== 'string') {
       return fail('INVALID_PAYLOAD', 'message is required.')
     }

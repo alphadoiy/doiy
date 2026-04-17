@@ -1,25 +1,56 @@
 import type { AgentTool } from '@mariozechner/pi-agent-core'
+import type { HybridSearchService } from '../../retrieval/HybridSearchService'
 import { createReadTool } from './readTool'
 import { createGlobTool } from './globTool'
 import { createRgTool } from './rgTool'
 import { createWebFetchTool } from './webFetchTool'
+import { createKnowledgeSearchTool } from './knowledgeSearchTool'
+import { createNoteReadTool } from './noteReadTool'
+import { createNoteWriteTool } from './noteWriteTool'
+import { createKnowledgeCreateTool } from './knowledgeCreateTool'
+import { createShellTool } from './shellTool'
+
+export type BuildAgentToolsOptions = {
+  enableWriteTools?: boolean
+  getSearchService?: () => HybridSearchService
+}
 
 /**
  * Build all Doiy agent tools for a given set of workspace roots.
  *
- * Each tool implements the pi-agent-core `AgentTool` interface, including
- * both the schema (for the LLM) and the `execute` function (for the runtime).
+ * Read-only tools are always included. Write tools (note_write, knowledge_create,
+ * shell) are included only when explicitly enabled via options.
  */
-export function buildAgentTools(roots: string[]): AgentTool[] {
-  return [
+export function buildAgentTools(roots: string[], options?: BuildAgentToolsOptions): AgentTool[] {
+  const tools: AgentTool[] = [
     createReadTool(roots),
     createGlobTool(roots),
     createRgTool(roots),
     createWebFetchTool(),
+    createNoteReadTool(),
   ]
+
+  if (options?.getSearchService) {
+    tools.push(createKnowledgeSearchTool(options.getSearchService))
+  }
+
+  if (options?.enableWriteTools) {
+    tools.push(
+      createNoteWriteTool(),
+      createKnowledgeCreateTool(),
+      createShellTool(roots),
+    )
+  }
+
+  return tools
 }
 
 export { createReadTool } from './readTool'
 export { createGlobTool } from './globTool'
 export { createRgTool } from './rgTool'
 export { createWebFetchTool } from './webFetchTool'
+export { createKnowledgeSearchTool } from './knowledgeSearchTool'
+export { createNoteReadTool } from './noteReadTool'
+export { createNoteWriteTool } from './noteWriteTool'
+export { createKnowledgeCreateTool } from './knowledgeCreateTool'
+export { createShellTool } from './shellTool'

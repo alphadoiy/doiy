@@ -54,6 +54,7 @@ interface ChatActions {
   cancelActiveStream: () => Promise<void>
   setModel: (model: string) => Promise<boolean>
   applyChatStreamEvent: (event: ChatStreamEvent) => void
+  subscribeChatStream: (handler?: (event: ChatStreamEvent) => void) => () => void
 }
 
 function getErrorMessage(error: { message: string } | string | null | undefined, fallback: string): string {
@@ -631,6 +632,12 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
 
       set({ model: result.data.settings.model, error: null })
       return true
+    },
+
+    subscribeChatStream: (handler) => {
+      const api = window.workbench
+      if (!api?.onChatStreamEvent) return () => {}
+      return api.onChatStreamEvent(handler ?? ((event) => get().applyChatStreamEvent(event)))
     },
   }
 })

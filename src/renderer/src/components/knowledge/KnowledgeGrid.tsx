@@ -91,12 +91,10 @@ export default function KnowledgeGrid() {
     });
   }, [currentFolderId, documents, sendIndexEvent]);
 
-  // Subscribe index status push events and apply incremental status updates.
-  useEffect(() => {
-    const api = window.workbench;
-    if (!api?.onDocumentIndexStatusChanged) return;
+  const subscribeIndexStatusUpdates = useKnowledgeActionsStore((s) => s.subscribeIndexStatusUpdates);
 
-    const unsubscribe = api.onDocumentIndexStatusChanged((payload) => {
+  useEffect(() => {
+    const unsubscribe = subscribeIndexStatusUpdates((payload) => {
       sendIndexEvent({
         type: "INDEX_STATUS_PUSH",
         payload,
@@ -104,7 +102,7 @@ export default function KnowledgeGrid() {
     });
 
     return () => unsubscribe();
-  }, [sendIndexEvent]);
+  }, [sendIndexEvent, subscribeIndexStatusUpdates]);
 
   // Filter items by search query
   const filteredItems = useMemo(() => {

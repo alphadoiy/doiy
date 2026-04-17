@@ -154,11 +154,19 @@ export class AgentQueryEngine {
 
       const workspace = loadAgentWorkspaceSettings(this.app)
       const roots = flattenWorkspaceRoots(process.cwd(), workspace.additionalWorkingDirectories)
-      const agentTools = buildAgentTools(roots)
+      const searchService = this.hybridSearchService
+      const agentTools = buildAgentTools(roots, {
+        getSearchService: () => searchService,
+      })
+      const toolNames = agentTools.map((t) => t.name)
+      const hasWriteTools = toolNames.some((n) => n === 'note_write' || n === 'shell' || n === 'knowledge_create')
       const systemPrompt = options?.systemPrompt ?? [
         '你是 Doiy Agent。若知识库引用存在，必须优先基于引用内容回答。',
         '回答中不要编造未命中的事实；依据不足时明确说明未找到足够依据。',
-        '当需要读取本地文件时，可以调用只读工具，但绝不能提出写操作。',
+        `你有以下工具可用：${toolNames.join('、')}。根据任务需要合理使用工具。`,
+        hasWriteTools
+          ? '你可以使用写入工具来创建笔记、文档或执行命令，但请谨慎操作，执行前确认用户意图。'
+          : '当需要读取本地文件时，可以调用只读工具，但绝不能提出写操作。',
         '回答尽量简洁，中文输出。',
       ].join('\n')
 

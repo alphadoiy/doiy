@@ -54,6 +54,7 @@ function isTerminalEvent(event: ChatStreamEvent): event is TerminalEvent {
 
 export function useChatStreamBuffer(): void {
   const applyChatStreamEvent = useChatStore((s) => s.applyChatStreamEvent)
+  const subscribeChatStream = useChatStore((s) => s.subscribeChatStream)
 
   useEffect(() => {
     const pendingByMessage = new Map<string, PendingCharEvent[]>()
@@ -113,7 +114,7 @@ export function useChatStreamBuffer(): void {
       flushChars()
     }, FLUSH_INTERVAL_MS)
 
-    const dispose = window.workbench?.onChatStreamEvent((event) => {
+    const dispose = subscribeChatStream((event) => {
       const deltaEvent = toDeltaEvent(event)
       if (deltaEvent) {
         const graphemes = segmentText(deltaEvent.payload.delta)
@@ -144,7 +145,7 @@ export function useChatStreamBuffer(): void {
       }
       pendingByMessage.clear()
       pendingTerminalByMessage.clear()
-      dispose?.()
+      dispose()
     }
-  }, [applyChatStreamEvent])
+  }, [applyChatStreamEvent, subscribeChatStream])
 }

@@ -1,9 +1,19 @@
 import { BrowserWindow } from 'electron'
+import type { WebContents } from 'electron'
 import type { DocumentIndexStatus } from '@/shared/ipc'
 import { IPC_CHANNELS } from '../../ipc/channels'
 import { getDatabase } from '../database'
 import { getLogger } from '../logging/LoggerService'
 import type { ChunkRecord, RetrievalChunk } from './types'
+
+const indexStatusSubscribers = new Set<WebContents>()
+
+export function subscribeIndexStatusChanges(sender: WebContents): () => void {
+  indexStatusSubscribers.add(sender)
+  const cleanup = () => indexStatusSubscribers.delete(sender)
+  sender.once('destroyed', cleanup)
+  return cleanup
+}
 
 interface ChunkRow {
   id: string
@@ -76,8 +86,18 @@ function notifyDocumentIndexStatusChanged(status: DocumentIndexStatus): void {
     status,
   }
 
-  for (const win of BrowserWindow.getAllWindows()) {
-    win.webContents.send(IPC_CHANNELS.knowledgeDocumentIndexStatusChanged, payload)
+  if (indexStatusSubscribers.size > 0) {
+    for (const wc of indexStatusSubscribers) {
+      if (wc.isDestroyed()) {
+        indexStatusSubscribers.delete(wc)
+        continue
+      }
+      wc.send(IPC_CHANNELS.knowledgeDocumentIndexStatusChanged, payload)
+    }
+  } else {
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.webContents.send(IPC_CHANNELS.knowledgeDocumentIndexStatusChanged, payload)
+    }
   }
 }
 
