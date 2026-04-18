@@ -105,33 +105,43 @@ export class IngestPipelineService {
 
     const chunks = this.chunkingService.buildChunks(document, extracted.regions)
 
-    const latestExtracted = await this.chunkingService.extractNormalizedText(document)
-    const latestVersion = this.chunkingService.computeContentVersion(latestExtracted.text)
-    if (latestVersion !== contentVersion) {
-      this.repository.upsertIndexStatus({
-        documentId: document.id,
-        status: 'stale',
-        chunkCount: currentStatus?.chunkCount ?? 0,
-        contentVersion: latestVersion,
-        indexedVersion: currentStatus?.indexedVersion,
-        activeJobId: null,
-        lastIndexedAt: currentStatus?.lastIndexedAt ?? null,
-        errorMessage: null,
-        updatedAt: Date.now(),
-      })
-      logger.warn({
-        documentId: document.id,
-        oldContentVersion: contentVersion,
-        latestContentVersion: latestVersion,
-      }, 'ingest superseded before persistence')
-      return {
-        documentId: document.id,
-        status: 'stale',
-        chunkCount: currentStatus?.chunkCount ?? 0,
-        contentVersion: latestVersion,
-        indexedVersion: currentStatus?.indexedVersion,
-        superseded: true,
+    // Web parsing may involve live network fetches; avoid a second fetch pass here.
+    // For web docs, we rely on scheduler/trigger level idempotency and the first-pass
+    // content version. For local docs, keep the race check by re-reading source.
+    const shouldRecheckSource = document.fileType !== 'web'
+    if (shouldRecheckSource) {
+      const latestExtracted = await this.chunkingService.extractNormalizedText(document)
+      const latestVersion = this.chunkingService.computeContentVersion(latestExtracted.text)
+      if (latestVersion !== contentVersion) {
+        this.repository.upsertIndexStatus({
+          documentId: document.id,
+          status: 'stale',
+          chunkCount: currentStatus?.chunkCount ?? 0,
+          contentVersion: latestVersion,
+          indexedVersion: currentStatus?.indexedVersion,
+          activeJobId: null,
+          lastIndexedAt: currentStatus?.lastIndexedAt ?? null,
+          errorMessage: null,
+          updatedAt: Date.now(),
+        })
+        logger.warn({
+          documentId: document.id,
+          oldContentVersion: contentVersion,
+          latestContentVersion: latestVersion,
+        }, 'ingest superseded before persistence')
+        return {
+          documentId: document.id,
+          status: 'stale',
+          chunkCount: currentStatus?.chunkCount ?? 0,
+          contentVersion: latestVersion,
+          indexedVersion: currentStatus?.indexedVersion,
+          superseded: true,
+        }
       }
+    }
+
+    if (!shouldRecheckSource) {
+      logger.debug({ documentId: document.id, fileType: document.fileType }, 'skip second source recheck')
     }
 
     const activeEmbeddingModel = this.embeddingService.getModelName()

@@ -399,7 +399,19 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
       try {
         const parsed = new URL(payload.url)
         const document = createDocumentFromWebLink(payload.folderId, parsed.toString())
-        await scheduleDocumentIngest(document.id, 'create')
+
+        // Web ingestion can involve live network fetches; do not block
+        // the create-link IPC response on indexing completion.
+        void scheduleDocumentIngest(document.id, 'create').catch((error) => {
+          const message = error instanceof Error ? error.message : String(error)
+          logger.error({
+            documentId: document.id,
+            folderId: payload.folderId,
+            url: parsed.toString(),
+            message,
+          }, 'failed to schedule async web ingest')
+        })
+
         return ok({ document })
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'

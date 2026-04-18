@@ -65,7 +65,17 @@ export async function computeDocumentContentVersion(documentId: string): Promise
   const document = getDocumentById(documentId)
   if (!document) return null
   if (!chunkingService) throw new Error('Retrieval services not initialized')
-  const extracted = await chunkingService.extractNormalizedText(document)
+  const extracted = await chunkingService.extractNormalizedText(
+    document,
+    document.fileType === 'web'
+      ? {
+          // Scheduling preflight must avoid network fetch to keep enqueue fast
+          // and prevent duplicate web fetches before ingest actually runs.
+          allowWebLiveFetch: false,
+          allowWebFallback: false,
+        }
+      : undefined,
+  )
   return chunkingService.computeContentVersion(extracted.text)
 }
 
@@ -75,14 +85,23 @@ export async function scheduleDocumentIngest(documentId: string, trigger: Ingest
     logger.warn({ documentId, trigger }, 'skip scheduling ingest: document not found')
     return
   }
-  const targetContentVersion = await computeDocumentContentVersion(documentId)
+  const shouldPrefetchVersion = document.fileType !== 'web'
+  const targetContentVersion = shouldPrefetchVersion
+    ? await computeDocumentContentVersion(documentId)
+    : null
   const current = getRetrievalRepository().getIndexStatus(documentId)
-  const nextStatus = current?.indexedVersion && current.indexedVersion !== targetContentVersion ? 'stale' : 'pending'
+  const nextStatus = shouldPrefetchVersion
+    && current?.indexedVersion
+    && current.indexedVersion !== targetContentVersion
+    ? 'stale'
+    : 'pending'
   getRetrievalRepository().upsertIndexStatus({
     documentId,
     status: nextStatus,
     chunkCount: current?.chunkCount ?? 0,
-    contentVersion: targetContentVersion ?? undefined,
+    contentVersion: shouldPrefetchVersion
+      ? targetContentVersion ?? undefined
+      : current?.contentVersion,
     indexedVersion: current?.indexedVersion,
     activeJobId: current?.activeJobId ?? null,
     lastIndexedAt: current?.lastIndexedAt ?? null,
@@ -94,9 +113,13 @@ export async function scheduleDocumentIngest(documentId: string, trigger: Ingest
     trigger,
     nextStatus,
     targetContentVersion,
+    prefetchSkipped: !shouldPrefetchVersion,
     indexedVersion: current?.indexedVersion,
   }, 'ingest scheduled')
   const { getAgentOrchestrator } = await import('../agent')
+  const idempotencyKey = targetContentVersion
+    ? `ingest:${documentId}:${targetContentVersion}`
+    : undefined
   getAgentOrchestrator().startJob({
     taskType: 'ingest',
     payload: {
@@ -104,7 +127,7 @@ export async function scheduleDocumentIngest(documentId: string, trigger: Ingest
       targetContentVersion,
       trigger,
     },
-    idempotencyKey: `ingest:${documentId}:${targetContentVersion ?? 'none'}`,
+    idempotencyKey,
   })
 }
 

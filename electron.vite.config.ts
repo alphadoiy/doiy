@@ -17,6 +17,18 @@ export default defineConfig({
     },
     build: {
       outDir: "out/main",
+      rollupOptions: {
+        input: {
+          index: path.resolve(__dirname, "src/main/index.ts"),
+          "workers/agent-worker": path.resolve(__dirname, "src/main/workers/agent-worker.ts"),
+          "workers/ingest-worker": path.resolve(__dirname, "src/main/workers/ingest-worker.ts"),
+        },
+        output: {
+          entryFileNames: "[name].js",
+          chunkFileNames: "chunks/[name]-[hash].js",
+          assetFileNames: "assets/[name]-[hash][extname]",
+        },
+      },
     },
   },
   preload: {

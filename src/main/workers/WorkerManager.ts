@@ -6,6 +6,7 @@
  */
 
 import path from 'node:path'
+import fs from 'node:fs'
 import { utilityProcess } from 'electron'
 import type { UtilityProcess, App } from 'electron'
 import { bridgeDbRequests } from '../services/database/DatabaseBridge'
@@ -31,6 +32,19 @@ let appRef: App | null = null
 
 function getDbPath(app: App): string {
   return path.join(app.getPath('userData'), 'doiy.db')
+}
+
+function resolveWorkerScriptPath(fileName: string): string {
+  const candidates = [
+    path.join(__dirname, 'workers', fileName),
+    path.join(__dirname, fileName),
+  ]
+
+  for (const candidate of candidates) {
+    if (fs.existsSync(candidate)) return candidate
+  }
+
+  return candidates[0]
 }
 
 function forkWorker(
@@ -123,7 +137,7 @@ export function initWorkers(app: App): void {
   const dbPath = getDbPath(app)
   const userDataPath = app.getPath('userData')
 
-  const agentScript = path.join(__dirname, 'agent-worker.js')
+  const agentScript = resolveWorkerScriptPath('agent-worker.js')
   agentWorker = forkWorker(agentScript, app, (msg) => {
     for (const listener of agentListeners) {
       listener(msg as AgentWorkerResponse)
@@ -137,7 +151,7 @@ export function initWorkers(app: App): void {
     cwd: process.cwd(),
   } satisfies AgentWorkerRequest)
 
-  const ingestScript = path.join(__dirname, 'ingest-worker.js')
+  const ingestScript = resolveWorkerScriptPath('ingest-worker.js')
   ingestWorker = forkWorker(ingestScript, app, (msg) => {
     for (const listener of ingestListeners) {
       listener(msg as IngestWorkerResponse)

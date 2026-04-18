@@ -1,5 +1,5 @@
-import type { FC } from 'react'
 import { MessageSquare, BookOpen, Check, ChevronDown } from 'lucide-react'
+import type { LucideIcon } from 'lucide-react'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import type { ChatPipelineModeConfig } from '@/shared/ipc'
 import { useChatStore, selectChatPipelineMode } from '../../store/useChatStore'
@@ -9,7 +9,7 @@ const PIPELINE_MODES = [
   { id: 'knowledge', label: '知识库模式', description: '基于本地文档检索增强回答', icon: 'BookOpen' },
 ] as const satisfies readonly ChatPipelineModeConfig[]
 
-const MODE_ICONS: Record<string, FC<{ size?: number; strokeWidth?: number }>> = {
+const MODE_ICONS: Record<string, LucideIcon> = {
   MessageSquare,
   BookOpen,
 }

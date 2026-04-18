@@ -30,7 +30,8 @@ export function createMainWindow(app: App, options: CreateMainWindowOptions): Br
       preload: options.preloadPath,
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false
+      sandbox: false,
+      webviewTag: true,
     }
   })
 

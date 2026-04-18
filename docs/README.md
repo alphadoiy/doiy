@@ -8,6 +8,7 @@
 
 - [architecture/](./architecture/)
   - [Doiy 目标架构与模块设计](./architecture/doiy-target-architecture.md)
+  - [统一文档解析架构（Web: Markdown 协商 + Trafilatura Fallback）](./architecture/unified-document-parsing-architecture.md)
   - [Cherry Studio 架构借鉴分析](./architecture/cherry-studio-architecture-analysis.md)
 - [references/](./references/)
   - [IPC Contract（当前实现）](./references/ipc-contract.md)
