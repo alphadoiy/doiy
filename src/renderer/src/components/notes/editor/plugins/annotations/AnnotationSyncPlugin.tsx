@@ -1,8 +1,8 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import { $getRoot, $isElementNode, type LexicalNode } from 'lexical'
 import { $isMarkNode, MarkNode } from '@lexical/mark'
-import { useAnnotationsStore } from '@/renderer/src/store'
+import { selectThreadsForCurrentNote, useAnnotationsStore } from '@/renderer/src/store'
 import type { AnnotationStatus } from '@/shared/ipc'
 import type { AnnotationPluginSharedProps } from './types'
 
@@ -38,7 +38,8 @@ function collectMarkBindings(): MarkBinding[] {
 
 export function AnnotationSyncPlugin({ noteId }: AnnotationPluginSharedProps) {
   const [editor] = useLexicalComposerContext()
-  const threads = useAnnotationsStore((state) => state.threadsByNoteId[noteId] ?? [])
+  const selectThreads = useMemo(() => selectThreadsForCurrentNote(noteId), [noteId])
+  const threads = useAnnotationsStore(selectThreads)
   const activeAnnotationId = useAnnotationsStore((state) => state.activeAnnotationId)
   const lastScrolledAnnotationIdRef = useRef<string | null>(null)
 

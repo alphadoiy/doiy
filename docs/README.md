@@ -24,6 +24,7 @@
   - [2026-03](./iterations/2026-03/)
   - [2026-04](./iterations/2026-04/)
   - [Embedding RAG 解析链路与可观测性（2026-04-16）](./iterations/2026-04/embedding-rag-parsing-and-observability-2026-04-16.md)
+  - [Notes 批注边栏移除（2026-04-18）](./iterations/2026-04/notes-remove-annotations-sidebar-2026-04-18.md)
 
 ### 3) 归档层
 

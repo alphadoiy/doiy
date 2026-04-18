@@ -24,13 +24,21 @@ interface CodeBlockItem {
   width: number
 }
 
-const toolbarButtonClassName =
-  'inline-flex h-6 items-center gap-1 rounded-md border border-[var(--kb-menu-border)] bg-[color-mix(in_srgb,var(--kb-menu-bg)_92%,transparent)] px-2 text-[12px] leading-none text-[var(--on-surface-variant)] transition-[color,border-color,background-color,transform] duration-[120ms] hover:border-[var(--kb-border)] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)]'
-
-const languageItemBaseClassName =
-  'flex w-full items-center justify-start rounded-md bg-transparent px-2 py-[7px] text-[13px] leading-[1.2] text-[var(--on-surface-variant)] transition-[background-color,color] duration-[120ms] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)]'
+const toolbarButtonClassName = 'notes-code-toolbar-btn'
+const languageItemBaseClassName = 'notes-code-language-item'
 
 type NullableKeySetter = Dispatch<SetStateAction<string | null>>
+
+function buildPositionSignature(items: CodeBlockItem[]): string {
+  return items
+    .map((item) => {
+      const top = Math.round(item.top)
+      const left = Math.round(item.left)
+      const width = Math.round(item.width)
+      return `${item.key}|${item.language}|${top}|${left}|${width}`
+    })
+    .join(';')
+}
 
 function useCodeBlocks(
   editor: LexicalEditor,
@@ -38,7 +46,7 @@ function useCodeBlocks(
   setCopiedKey: NullableKeySetter,
 ): Array<CodeBlockItem> {
   const [codeBlocks, setCodeBlocks] = useState<Array<CodeBlockItem>>([])
-  const codeBlocksSignatureRef = useRef('')
+  const signatureRef = useRef('')
   const rafIdRef = useRef<number | null>(null)
 
   const syncCodeBlocks = useCallback(() => {
@@ -61,7 +69,12 @@ function useCodeBlocks(
         ]
       })
 
-      setCodeBlocks(nextCodeBlocks)
+      const nextSignature = buildPositionSignature(nextCodeBlocks)
+      if (nextSignature !== signatureRef.current) {
+        signatureRef.current = nextSignature
+        setCodeBlocks(nextCodeBlocks)
+      }
+
       setOpenMenuKey((current) =>
         current && !nextCodeBlocks.some((item) => item.key === current) ? null : current,
       )
@@ -70,26 +83,6 @@ function useCodeBlocks(
       )
     })
   }, [editor, setCopiedKey, setOpenMenuKey])
-
-  const syncCodeBlocksIfChanged = useCallback(() => {
-    let shouldSync = true
-    editor.getEditorState().read(() => {
-      const signature = $nodesOfType(CodeNode)
-        .map((node) => `${node.getKey()}|${node.getLanguage() ?? ''}`)
-        .join(',')
-
-      if (signature === codeBlocksSignatureRef.current) {
-        shouldSync = false
-        return
-      }
-
-      codeBlocksSignatureRef.current = signature
-    })
-
-    if (shouldSync) {
-      syncCodeBlocks()
-    }
-  }, [editor, syncCodeBlocks])
 
   const scheduleSyncCodeBlocks = useCallback(() => {
     if (rafIdRef.current !== null) {
@@ -103,14 +96,13 @@ function useCodeBlocks(
   }, [syncCodeBlocks])
 
   useEffect(() => {
-    syncCodeBlocksIfChanged()
-
     const unregisterUpdateListener = editor.registerUpdateListener(() => {
-      syncCodeBlocksIfChanged()
+      scheduleSyncCodeBlocks()
     })
 
     window.addEventListener('resize', scheduleSyncCodeBlocks)
     window.addEventListener('scroll', scheduleSyncCodeBlocks, true)
+    scheduleSyncCodeBlocks()
 
     return () => {
       unregisterUpdateListener()
@@ -121,7 +113,7 @@ function useCodeBlocks(
         window.cancelAnimationFrame(rafIdRef.current)
       }
     }
-  }, [editor, scheduleSyncCodeBlocks, syncCodeBlocksIfChanged])
+  }, [editor, scheduleSyncCodeBlocks])
 
   return codeBlocks
 }
@@ -219,61 +211,69 @@ export function CodeBlockLanguageMenuPlugin() {
             ref={(node) => {
               containerRefs.current[codeBlock.key] = node
             }}
-            className="fixed z-10"
+            className="pointer-events-none fixed z-10"
             style={{
               top: codeBlock.top + 8,
               left: codeBlock.left + 8,
               width: Math.max(codeBlock.width - 16, 0),
             }}
           >
-            <div className="flex items-center justify-between gap-2">
+            <div className="notes-code-toolbar">
+              <div className="pointer-events-auto absolute left-0 top-0">
+                <div className="relative">
+                  <button
+                    type="button"
+                    className={toolbarButtonClassName}
+                    onClick={() => setOpenMenuKey((current) => (current === codeBlock.key ? null : codeBlock.key))}
+                  >
+                    <span>{currentLabel}</span>
+                    <ChevronDown size={13} className={isOpen ? 'rotate-180 transition-transform' : 'transition-transform'} />
+                  </button>
+
+                  {isOpen && (
+                    <div className="notes-code-language-menu absolute left-0 top-[calc(100%+6px)]">
+                      <button
+                        type="button"
+                        className={`${languageItemBaseClassName} ${!codeBlock.language ? 'bg-[var(--kb-active)] text-[var(--on-surface)]' : ''}`}
+                        onClick={() => {
+                          clearCodeBlockLanguageByKey(editor, codeBlock.key)
+                          setOpenMenuKey(null)
+                        }}
+                      >
+                        Auto Detect
+                      </button>
+
+                      <div className="notes-code-language-separator" />
+
+                      <div className="notes-code-language-list">
+                        {CODE_LANGUAGE_OPTIONS.map((option) => (
+                          <button
+                            key={option.value}
+                            type="button"
+                            className={`${languageItemBaseClassName} ${codeBlock.language === option.value ? 'bg-[var(--kb-active)] text-[var(--on-surface)]' : ''}`}
+                            onClick={() => {
+                              setCodeBlockLanguageByKey(editor, codeBlock.key, option.value)
+                              setOpenMenuKey(null)
+                            }}
+                          >
+                            {option.label}
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </div>
+
               <button
                 type="button"
-                className={toolbarButtonClassName}
-                onClick={() => setOpenMenuKey((current) => (current === codeBlock.key ? null : codeBlock.key))}
+                className={`pointer-events-auto absolute right-0 top-0 ${toolbarButtonClassName}`}
+                onClick={() => void copyCodeBlock(codeBlock.key)}
               >
-                <span>{currentLabel}</span>
-                <ChevronDown size={13} className={isOpen ? 'rotate-180 transition-transform' : 'transition-transform'} />
-              </button>
-
-              <button type="button" className={toolbarButtonClassName} onClick={() => void copyCodeBlock(codeBlock.key)}>
                 {isCopied ? <Check size={13} /> : <Copy size={13} />}
                 <span>{isCopied ? 'Copied' : 'Copy'}</span>
               </button>
             </div>
-
-            {isOpen && (
-              <div className="mt-1.5 w-[220px] rounded-[10px] border border-[var(--kb-menu-border)] bg-[var(--kb-menu-bg)] p-1.5 shadow-[0_8px_32px_rgba(0,0,0,0.3),0_2px_8px_rgba(0,0,0,0.15)] backdrop-blur-[20px]">
-                <button
-                  type="button"
-                  className={`${languageItemBaseClassName} ${!codeBlock.language ? 'bg-[var(--kb-active)] text-[var(--on-surface)]' : ''}`}
-                  onClick={() => {
-                    clearCodeBlockLanguageByKey(editor, codeBlock.key)
-                    setOpenMenuKey(null)
-                  }}
-                >
-                  Auto Detect
-                </button>
-
-                <div className="mx-0.5 my-1.5 h-px bg-[var(--kb-border)]" />
-
-                <div className="max-h-[240px] overflow-y-auto">
-                  {CODE_LANGUAGE_OPTIONS.map((option) => (
-                    <button
-                      key={option.value}
-                      type="button"
-                      className={`${languageItemBaseClassName} ${codeBlock.language === option.value ? 'bg-[var(--kb-active)] text-[var(--on-surface)]' : ''}`}
-                      onClick={() => {
-                        setCodeBlockLanguageByKey(editor, codeBlock.key, option.value)
-                        setOpenMenuKey(null)
-                      }}
-                    >
-                      {option.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
           </div>,
           document.body,
           codeBlock.key,

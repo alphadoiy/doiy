@@ -32,6 +32,7 @@ interface AnnotationsActions {
 let cleanupStatusChanged: (() => void) | null = null
 let cleanupCommentAppended: (() => void) | null = null
 let cleanupAnchorRelocated: (() => void) | null = null
+const EMPTY_THREADS: AnnotationThread[] = []
 
 function upsertThread(threads: AnnotationThread[], nextThread: AnnotationThread): AnnotationThread[] {
   const index = threads.findIndex((thread) => thread.annotation.id === nextThread.annotation.id)
@@ -312,7 +313,7 @@ export const useAnnotationsStore = create<AnnotationsState & AnnotationsActions>
 }))
 
 export const selectThreadsForCurrentNote = (noteId: string | null) => (state: AnnotationsState & AnnotationsActions) =>
-  (noteId ? state.threadsByNoteId[noteId] : []) ?? []
+  noteId ? state.threadsByNoteId[noteId] ?? EMPTY_THREADS : EMPTY_THREADS
 
 export const selectActiveAnnotation = (state: AnnotationsState & AnnotationsActions): Annotation | null => {
   if (!state.activeAnnotationId) {

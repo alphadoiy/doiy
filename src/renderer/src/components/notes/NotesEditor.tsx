@@ -68,7 +68,11 @@ function SaveStatusIndicator({ status }: SaveStatusIndicatorProps) {
   )
 }
 
-function NotesEditorHeader({ title, saveStatus, onTitleChange }: NotesEditorHeaderProps) {
+function NotesEditorHeader({
+  title,
+  saveStatus,
+  onTitleChange,
+}: NotesEditorHeaderProps) {
   return (
     <div className="border-b border-[var(--kb-border)] bg-[var(--surface)]">
       <input
@@ -76,7 +80,7 @@ function NotesEditorHeader({ title, saveStatus, onTitleChange }: NotesEditorHead
         value={title}
         onChange={(e) => onTitleChange(e.target.value)}
         placeholder="无标题"
-        className="w-full px-6 py-4 text-2xl font-semibold bg-transparent border-none outline-none text-[var(--on-surface)] placeholder-[var(--on-surface-variant)] placeholder-opacity-40"
+        className="w-full border-none bg-transparent px-6 py-4 text-2xl font-semibold text-[var(--on-surface)] outline-none placeholder-[var(--on-surface-variant)] placeholder-opacity-40"
       />
       <div className="flex items-center justify-between px-4 pb-2">
         <NotesToolbar />
@@ -129,7 +133,7 @@ export default function NotesEditor({ workflowRef }: NotesEditorProps) {
   const saveStatus = isLoading ? null : resolveSaveStatus(workflowStatus, hasUnsavedChanges)
 
   return (
-    <div className="flex-1 flex flex-col min-h-0">
+    <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <NotesEditorShell
         noteId={currentNote.id}
         initialContent={currentNote.content}

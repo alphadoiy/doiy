@@ -11,7 +11,6 @@ import {
 } from '../../store'
 import NotesSidebar from './NotesSidebar'
 import NotesEditor from './NotesEditor'
-import AnnotationsSidebar from './AnnotationsSidebar'
 
 const workflowInput = {
   hasCurrentNote: hasCurrentNoteInStore,
@@ -57,9 +56,8 @@ export default function NotesPage() {
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">
         {currentNote ? (
-          <div className="flex min-h-0 flex-1">
+          <div className="flex min-h-0 min-w-0 flex-1">
             <NotesEditor workflowRef={workflowRef} />
-            <AnnotationsSidebar />
           </div>
         ) : (
           <div className="flex flex-1 items-center justify-center text-[var(--on-surface-variant)]">

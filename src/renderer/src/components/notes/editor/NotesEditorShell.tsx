@@ -11,7 +11,6 @@ import { type EditorState } from 'lexical'
 import { notesEditorNodes, notesMarkdownTransformers } from '@/shared/editor/config'
 import { notesEditorTheme } from './theme'
 import { NotesCodeHighlightPlugin } from './CodeHighlightPlugin'
-import { CodeLanguageAutoDetectPlugin } from './CodeLanguageAutoDetectPlugin'
 import { CodeBlockLanguageMenuPlugin } from './CodeBlockLanguageMenuPlugin'
 import { InitialContentPlugin } from './InitialContentPlugin'
 import { CodeBlockMarkdownShortcutPlugin, CodeBlockNormalizationPlugin } from './CodeBlockBehaviorPlugins'
@@ -83,7 +82,6 @@ function NotesEditorRuntime({
           <ListPlugin />
           <LinkPlugin />
           <NotesCodeHighlightPlugin />
-          <CodeLanguageAutoDetectPlugin />
           <CodeBlockLanguageMenuPlugin />
           <MarkdownShortcutPlugin transformers={notesMarkdownTransformers} />
           <CodeBlockMarkdownShortcutPlugin />

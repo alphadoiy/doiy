@@ -262,7 +262,7 @@ doiy/
 5. **Store 层**：
    - `useNotesStore.ts` — 笔记 CRUD + draft 管理 + IPC 边界
    - `useAnnotationsStore.ts` — 批注线程、激活状态、事件订阅与维护入口
-6. **Sidebar 协作层**：`NotesPage.tsx` 组合 `NotesEditor` 与 `AnnotationsSidebar`，在 note 生命周期内触发批注加载与事件订阅。
+6. **页面装配层**：`NotesPage.tsx` 当前仅组合 `NotesSidebar` 与 `NotesEditor`。批注边栏（`AnnotationsSidebar`）已在 2026-04-18 移除，不再由 Notes 页面承载批注线程可视化面板。
 
 新增 annotations domain（Phase A-C 已落地）：
 

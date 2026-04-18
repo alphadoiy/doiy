@@ -15,7 +15,6 @@ import { MarkNode } from '@lexical/mark'
 import { TRANSFORMERS, $convertFromMarkdownString, $convertToMarkdownString } from '@lexical/markdown'
 import type { Transformer } from '@lexical/markdown'
 import type { Klass, LexicalNode, LexicalNodeReplacement } from 'lexical'
-import { NotesCodeNode } from './NotesCodeNode'
 
 /**
  * Lexical nodes used in notes editor.
@@ -26,15 +25,7 @@ export const notesEditorNodes: Array<Klass<LexicalNode> | LexicalNodeReplacement
   QuoteNode,
   ListNode,
   ListItemNode,
-  {
-    replace: CodeNode,
-    with: (node) => {
-      const codeNode = node as CodeNode
-      return new NotesCodeNode(codeNode.getLanguage(), codeNode.getTheme())
-    },
-    withKlass: NotesCodeNode,
-  },
-  NotesCodeNode,
+  CodeNode,
   CodeHighlightNode,
   LinkNode,
   MarkNode,
