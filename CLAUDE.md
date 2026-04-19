@@ -28,6 +28,9 @@
 src/renderer/src/store/
   useWindowStore.ts     # 窗口状态（isPinned、isMac、isDark、isElectronEnv）
   useTabStore.ts        # Tab 与侧边栏联动状态
+  useNotesStore.ts      # 笔记 CRUD + draft 管理
+  useAiEditStore.ts     # AI 编辑状态机（idle→running→reviewing）+ diff + stream 事件消费
+  useChatStore.ts       # 聊天会话与消息管理
   index.ts              # 统一 re-export
 ```
 
@@ -89,6 +92,7 @@ src/
       window/WindowService.ts
       preferences/PreferenceService.ts
       tabs/TabService.ts
+      aiEdit/AiEditService.ts
   preload/
     index.ts                    # contextBridge 暴露 window.workbench
   renderer/
@@ -101,6 +105,8 @@ src/
       components/
         home/                   # 首页
         knowledge/              # 知识库
+        notes/                  # 笔记域
+          editor/               # ProseMirror 编辑器 + AI Edit UI（AiEditBar, AiProgressBar, AiClarifyCard, AiDiffReviewBar）
         ui/                     # 通用 UI 组件（RichInput, ShinyText, ...）
   types/
     electron.d.ts               # window.workbench 类型声明

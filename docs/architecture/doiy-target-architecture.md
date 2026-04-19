@@ -1,6 +1,6 @@
 # Doiy 目标架构与模块设计（MVP -> v0.3）
 
-更新时间：2026-04-17
+更新时间：2026-04-19
 
 ## 1. 架构目标
 
@@ -43,6 +43,7 @@ doiy/
         notes/
         thumbnail/
         agent/
+        aiEdit/
         chat/
           pipelines/
         database/
@@ -109,6 +110,12 @@ doiy/
 
 12. `AgentRunLogger`
 - 运行日志写入 SQLite 与本地 `wiki/log.md`。
+
+13. `AiEditService`
+- 笔记编辑器 AI 辅助编辑会话管理（基于 `pi-agent-core` 的 Tool Call Agent）。
+- 将文档 Markdown 交给 Agent，通过结构化工具集（doc_read / doc_plan / clarify / doc_edit / doc_insert / doc_append / doc_rewrite）编辑文档。
+- 管理 session 生命周期、进度推送、用户交互式澄清（clarify）、abort 处理。
+- 编辑结果以 Markdown 返回，Renderer 端计算 diff 并渲染 accept/reject 预览。
 
 ## 3.2 Preload 层
 
@@ -181,7 +188,7 @@ doiy/
 - `src/renderer/src/store/*`：zustand 状态与 IPC action 封装
 - `src/renderer/src/components/document-viewer/*`：文档查看器（含 PDF / Markdown / Note / WebTab）
 
-当前新增映射：
+当前新增映射（Agent）：
 
 1. `src/main/services/agent/AgentJobQueue.ts`
 2. `src/main/services/agent/AgentOrchestrator.ts`
@@ -194,6 +201,17 @@ doiy/
 9. `src/main/services/chat/ChatStreamService.ts` 已改为委托 `AgentQueryEngine` 执行模型与工具调用
 10. `src/main/services/chat/pipelines/` Pipeline Mode 路由层（DefaultPipeline / KnowledgePipeline / PipelineRegistry）
 11. `src/renderer/src/components/chat/ModeSelector.tsx` 前端 Pipeline 模式选择器组件
+
+当前新增映射（AI Edit）：
+
+1. `src/main/services/aiEdit/AiEditService.ts` — AI 编辑 Agent 会话管理、进度推送、clarify 交互
+2. `src/main/services/agent/tools/docEditTools.ts` — Agent 工具集定义（7 个工具）
+3. `src/main/ipc/handlers/aiEdit.ts` — AI Edit IPC handler（start / cancel / clarify-response）
+4. `src/renderer/src/store/useAiEditStore.ts` — AI Edit 状态管理（状态机 + diff 计算 + stream 事件消费）
+5. `src/renderer/src/components/notes/editor/AiEditBar.tsx` — 浮动输入栏
+6. `src/renderer/src/components/notes/editor/AiDiffReviewBar.tsx` — diff 审阅栏（accept/reject）
+7. `src/renderer/src/components/notes/editor/AiProgressBar.tsx` — 进度条组件
+8. `src/renderer/src/components/notes/editor/AiClarifyCard.tsx` — Agent 交互式问答卡片
 
 ## 6. 三阶段实施计划
 
@@ -314,3 +332,86 @@ Annotations domain（已落地）：
 
 1. 真正的 runtime-first-v1 reanchor engine
 2. 批注链路单元测试与 UI 回归
+
+## 10. AI Edit 架构（2026-04-19 新增）
+
+基于 Tool Call Agent 架构的笔记编辑器 AI 辅助编辑功能。
+
+### 10.1 整体设计
+
+```
+┌─────────────────────────── Renderer ───────────────────────────┐
+│  NotesEditorShell                                              │
+│  ┌────────┐  ┌──────────┐  ┌──────────────┐  ┌─────────────┐  │
+│  │AiEditBar│  │AiProgress│  │AiClarifyCard │  │AiDiffReview │  │
+│  └────┬───┘  └────▲─────┘  └──────▲───────┘  └─────┬───────┘  │
+│       │           │               │                 │          │
+│  ┌────▼───────────┴───────────────┴─────────────────▼───────┐  │
+│  │                    useAiEditStore                         │  │
+│  │  idle → running → reviewing → (accepted | rejected)      │  │
+│  └────┬──────────────────────▲──────────────────────────────┘  │
+└───────┼──────────────────────┼─────────────────────────────────┘
+        │ IPC                  │ stream-event
+┌───────▼──────────────────────┴─────────────────────────────────┐
+│                        Main Process                            │
+│  ┌─────────────────────────────────────────────────────────┐   │
+│  │                   AiEditService                         │   │
+│  │  - session lifecycle (start / cancel / respondClarify)  │   │
+│  │  - pi-agent-core Agent runner                           │   │
+│  │  - progress emission + clarify Promise bridge           │   │
+│  └───────────────────────┬─────────────────────────────────┘   │
+│                          │                                     │
+│  ┌───────────────────────▼─────────────────────────────────┐   │
+│  │               docEditTools (7 tools)                    │   │
+│  │  doc_read → doc_plan → [clarify] → edit/insert/append   │   │
+│  │                                    [doc_rewrite]         │   │
+│  └─────────────────────────────────────────────────────────┘   │
+└────────────────────────────────────────────────────────────────┘
+```
+
+### 10.2 Agent 工作流
+
+强制执行顺序：
+
+1. **doc_read** — 读取文档，获取行号化的 Markdown 内容
+2. **doc_plan** — 意图分类（add / modify / rewrite）并输出结构化编辑计划
+3. **clarify**（可选）— 当意图模糊、位置不明或需确认破坏性操作时暂停执行向用户提问
+4. **编辑工具** — 按计划执行 doc_edit / doc_insert / doc_append / doc_rewrite
+5. **验证** — 每次编辑后工具返回更新后的文档，Agent 自检；最多 5 轮修正
+
+意图防护机制：
+
+- `doc_plan` 会拒绝 intent 与工具选择不匹配的计划（如 intent="add" 却使用 doc_rewrite）
+- `doc_rewrite` 有三重防护：plan intent 须为 "rewrite" + 用户命令含重写关键词 + 变更比例 >50%
+- `clarify` 工具使用 session preferences 缓存，同一 session 相同问题不重复询问
+
+### 10.3 Clarify 双向 IPC
+
+`clarify` 工具的交互式问答需要主进程 Agent 暂停并等待 Renderer 用户输入：
+
+1. Agent 调用 `clarify` 工具 → `ctx.requestClarification()` 创建 Promise
+2. Service 将 `pendingClarify = { questionId, resolve, reject }` 存入 session
+3. 通过 `ai-edit:stream-event` 的 `ai-edit.clarify` kind 推送问题到 Renderer
+4. `useAiEditStore` 设置 `pendingClarify` 状态 → `AiClarifyCard` 渲染选项
+5. 用户点击选项 → `respondClarify` action → IPC 调用 `ai-edit:clarify-response`
+6. 主进程 `respondClarify()` resolve Promise → Agent 继续执行
+
+取消时 `AbortController.signal` 会 reject pending Promise，确保不会悬挂。
+
+### 10.4 Diff 与 Review
+
+1. Agent 完成后 `ai-edit.completed` 携带 `finalMarkdown`
+2. `useAiEditStore` 使用 `diff-match-patch` 计算 `originalMarkdown` 与 `finalMarkdown` 的 diff
+3. 生成 `DiffHunk[]`（insert / delete），每个 hunk 记录文本偏移与内容
+4. `NotesEditorShell` 将 ProseMirror 内容替换为 modified doc，通过 `Decoration.inline`（绿色插入）和 `Decoration.widget`（红色删除 span）渲染 diff
+5. 用户 accept → 保存 modified doc；reject → 恢复 original doc
+
+### 10.5 日志体系
+
+三层结构化日志（pino），覆盖完整生命周期：
+
+| 层级 | Logger module | 记录内容 |
+|------|--------------|---------|
+| Agent Tools | `ai-edit.tools` | 工具调用参数、意图分类、计划审批、编辑结果、防护拦截 |
+| Service | `ai-edit.service` | Session 生命周期、Agent 耗时、进度推送、clarify 交互、工具启停 |
+| Renderer Store | `ai-edit.store` | 流事件消费、状态流转、用户操作（accept/reject/cancel） |

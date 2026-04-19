@@ -1,6 +1,6 @@
 # IPC Contract（当前实现）
 
-版本：v0.11  
+版本：v0.12  
 更新时间：2026-04-19
 
 ## 通用约定
@@ -970,6 +970,7 @@ const res = await window.workbench.saveProviderSettings({
 - 笔记内容以 ProseMirror doc JSON 字符串格式存储（`{ type: "doc", content: [...] }`）
 - 服务端会在读取/写入时自动将历史 Markdown/纯文本内容迁移为 ProseMirror JSON
 - Settings 功能于 v0.8 新增，`baseUrl` 保存在 `preferences.json`，token 仅保存安全存储密文
+- AI Edit 功能于 v0.12 新增，基于 Tool Call Agent 架构实现笔记编辑器内的 AI 辅助编辑；通过 `pi-agent-core` 运行 LLM Agent，使用结构化工具（doc_read / doc_plan / clarify / doc_edit / doc_insert / doc_append / doc_rewrite）操作文档，支持 diff 预览与 accept/reject
 
 ---
 
@@ -1406,3 +1407,207 @@ type AgentStreamEvent<
 - 审计日志：`src/main/services/agent/AgentRunLogger.ts`
 - 已完成：主进程骨架、IPC/preload 桥接、`agent_jobs` 持久化恢复、最小可用检索与引用返回
 - 未完成：模型网关路由、Hybrid Search（BM25+向量）、Wiki 自维护能力
+
+---
+
+## AI Edit 相关（v0.12 新增）
+
+笔记编辑器内的 AI 辅助编辑功能。通过 Agent（Tool Call 架构）对文档执行润色、总结、翻译、续写等操作，支持 diff 预览与 accept/reject。
+
+### 数据类型
+
+```ts
+type AiEditRequest = {
+  command: string
+  docMarkdown: string
+  selectionMarkdown?: string
+  selectionRange?: { from: number; to: number }
+}
+
+type AiEditProgressStage = 'understanding' | 'planning' | 'clarifying' | 'executing' | 'verifying'
+
+type AiEditClarifyOption = {
+  id: string
+  label: string
+  description?: string
+  isDefault?: boolean
+}
+
+type AiEditClarifyRequest = {
+  questionId: string
+  question: string
+  context?: string
+  options: AiEditClarifyOption[]
+  allowCustom?: boolean
+}
+
+type AiEditClarifyResponse = {
+  questionId: string
+  selectedOptionId: string
+  customInput?: string
+}
+
+type AiEditStreamEventKind =
+  | 'ai-edit.tool.start'
+  | 'ai-edit.tool.complete'
+  | 'ai-edit.text_delta'
+  | 'ai-edit.completed'
+  | 'ai-edit.error'
+  | 'ai-edit.progress'
+  | 'ai-edit.clarify'
+
+type AiEditStreamEvent = {
+  streamId: string
+  kind: AiEditStreamEventKind
+  payload: {
+    toolName?: string
+    toolDescription?: string
+    delta?: string
+    finalMarkdown?: string
+    error?: string
+    stage?: AiEditProgressStage
+    progress?: number
+    progressMessage?: string
+    currentStep?: { index: number; total: number; description: string }
+    clarifyRequest?: AiEditClarifyRequest
+  }
+}
+
+type StartAiEditResult = { streamId: string }
+type CancelAiEditResult = { success: boolean; streamId: string }
+```
+
+### ai-edit:start
+
+- 请求：
+```ts
+{
+  command: string
+  docMarkdown: string
+  selectionMarkdown?: string
+  selectionRange?: { from: number; to: number }
+}
+```
+- 示例调用：
+```ts
+const res = await window.workbench.startAiEdit({
+  command: '润色这段文字',
+  docMarkdown: '# 标题\n\n正文内容...',
+  selectionMarkdown: '正文内容...',
+  selectionRange: { from: 8, to: 14 },
+})
+```
+- 成功返回（`IpcResponse<StartAiEditResult>`）：
+```ts
+{ ok: true, data: { streamId: string }, error: null }
+```
+- 行为：
+  - 启动 AI 编辑 Agent 会话，创建 `streamId` 并立即返回
+  - Agent 在后台执行 Tool Call 工作流（doc_read → doc_plan → [clarify] → edit/insert/append/rewrite → verify）
+  - 进度与结果通过 `ai-edit:stream-event` 推送
+  - 同一时刻仅允许一个活跃 session，新请求会自动取消旧 session
+- 失败错误码：
+  - `AI_EDIT_START_FAILED`
+- 处理位置：`src/main/ipc/handlers/aiEdit.ts`
+
+### ai-edit:cancel
+
+- 请求：
+```ts
+{ streamId: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.cancelAiEdit(streamId)
+```
+- 成功返回（`IpcResponse<CancelAiEditResult>`）：
+```ts
+{ ok: true, data: { success: boolean, streamId: string }, error: null }
+```
+- 行为：中止指定 `streamId` 的 Agent 会话，若存在 pending clarify 也会被 reject。
+- 处理位置：`src/main/ipc/handlers/aiEdit.ts`
+
+### ai-edit:clarify-response
+
+- 请求：
+```ts
+{
+  questionId: string
+  selectedOptionId: string
+  customInput?: string
+}
+```
+- 示例调用：
+```ts
+const res = await window.workbench.respondAiEditClarify({
+  questionId: 'clarify-1713...',
+  selectedOptionId: 'append',
+})
+```
+- 成功返回（`IpcResponse<{ ok: boolean }>`）
+- 行为：
+  - 将用户对 Agent clarify 问题的回答发送回主进程
+  - Agent 的 `clarify` 工具 Promise 被 resolve，Agent 继续执行
+  - 若 `questionId` 不匹配当前 pending clarify，返回 `ok: false`
+- 处理位置：`src/main/ipc/handlers/aiEdit.ts`
+
+### ai-edit:stream-event（主进程推送事件）
+
+- 类型：事件推送
+- 方向：Main -> Renderer
+- 订阅方式：
+```ts
+const dispose = window.workbench.onAiEditStreamEvent((event) => {
+  console.log(event.kind, event.payload)
+})
+```
+- 事件种类与 payload：
+
+| kind | payload 字段 | 说明 |
+|------|-------------|------|
+| `ai-edit.tool.start` | `toolName` | Agent 开始调用工具 |
+| `ai-edit.tool.complete` | `toolName`, `toolDescription?` | 工具调用完成 |
+| `ai-edit.text_delta` | `delta` | Agent 文本输出增量 |
+| `ai-edit.progress` | `stage`, `progress`, `progressMessage`, `currentStep?` | 进度更新（5 阶段，0-100%） |
+| `ai-edit.clarify` | `clarifyRequest` | Agent 暂停并向用户提问 |
+| `ai-edit.completed` | `finalMarkdown` | 编辑完成，返回最终 Markdown |
+| `ai-edit.error` | `error` | 编辑失败 |
+
+- 进度阶段（`AiEditProgressStage`）：
+  1. `understanding`（~20%）— 读取文档
+  2. `planning`（~40%）— 意图分析与编辑计划
+  3. `clarifying`（~50%）— 等待用户确认（可选）
+  4. `executing`（65-85%）— 执行编辑操作
+  5. `verifying`（~95%）— 验证结果
+
+- 生命周期约束：
+  - 第一条事件可能为 `tool.start` 或 `progress`
+  - 终点必须为 `completed` 或 `error`
+  - `clarify` 事件会暂停 Agent 执行，直到收到 `ai-edit:clarify-response`
+
+### Agent 工具集
+
+AI Edit Agent 在 session 内使用以下 7 个工具，按强制工作流顺序执行：
+
+| 工具 | 用途 | 调用时机 |
+|------|------|---------|
+| `doc_read` | 读取文档内容（带行号） | 必须首先调用 |
+| `doc_plan` | 意图分类（add/modify/rewrite）+ 编辑计划 | 必须在 `doc_read` 之后 |
+| `clarify` | 暂停执行，向用户提问 | 意图模糊、位置不明、破坏性操作时 |
+| `doc_edit` | 搜索替换式精确编辑 | 大多数修改场景 |
+| `doc_insert` | 在指定位置插入内容（`after_text` 或 `at_line`） | 需要在特定位置添加内容 |
+| `doc_append` | 追加内容到文档末尾 | 总结、续写、新增章节 |
+| `doc_rewrite` | ⚠️ 整文档重写（有严格前置条件） | 仅翻译或用户显式要求重写 |
+
+- `doc_rewrite` 触发条件：`doc_plan` intent 为 `rewrite` + 用户命令含重写关键词 + 变更比 >50%
+- `clarify` 结果会缓存到 session preferences，同 session 相同问题不重复询问
+- 最大编辑轮次：5 轮
+
+### Renderer 侧状态
+
+- Store：`useAiEditStore`（`src/renderer/src/store/useAiEditStore.ts`）
+- 状态机：`idle → running → reviewing → (accepted|rejected) → idle`
+- 流事件消费：store `handleStreamEvent` 按 `kind` 分发更新
+- Diff 计算：`diff-match-patch` 库对比 `originalMarkdown` 与 `finalMarkdown`，生成 `DiffHunk[]`
+- 编辑器集成：`NotesEditorShell` 通过 ProseMirror Decoration 渲染 diff（绿色插入 / 红色删除）
+- UI 组件：`AiEditBar`（输入栏）、`AiDiffReviewBar`（accept/reject 栏）、`AiProgressBar`（进度条）、`AiClarifyCard`（询问卡片）

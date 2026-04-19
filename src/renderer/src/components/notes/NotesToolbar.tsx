@@ -12,6 +12,7 @@ import {
   Undo,
   Redo,
   MessageSquarePlus,
+  Sparkles,
 } from 'lucide-react'
 import { CODE_LANGUAGE_OPTIONS } from '@/shared/editor/code-languages'
 import { useToolbarState } from './editor/toolbar-state'
@@ -58,7 +59,7 @@ function ToolbarButton({ onClick, active, disabled, title, icon }: ToolbarButton
 }
 
 export default function NotesToolbar() {
-  const { view, editorState, onCreateAnnotation, isReadOnly, editorError } = useProseMirrorEditorContext()
+  const { view, editorState, onCreateAnnotation, isReadOnly, editorError, isAiReviewing, onOpenAiEdit } = useProseMirrorEditorContext()
   const toolbarState = useToolbarState()
 
   const canCreateAnnotation = (() => {
@@ -196,6 +197,15 @@ export default function NotesToolbar() {
         disabled={disableAll}
         title="重做 (Cmd+Shift+Z)"
         icon={<Redo size={16} />}
+      />
+
+      <div className="mx-1 h-6 w-px bg-[var(--kb-border)]" />
+
+      <ToolbarButton
+        onClick={onOpenAiEdit}
+        disabled={disableAll || isAiReviewing}
+        title="AI 编辑 (Cmd+K)"
+        icon={<Sparkles size={16} />}
       />
     </div>
   )

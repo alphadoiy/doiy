@@ -1,6 +1,6 @@
 # 模块职责边界
 
-版本：v0.3  
+版本：v0.4  
 更新时间：2026-04-19
 
 ## Main（src/main/index.ts 及后续 services）
@@ -77,6 +77,37 @@
 1. 直接承担渲染层状态管理
 2. 直接持有 UI 组件逻辑
 3. 绕过 IPC 直接暴露给 Renderer
+
+### `services/aiEdit/*`
+
+职责：
+
+1. AI 辅助编辑 Agent 会话管理（单活跃 session，start / cancel / respondClarify）
+2. 通过 `pi-agent-core` Agent 运行 LLM Tool Call 工作流
+3. 进度事件推送（5 阶段，通过 `ai-edit:stream-event` 推送到 Renderer）
+4. 交互式澄清（clarify）：暂停 Agent 等待用户选择，通过 Promise bridge 实现双向 IPC
+5. System Prompt 构建与文档编辑工具集编排
+
+非职责：
+
+1. Diff 计算与 UI 渲染（由 Renderer `useAiEditStore` 承担）
+2. 文档持久化（Agent 仅在内存中操作 Markdown，持久化由 Renderer 通过 `useNotesStore` 完成）
+3. 模型选择与 API Key 管理（委托 `PiModelResolver`）
+
+### `services/agent/tools/docEditTools.ts`
+
+职责：
+
+1. 定义 AI Edit Agent 的 7 个工具（doc_read / doc_plan / clarify / doc_edit / doc_insert / doc_append / doc_rewrite）
+2. 维护 `DocEditContext`（工作区 Markdown、编辑日志、意图状态、session preferences）
+3. 工具级防护逻辑（强制 read→plan 顺序、rewrite 三重防护、搜索精度检查、模糊匹配建议）
+4. 工具级结构化日志（`ai-edit.tools` logger）
+
+非职责：
+
+1. Agent 生命周期管理（由 `AiEditService` 承担）
+2. IPC 通信（工具通过 `ctx.emitProgress` / `ctx.requestClarification` 回调间接与 Renderer 交互）
+3. LLM 调用与模型配置
 
 ### `services/database/*`
 

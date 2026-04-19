@@ -126,3 +126,21 @@ export {
   selectActiveAnnotation,
   selectAnnotationError,
 } from './useAnnotationsStore'
+
+export {
+  useAiEditStore,
+  selectAiEditStatus,
+  selectAiEditResolution,
+  selectAiEditShowBar,
+  selectAiEditError,
+  selectAiEditAgentSteps,
+  selectAiEditDiffHunks,
+  selectAiEditOriginalDocJson,
+  selectAiEditModifiedDocJson,
+  selectAiEditProgressStage,
+  selectAiEditProgressPercent,
+  selectAiEditProgressMessage,
+  selectAiEditProgressCurrentStep,
+  selectAiEditPendingClarify,
+} from './useAiEditStore'
+export type { DiffHunk } from './useAiEditStore'

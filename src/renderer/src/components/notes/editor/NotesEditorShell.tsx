@@ -8,7 +8,7 @@ import { inputRules, textblockTypeInputRule, wrappingInputRule } from 'prosemirr
 import type { Node as ProseMirrorNode } from 'prosemirror-model'
 import { notesSchema, parseNoteContent } from '@/shared/editor/config'
 import type { AnchorPayloadV1 } from '@/shared/ipc'
-import { selectThreadsForCurrentNote, useAnnotationsStore } from '@/renderer/src/store'
+import { selectThreadsForCurrentNote, useAnnotationsStore, useAiEditStore } from '@/renderer/src/store'
 import { getLogger } from '@/renderer/src/lib/logger'
 import { useEditorView } from './hooks/useEditorView'
 import { createPlaceholderPlugin } from './plugins/placeholderPlugin'
@@ -17,9 +17,14 @@ import {
   createAnnotationDecorationPlugin,
   type AnnotationSyncPayload,
 } from './plugins/annotationDecorationPlugin'
+import { aiDiffPluginKey, createAiDiffPlugin, type AiDiffSyncPayload } from './plugins/aiDiffPlugin'
 import { codeBlockNodeView } from './nodeviews/CodeBlockView'
 import { ProseMirrorEditorProvider } from './prosemirror-context'
 import type { CreateAnnotationIntent } from './plugins/annotations/types'
+import { AiEditBar } from './AiEditBar'
+import { AiDiffReviewBar } from './AiDiffReviewBar'
+import { AiProgressBar } from './AiProgressBar'
+import { AiClarifyCard } from './AiClarifyCard'
 
 const logger = getLogger('notes.editor')
 
@@ -155,7 +160,7 @@ function newlineInCodeBlock(state: EditorState, dispatch?: (tr: Transaction) => 
   return false
 }
 
-function createKeymapPlugin() {
+function createKeymapPlugin(onOpenAiEdit: () => void) {
   return keymap({
     'Mod-z': undo,
     'Mod-y': redo,
@@ -166,6 +171,10 @@ function createKeymapPlugin() {
     'Shift-Ctrl-7': setBlockType(notesSchema.nodes.code_block),
     'Enter': exitCodeBlock,
     'Shift-Enter': newlineInCodeBlock,
+    'Mod-k': () => {
+      onOpenAiEdit()
+      return true
+    },
   })
 }
 
@@ -212,6 +221,16 @@ export function NotesEditorShell({
   noteIdRef.current = noteId
   onContentChangeRef.current = onContentChange
 
+  const aiEditStatus = useAiEditStore((s) => s.status)
+  const aiEditDiffHunks = useAiEditStore((s) => s.diffHunks)
+  const aiEditModifiedDocJson = useAiEditStore((s) => s.modifiedDocJson)
+  const aiEditOriginalDocJson = useAiEditStore((s) => s.originalDocJson)
+  const openBar = useAiEditStore((s) => s.openBar)
+
+  const isAiReviewing = aiEditStatus === 'reviewing'
+  const aiReviewingRef = useRef(false)
+  aiReviewingRef.current = isAiReviewing
+
   // Parse initialContent once at mount to avoid the race where the content
   // change tracking effect fires before the content loading effect, which
   // would overwrite the store with an empty doc and trigger an autosave that
@@ -231,14 +250,19 @@ export function NotesEditorShell({
     useAnnotationsStore.getState().setActiveAnnotationId(annotationId)
   }, [])
 
+  const handleOpenAiEdit = useCallback(() => {
+    openBar()
+  }, [openBar])
+
   const plugins = useMemo(() => [
     history(),
     createMarkdownInputRulesPlugin(),
-    createKeymapPlugin(),
+    createKeymapPlugin(handleOpenAiEdit),
     keymap(baseKeymap),
     createPlaceholderPlugin(placeholder),
     createAnnotationDecorationPlugin(handleAnnotationClick),
-  ], [placeholder, handleAnnotationClick])
+    createAiDiffPlugin(),
+  ], [placeholder, handleAnnotationClick, handleOpenAiEdit])
 
   const nodeViews = useMemo(() => ({
     code_block: codeBlockNodeView,
@@ -263,15 +287,18 @@ export function NotesEditorShell({
 
   // Track content changes via editorState — skip when only the selection changed
   // (ProseMirror reuses the same doc reference for selection-only transactions)
+  // Suppress during AI review mode to prevent auto-saving the modified doc before accept.
   useEffect(() => {
     if (!editorState || !view) return
 
     if (editorState.doc !== prevDocRef.current) {
       prevDocRef.current = editorState.doc
-      const serialized = JSON.stringify(editorState.doc.toJSON())
-      if (serialized !== lastSerializedContentRef.current) {
-        lastSerializedContentRef.current = serialized
-        onContentChangeRef.current(serialized)
+      if (!aiReviewingRef.current) {
+        const serialized = JSON.stringify(editorState.doc.toJSON())
+        if (serialized !== lastSerializedContentRef.current) {
+          lastSerializedContentRef.current = serialized
+          onContentChangeRef.current(serialized)
+        }
       }
     }
 
@@ -390,15 +417,84 @@ export function NotesEditorShell({
       })
   }, [view])
 
+  // Subscribe to AI edit stream events
+  useEffect(() => {
+    const unsub = window.workbench?.onAiEditStreamEvent((event) => {
+      useAiEditStore.getState().handleStreamEvent(event)
+    })
+    return () => { unsub?.() }
+  }, [])
+
+  // Apply modified doc and diff decorations when entering review mode
+  useEffect(() => {
+    if (!view || !isAiReviewing || !aiEditModifiedDocJson) return
+
+    const modifiedDoc = notesSchema.nodeFromJSON(aiEditModifiedDocJson)
+    let tr = view.state.tr.replaceWith(0, view.state.doc.content.size, modifiedDoc.content)
+    tr = tr.setSelection(TextSelection.atStart(tr.doc)).setMeta('addToHistory', false)
+
+    const diffPayload: AiDiffSyncPayload = {
+      hunks: aiEditDiffHunks.map((h) => ({
+        id: h.id,
+        type: h.type,
+        from: h.from,
+        to: h.to,
+        text: h.text,
+      })),
+      isReviewing: true,
+    }
+    tr = tr.setMeta(aiDiffPluginKey, diffPayload)
+    view.dispatch(tr)
+
+    editableRef.current = false
+    view.setProps({ editable: () => false })
+  }, [isAiReviewing, aiEditModifiedDocJson, aiEditDiffHunks, view])
+
+  // Handle accept / reject resolution
+  const aiEditResolution = useAiEditStore((s) => s.resolution)
+  useEffect(() => {
+    if (!view || aiEditResolution === 'none') return
+
+    const clearPayload: AiDiffSyncPayload = { hunks: [], isReviewing: false }
+
+    if (aiEditResolution === 'accepted') {
+      let tr = view.state.tr.setMeta(aiDiffPluginKey, clearPayload).setMeta('addToHistory', false)
+      view.dispatch(tr)
+
+      editableRef.current = true
+      view.setProps({ editable: () => true })
+
+      const serialized = JSON.stringify(view.state.doc.toJSON())
+      lastSerializedContentRef.current = serialized
+      onContentChangeRef.current(serialized)
+    } else if (aiEditResolution === 'rejected') {
+      const originalDocJson = useAiEditStore.getState().originalDocJson
+      if (originalDocJson) {
+        const originalDoc = notesSchema.nodeFromJSON(originalDocJson)
+        let tr = view.state.tr.replaceWith(0, view.state.doc.content.size, originalDoc.content)
+        tr = tr.setSelection(TextSelection.atStart(tr.doc)).setMeta('addToHistory', false)
+        tr = tr.setMeta(aiDiffPluginKey, clearPayload)
+        view.dispatch(tr)
+
+        editableRef.current = true
+        view.setProps({ editable: () => true })
+
+        const serialized = JSON.stringify(view.state.doc.toJSON())
+        lastSerializedContentRef.current = serialized
+      }
+    }
+
+    useAiEditStore.setState({ resolution: 'none', originalDocJson: null })
+  }, [aiEditResolution, view])
+
   // Compute error message for display
   const displayError = useMemo(() => {
     if (!view) return null
-    if (editableRef.current) return null
-    // Try to get the actual error message from the latest parse
+    if (editableRef.current || isAiReviewing) return null
     const parsed = parseNoteContent(initialContent)
     if (!parsed.ok) return parsed.error.message
     return null
-  }, [view, initialContent, editorState])
+  }, [view, initialContent, editorState, isAiReviewing])
 
   const contextValue = useMemo(() => ({
     view,
@@ -406,12 +502,14 @@ export function NotesEditorShell({
     isReadOnly,
     editorError: displayError,
     onCreateAnnotation: handleCreateAnnotation,
-  }), [view, editorState, isReadOnly, displayError, handleCreateAnnotation])
+    isAiReviewing,
+    onOpenAiEdit: handleOpenAiEdit,
+  }), [view, editorState, isReadOnly, displayError, handleCreateAnnotation, isAiReviewing, handleOpenAiEdit])
 
   return (
     <ProseMirrorEditorProvider value={contextValue}>
       {toolbar}
-      <div className="flex-1 overflow-y-auto">
+      <div className="flex-1 overflow-y-auto relative">
         <div className="max-w-4xl mx-auto py-8 px-6">
           {displayError ? (
             <div className="mb-4 rounded-lg border border-[var(--kb-danger-fg)]/25 bg-[var(--kb-danger-bg)] p-3 text-sm text-[var(--kb-danger-fg)]">
@@ -421,6 +519,10 @@ export function NotesEditorShell({
           <div ref={contentRef} />
         </div>
       </div>
+      <AiClarifyCard />
+      <AiProgressBar />
+      <AiEditBar />
+      <AiDiffReviewBar />
     </ProseMirrorEditorProvider>
   )
 }

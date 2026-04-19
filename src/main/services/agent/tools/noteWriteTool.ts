@@ -1,7 +1,7 @@
 import { Type } from '@mariozechner/pi-ai'
 import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
 import { createNote, updateNote } from '../../notes/NoteService'
-import { isLexicalEditorStateJson, isProseMirrorDocJson } from '@/shared/editor/config'
+import { isProseMirrorDocJson } from '@/shared/editor/config'
 
 export function createNoteWriteTool(): AgentTool {
   return {
@@ -18,10 +18,7 @@ export function createNoteWriteTool(): AgentTool {
 
       if (typeof params.content === 'string') {
         const trimmed = params.content.trim()
-        if (trimmed && isLexicalEditorStateJson(trimmed)) {
-          throw new Error('Lexical JSON is no longer supported. Provide ProseMirror JSON or plain text.')
-        }
-        if (trimmed.startsWith('{') && !isProseMirrorDocJson(trimmed) && !isLexicalEditorStateJson(trimmed)) {
+        if (trimmed.startsWith('{') && !isProseMirrorDocJson(trimmed)) {
           throw new Error('Invalid JSON content. Provide ProseMirror doc JSON or plain text.')
         }
       }

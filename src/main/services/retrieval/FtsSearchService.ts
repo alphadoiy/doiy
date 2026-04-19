@@ -22,16 +22,16 @@ function buildFtsQuery(question: string): string {
   return `${terms[0]}*`
 }
 
-const logger = getLogger('retrieval.lexical')
+const logger = getLogger('retrieval.fts')
 
-export class LexicalSearchService {
+export class FtsSearchService {
   constructor(private readonly repository: RetrievalRepository) {}
 
   searchWithScores(question: string, documentIds: string[] | undefined, topK: number): Array<{ chunk: RetrievalChunk; score: number }> {
     const query = buildFtsQuery(question)
     if (!query) return []
 
-    const rows = this.repository.searchLexicalChunks(query, documentIds, topK)
+    const rows = this.repository.searchFtsChunks(query, documentIds, topK)
     const results = rows.map((row) => ({
       chunk: {
         id: row.id,
@@ -53,7 +53,7 @@ export class LexicalSearchService {
         paragraph: row.paragraph,
         sectionTitle: row.sectionTitle,
       },
-      score: row.lexicalScore,
+      score: row.ftsScore,
     }))
 
     logger.info({
@@ -61,7 +61,7 @@ export class LexicalSearchService {
       queryPreview: query.slice(0, 200),
       documentScopeCount: documentIds?.length ?? 0,
       recallCount: results.length,
-    }, 'lexical search completed')
+    }, 'fts search completed')
 
     return results
   }

@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import { utilityProcess } from 'electron'
 import type { UtilityProcess, App } from 'electron'
 import { bridgeDbRequests } from '../services/database/DatabaseBridge'
+import { loadProviderToken } from '../services/preferences/PreferenceService'
 import type {
   AgentWorkerRequest,
   AgentWorkerResponse,
@@ -155,6 +156,12 @@ export function initWorkers(app: App): void {
   appRef = app
   const dbPath = getDbPath(app)
   const userDataPath = app.getPath('userData')
+  let providerToken: string | null = null
+  try {
+    providerToken = loadProviderToken(app)
+  } catch {
+    providerToken = null
+  }
 
   const agentScript = resolveWorkerScriptPath('agent-worker.js')
   agentWorker = forkWorker(agentScript, app, (msg) => {
@@ -168,6 +175,7 @@ export function initWorkers(app: App): void {
     dbPath,
     userDataPath,
     cwd: process.cwd(),
+    providerToken,
   } satisfies AgentWorkerRequest)
 
   const ingestScript = resolveWorkerScriptPath('ingest-worker.js')

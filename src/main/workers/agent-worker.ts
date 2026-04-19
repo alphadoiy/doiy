@@ -10,8 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import type { AgentEvent, AgentMessage } from '@mariozechner/pi-agent-core'
 import { Agent } from '@mariozechner/pi-agent-core'
-import type { AssistantMessage as PiAssistantMessage, Message, Model, UserMessage as PiUserMessage } from '@mariozechner/pi-ai'
-import { getModel, getProviders } from '@mariozechner/pi-ai'
+import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as PiUserMessage } from '@mariozechner/pi-ai'
 import type {
   AgentWorkerRequest,
   AgentWorkerResponse,
@@ -19,6 +18,7 @@ import type {
   DbProxyResponse,
 } from '@/shared/worker-protocol'
 import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
+import { resolveModelFromSettings } from '@/shared/model/resolveModel'
 import { initDatabaseProxy, handleDbResponse } from '../services/database/DatabaseProxy'
 import { buildAgentTools } from '../services/agent/tools'
 
@@ -32,7 +32,7 @@ type AgentQueryStreamEvent = {
 const MAX_TOOL_PREVIEW_CHARS = 1600
 const activeAbortControllers = new Map<string, AbortController>()
 
-let workerConfig: { dbPath: string; userDataPath: string; cwd: string } | null = null
+let workerConfig: { dbPath: string; userDataPath: string; cwd: string; providerToken?: string } | null = null
 
 function limitPreview(value: string): string {
   if (value.length <= MAX_TOOL_PREVIEW_CHARS) return value
@@ -71,49 +71,24 @@ function loadPreferences(): {
   try {
     const raw = fs.readFileSync(prefsPath, 'utf8')
     const parsed = JSON.parse(raw) as Record<string, unknown>
-    return {
-      providerName: (parsed.provider_name as string) || 'openai',
-      baseUrl: (parsed.provider_base_url as string) || '',
-      token: undefined,
-      chatModel: typeof parsed.chat_model === 'string' ? parsed.chat_model.trim() : '',
-      additionalWorkingDirectories: Array.isArray(parsed.agent_additional_working_directories)
-        ? (parsed.agent_additional_working_directories as string[]).filter((s) => typeof s === 'string')
+      return {
+        providerName: (parsed.provider_name as string) || 'openai',
+        baseUrl: (parsed.provider_base_url as string) || '',
+        token: workerConfig?.providerToken,
+        chatModel: typeof parsed.chat_model === 'string' ? parsed.chat_model.trim() : '',
+        additionalWorkingDirectories: Array.isArray(parsed.agent_additional_working_directories)
+          ? (parsed.agent_additional_working_directories as string[]).filter((s) => typeof s === 'string')
         : [],
     }
   } catch {
-    return {
-      providerName: 'openai',
-      baseUrl: '',
-      token: undefined,
-      chatModel: '',
-      additionalWorkingDirectories: [],
-    }
+      return {
+        providerName: 'openai',
+        baseUrl: '',
+        token: workerConfig?.providerToken,
+        chatModel: '',
+        additionalWorkingDirectories: [],
+      }
   }
-}
-
-function resolveModel(providerName: string, modelId: string, baseUrl: string): Model<any> {
-  const CUSTOM_PROVIDERS = new Set(['ollama', 'lm-studio', 'custom'])
-  const knownProviders = getProviders()
-  if (knownProviders.includes(providerName as any) && !CUSTOM_PROVIDERS.has(providerName)) {
-    try {
-      const builtInModel = getModel(providerName as any, modelId as any)
-      if (builtInModel) return builtInModel
-    } catch { /* fall through */ }
-  }
-
-  return {
-    id: modelId,
-    name: `${modelId} (${providerName})`,
-    api: 'openai-completions' as const,
-    provider: providerName,
-    reasoning: false,
-    input: ['text'],
-    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
-    contextWindow: 128000,
-    maxTokens: 32000,
-    baseUrl: baseUrl || 'http://localhost:11434/v1',
-    compat: { supportsDeveloperRole: false, supportsReasoningEffort: false },
-  } satisfies Model<'openai-completions'>
 }
 
 async function executeQuery(id: string, params: AgentWorkerQueryParams): Promise<void> {
@@ -139,7 +114,11 @@ async function executeQuery(id: string, params: AgentWorkerQueryParams): Promise
     if (!modelId) {
       throw new Error('聊天模型未配置，请先到设置页填写模型 ID。')
     }
-    const model = resolveModel(prefs.providerName, modelId, prefs.baseUrl)
+    const model = resolveModelFromSettings({
+      providerName: prefs.providerName,
+      modelId,
+      baseUrl: prefs.baseUrl,
+    })
 
     type ModelMsg = { role: 'system' | 'user' | 'assistant'; content: string }
     const messages: ModelMsg[] = params.modelMessages?.length
@@ -279,7 +258,12 @@ function handleMessage(message: unknown): void {
 
   switch (request.type) {
     case 'init':
-      workerConfig = { dbPath: request.dbPath, userDataPath: request.userDataPath, cwd: request.cwd }
+      workerConfig = {
+        dbPath: request.dbPath,
+        userDataPath: request.userDataPath,
+        cwd: request.cwd,
+        providerToken: request.providerToken ?? undefined,
+      }
       send({ type: 'ready' })
       break
     case 'execute-query':

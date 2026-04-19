@@ -91,4 +91,10 @@ export const IPC_CHANNELS = {
   agentTaskStatusChanged: 'agent:task-status-changed',
   agentTaskLogAppended: 'agent:task-log-appended',
   agentScheduledTaskFired: 'agent:scheduled-task-fired',
+
+  // AI Edit
+  aiEditStart: 'ai-edit:start',
+  aiEditCancel: 'ai-edit:cancel',
+  aiEditClarifyResponse: 'ai-edit:clarify-response',
+  aiEditStreamEvent: 'ai-edit:stream-event',
 } as const

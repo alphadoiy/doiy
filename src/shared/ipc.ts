@@ -706,6 +706,66 @@ export type ChatStreamEvent<K extends ChatStreamEventKind = ChatStreamEventKind>
   payload: ChatStreamEventPayloadMap[K]
 }
 
+// AI Edit types
+export type AiEditRequest = {
+  command: string
+  docMarkdown: string
+  selectionMarkdown?: string
+  selectionRange?: { from: number; to: number }
+}
+
+export type AiEditProgressStage = 'understanding' | 'planning' | 'clarifying' | 'executing' | 'verifying'
+
+export type AiEditClarifyOption = {
+  id: string
+  label: string
+  description?: string
+  isDefault?: boolean
+}
+
+export type AiEditClarifyRequest = {
+  questionId: string
+  question: string
+  context?: string
+  options: AiEditClarifyOption[]
+  allowCustom?: boolean
+}
+
+export type AiEditClarifyResponse = {
+  questionId: string
+  selectedOptionId: string
+  customInput?: string
+}
+
+export type AiEditStreamEventKind =
+  | 'ai-edit.tool.start'
+  | 'ai-edit.tool.complete'
+  | 'ai-edit.text_delta'
+  | 'ai-edit.completed'
+  | 'ai-edit.error'
+  | 'ai-edit.progress'
+  | 'ai-edit.clarify'
+
+export type AiEditStreamEvent = {
+  streamId: string
+  kind: AiEditStreamEventKind
+  payload: {
+    toolName?: string
+    toolDescription?: string
+    delta?: string
+    finalMarkdown?: string
+    error?: string
+    stage?: AiEditProgressStage
+    progress?: number
+    progressMessage?: string
+    currentStep?: { index: number; total: number; description: string }
+    clarifyRequest?: AiEditClarifyRequest
+  }
+}
+
+export type StartAiEditResult = { streamId: string }
+export type CancelAiEditResult = { success: boolean; streamId: string }
+
 export interface WorkbenchApi {
   getWindowState: () => Promise<IpcResponse<WindowState>>
   togglePin: (next?: boolean) => Promise<IpcResponse<WindowPinState>>
@@ -795,4 +855,10 @@ export interface WorkbenchApi {
   onAgentTaskLogAppended: (listener: (payload: AgentTaskLogAppendedPayload) => void) => (() => void)
   onAgentScheduledTaskFired: (listener: (payload: AgentScheduledTaskFiredPayload) => void) => (() => void)
   onAgentQueryStreamEvent: (listener: (payload: AgentStreamEvent) => void) => (() => void)
+
+  // AI Edit API
+  startAiEdit: (input: AiEditRequest) => Promise<IpcResponse<StartAiEditResult>>
+  cancelAiEdit: (streamId: string) => Promise<IpcResponse<CancelAiEditResult>>
+  respondAiEditClarify: (response: AiEditClarifyResponse) => Promise<IpcResponse<{ ok: boolean }>>
+  onAiEditStreamEvent: (listener: (payload: AiEditStreamEvent) => void) => (() => void)
 }

@@ -333,7 +333,7 @@ export class RetrievalRepository {
     }))
   }
 
-  searchLexicalChunks(query: string, documentIds: string[] | undefined, topK: number): Array<ChunkRecord & { lexicalScore: number }> {
+  searchFtsChunks(query: string, documentIds: string[] | undefined, topK: number): Array<ChunkRecord & { ftsScore: number }> {
     if (!query.trim()) return []
 
     const db = getDatabase()
@@ -367,7 +367,7 @@ export class RetrievalRepository {
 
       return rows.map((row) => ({
         ...toChunkRecord(row),
-        lexicalScore: Number.isFinite(row.bm25_score) ? row.bm25_score : 0,
+        ftsScore: Number.isFinite(row.bm25_score) ? row.bm25_score : 0,
       }))
     } catch (error) {
       logger.warn({

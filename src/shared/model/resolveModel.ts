@@ -1,0 +1,57 @@
+import type { Model } from '@mariozechner/pi-ai'
+import { getModel, getProviders } from '@mariozechner/pi-ai'
+
+const CUSTOM_ENDPOINT_PROVIDERS = new Set([
+  'ollama',
+  'lm-studio',
+  'custom',
+])
+
+export interface ResolveModelInput {
+  providerName: string
+  modelId: string
+  baseUrl?: string
+}
+
+/**
+ * Resolve a pi-ai model from normalized provider/model/baseUrl settings.
+ * Tries built-in registry first, then falls back to OpenAI-compatible custom model.
+ */
+export function resolveModelFromSettings(input: ResolveModelInput): Model<any> {
+  const providerName = input.providerName.trim()
+  const modelId = input.modelId.trim()
+  const baseUrl = input.baseUrl?.trim() || 'http://localhost:11434/v1'
+
+  if (!modelId) {
+    throw new Error('聊天模型未配置，请先到设置页填写模型 ID。')
+  }
+
+  const knownProviders = getProviders()
+  if (knownProviders.includes(providerName as any) && !CUSTOM_ENDPOINT_PROVIDERS.has(providerName)) {
+    try {
+      const builtInModel = getModel(providerName as any, modelId as any)
+      if (builtInModel) {
+        return builtInModel
+      }
+    } catch {
+      // Model not found in registry — fall through to custom model construction.
+    }
+  }
+
+  return {
+    id: modelId,
+    name: `${modelId} (${providerName})`,
+    api: 'openai-completions',
+    provider: providerName,
+    reasoning: false,
+    input: ['text'],
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    contextWindow: 128000,
+    maxTokens: 32000,
+    baseUrl,
+    compat: {
+      supportsDeveloperRole: false,
+      supportsReasoningEffort: false,
+    },
+  } satisfies Model<'openai-completions'>
+}

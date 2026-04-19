@@ -317,6 +317,31 @@ body,
   font-style: italic;
 }
 
+.notes-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1em 0;
+  font-size: 0.95em;
+}
+
+.notes-th {
+  text-align: left;
+  font-weight: 600;
+  padding: 0.5em 0.75em;
+  border-bottom: 2px solid var(--kb-border);
+  color: var(--on-surface);
+}
+
+.notes-td {
+  padding: 0.5em 0.75em;
+  border-bottom: 1px solid var(--kb-border);
+  color: var(--on-surface);
+}
+
+.notes-table tr:last-child .notes-td {
+  border-bottom: none;
+}
+
 .notes-code {
   display: block;
   background: color-mix(in srgb, var(--kb-card) 92%, var(--surface) 8%);
@@ -682,4 +707,121 @@ body,
 .chat-sidebar-scroll::-webkit-scrollbar-thumb {
   background: rgba(128, 128, 128, 0.1);
   border-radius: 2px;
+}
+
+/* ── AI Edit Diff Decorations ── */
+
+.ai-diff-insert {
+  background: color-mix(in srgb, var(--kb-accent) 12%, transparent);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--kb-accent) 40%, transparent);
+  border-radius: 2px;
+}
+
+.ai-diff-delete {
+  background: rgba(239, 68, 68, 0.08);
+  color: var(--on-surface-variant);
+  text-decoration: line-through;
+  opacity: 0.65;
+  padding: 0 1px;
+  border-radius: 2px;
+}
+
+/* ── AI Edit Floating Bar ── */
+
+.ai-edit-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 16px 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--kb-menu-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--kb-menu-border);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08), 0 1px 4px rgba(0, 0, 0, 0.04);
+  z-index: 50;
+}
+
+.ai-diff-review-bar {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 16px 12px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--kb-menu-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--kb-menu-border);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08), 0 1px 4px rgba(0, 0, 0, 0.04);
+  z-index: 50;
+}
+
+/* ── AI Progress Bar ── */
+
+.ai-progress-bar {
+  margin: 0 16px 6px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  background: var(--kb-menu-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--kb-menu-border);
+  z-index: 50;
+}
+
+/* ── AI Clarify Card ── */
+
+.ai-clarify-card {
+  margin: 0 16px 6px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--kb-menu-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--kb-menu-border);
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08), 0 1px 4px rgba(0, 0, 0, 0.04);
+  z-index: 51;
+}
+
+.ai-clarify-option {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  padding: 8px 28px 8px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, var(--on-surface, #000) 8%, transparent);
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+  transition: background-color 0.12s, border-color 0.12s;
+}
+
+.ai-clarify-option:hover {
+  background: var(--hover-bg);
+  border-color: color-mix(in srgb, var(--kb-accent) 30%, transparent);
+}
+
+@media (prefers-color-scheme: dark) {
+  .ai-diff-insert {
+    background: color-mix(in srgb, var(--kb-accent) 15%, transparent);
+    border-bottom-color: color-mix(in srgb, var(--kb-accent) 50%, transparent);
+  }
+
+  .ai-diff-delete {
+    background: rgba(248, 113, 113, 0.1);
+    opacity: 0.6;
+  }
+
+  .ai-edit-bar,
+  .ai-diff-review-bar,
+  .ai-clarify-card {
+    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.2), 0 1px 4px rgba(0, 0, 0, 0.12);
+  }
 }

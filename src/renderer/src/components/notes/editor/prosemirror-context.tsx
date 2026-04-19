@@ -9,6 +9,8 @@ export interface ProseMirrorEditorContextValue {
   isReadOnly: boolean
   editorError: string | null
   onCreateAnnotation: (payload?: CreateAnnotationIntent) => void
+  isAiReviewing: boolean
+  onOpenAiEdit: () => void
 }
 
 const ProseMirrorEditorContext = createContext<ProseMirrorEditorContextValue>({
@@ -17,6 +19,8 @@ const ProseMirrorEditorContext = createContext<ProseMirrorEditorContextValue>({
   isReadOnly: false,
   editorError: null,
   onCreateAnnotation: () => {},
+  isAiReviewing: false,
+  onOpenAiEdit: () => {},
 })
 
 export const ProseMirrorEditorProvider = ProseMirrorEditorContext.Provider

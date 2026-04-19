@@ -82,6 +82,40 @@ function buildNotesSchema(): Schema {
     toDOM: () => ['li', { class: 'notes-li' }, 0] as const,
   })
 
+  const tableCell: NodeSpec = {
+    content: 'inline*',
+    isolating: true,
+    parseDOM: [{ tag: 'td' }],
+    toDOM: () => ['td', { class: 'notes-td' }, 0] as const,
+  }
+
+  const tableHeader: NodeSpec = {
+    content: 'inline*',
+    isolating: true,
+    parseDOM: [{ tag: 'th' }],
+    toDOM: () => ['th', { class: 'notes-th' }, 0] as const,
+  }
+
+  const tableRow: NodeSpec = {
+    content: '(table_cell | table_header)*',
+    parseDOM: [{ tag: 'tr' }],
+    toDOM: () => ['tr', 0] as const,
+  }
+
+  const table: NodeSpec = {
+    content: 'table_row+',
+    group: 'block',
+    isolating: true,
+    parseDOM: [{ tag: 'table' }],
+    toDOM: () => ['table', { class: 'notes-table' }, ['tbody', 0]] as const,
+  }
+
+  nodes = nodes
+    .addToEnd('table', table)
+    .addToEnd('table_row', tableRow)
+    .addToEnd('table_header', tableHeader)
+    .addToEnd('table_cell', tableCell)
+
   const annotationMark: MarkSpec = {
     attrs: {
       ids: { default: [] as string[] },
@@ -124,9 +158,16 @@ export const notesSchema = buildNotesSchema()
 const markdownTokenizer = new MarkdownIt('commonmark', {
   html: false,
 })
+markdownTokenizer.enable('table')
 
 const markdownTokens = {
   ...defaultMarkdownParser.tokens,
+  table: { block: 'table' },
+  thead: { ignore: true },
+  tbody: { ignore: true },
+  tr: { block: 'table_row' },
+  th: { block: 'table_header' },
+  td: { block: 'table_cell' },
   fence: {
     block: 'code_block',
     getAttrs: (token: { info?: string }) => {
@@ -158,13 +199,31 @@ const notesMarkdownSerializer = new MarkdownSerializer(
       state.write('```')
       state.closeBlock(node)
     },
+    table(state, node) {
+      node.forEach((row, _offset, i) => {
+        const cells: string[] = []
+        let isHeader = false
+        row.forEach((cell) => {
+          if (cell.type.name === 'table_header') isHeader = true
+          cells.push(cell.textContent.replace(/\|/g, '\\|'))
+        })
+        state.write('| ' + cells.join(' | ') + ' |\n')
+        if (isHeader) {
+          state.write('| ' + cells.map(() => '---').join(' | ') + ' |\n')
+        }
+      })
+      state.closeBlock(node)
+    },
+    table_row() { /* handled by table */ },
+    table_header() { /* handled by table */ },
+    table_cell() { /* handled by table */ },
   },
   defaultMarkdownSerializer.marks,
 )
 
 let emptyEditorStateJsonCache: string | null = null
 
-export type NoteContentParseErrorCode = 'LEGACY_LEXICAL_JSON' | 'INVALID_JSON'
+export type NoteContentParseErrorCode = 'INVALID_JSON'
 
 export interface NoteContentParseError {
   code: NoteContentParseErrorCode
@@ -200,15 +259,6 @@ export function isProseMirrorDocJson(content: string): boolean {
   try {
     const parsed = JSON.parse(content) as { type?: string; content?: unknown }
     return parsed.type === 'doc' && Array.isArray(parsed.content)
-  } catch {
-    return false
-  }
-}
-
-export function isLexicalEditorStateJson(content: string): boolean {
-  try {
-    const parsed = JSON.parse(content) as { root?: { type?: string } }
-    return parsed.root?.type === 'root'
   } catch {
     return false
   }
@@ -263,16 +313,6 @@ export function parseNoteContent(content?: string): NoteContentParseResult {
           message: `Invalid ProseMirror JSON: ${error instanceof Error ? error.message : String(error)}`,
         },
       }
-    }
-  }
-
-  if (isLexicalEditorStateJson(raw)) {
-    return {
-      ok: false,
-      error: {
-        code: 'LEGACY_LEXICAL_JSON',
-        message: 'Lexical JSON is no longer supported. Please migrate this note content to ProseMirror JSON or plain text.',
-      },
     }
   }
 

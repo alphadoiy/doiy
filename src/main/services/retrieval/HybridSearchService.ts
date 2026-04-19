@@ -1,7 +1,7 @@
 import { getLogger } from '../logging/LoggerService'
 import { EmbeddingService } from './EmbeddingService'
 import { CitationBuilderService } from './CitationBuilderService'
-import { LexicalSearchService } from './LexicalSearchService'
+import { FtsSearchService } from './FtsSearchService'
 import { RerankService } from './RerankService'
 import type { RetrievalChunk, SearchResult } from './types'
 import { VectorSearchService } from './VectorSearchService'
@@ -23,7 +23,7 @@ type RrfAccumulator = {
 
 function fuseWithRrf(
   vectorChunks: Array<{ chunk: RetrievalChunk; score: number }>,
-  lexicalChunks: Array<{ chunk: RetrievalChunk; score: number }>,
+  ftsChunks: Array<{ chunk: RetrievalChunk; score: number }>,
 ): RrfAccumulator[] {
   const map = new Map<string, RrfAccumulator>()
 
@@ -45,8 +45,8 @@ function fuseWithRrf(
     })
   }
 
-  for (let index = 0; index < lexicalChunks.length; index += 1) {
-    const item = lexicalChunks[index]
+  for (let index = 0; index < ftsChunks.length; index += 1) {
+    const item = ftsChunks[index]
     const rank = index + 1
     const existing = map.get(item.chunk.id)
 
@@ -91,7 +91,7 @@ export class HybridSearchService {
   constructor(
     private readonly embeddingService: EmbeddingService,
     private readonly vectorSearchService: VectorSearchService,
-    private readonly lexicalSearchService: LexicalSearchService,
+    private readonly ftsSearchService: FtsSearchService,
     private readonly rerankService: RerankService,
     private readonly citationBuilderService: CitationBuilderService,
   ) {}
@@ -135,13 +135,13 @@ export class HybridSearchService {
       DEFAULT_K_VECTOR,
     )
 
-    const lexicalResults = this.lexicalSearchService.searchWithScores(
+    const ftsResults = this.ftsSearchService.searchWithScores(
       question,
       input.contextDocumentIds,
       DEFAULT_K_FTS,
     )
 
-    const fused = fuseWithRrf(vectorResults, lexicalResults)
+    const fused = fuseWithRrf(vectorResults, ftsResults)
     const rerankCandidates = fused.slice(0, DEFAULT_K_RERANK_IN).map((item) => item.chunk)
 
     let rerankModel = ''
@@ -184,7 +184,7 @@ export class HybridSearchService {
       scope: input.mode,
       topK,
       vectorRecall: vectorResults.length,
-      ftsRecall: lexicalResults.length,
+      ftsRecall: ftsResults.length,
       fusedCandidates: fused.length,
       rerankCandidates: rerankCandidates.length,
       rerankLatencyMs,
@@ -201,7 +201,7 @@ export class HybridSearchService {
         scope: input.mode,
         recall: {
           vector: vectorResults.length,
-          fts: lexicalResults.length,
+          fts: ftsResults.length,
         },
         fusion: {
           strategy: 'rrf',

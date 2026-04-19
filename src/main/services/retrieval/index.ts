@@ -6,7 +6,7 @@ import { CitationBuilderService } from './CitationBuilderService'
 import { EmbeddingService } from './EmbeddingService'
 import { HybridSearchService } from './HybridSearchService'
 import { IngestPipelineService } from './IngestPipelineService'
-import { LexicalSearchService } from './LexicalSearchService'
+import { FtsSearchService } from './FtsSearchService'
 import { RetrievalRepository } from './RetrievalRepository'
 import { RerankService } from './RerankService'
 import { VectorSearchService } from './VectorSearchService'
@@ -28,13 +28,13 @@ export function initRetrievalServices(app: App): void {
   embeddingService = new EmbeddingService(app)
   citationBuilderService = new CitationBuilderService()
   const vectorSearchService = new VectorSearchService(repository)
-  const lexicalSearchService = new LexicalSearchService(repository)
+  const ftsSearchService = new FtsSearchService(repository)
   const rerankService = new RerankService(app)
   ingestPipelineService = new IngestPipelineService(chunkingService, embeddingService, repository)
   hybridSearchService = new HybridSearchService(
     embeddingService,
     vectorSearchService,
-    lexicalSearchService,
+    ftsSearchService,
     rerankService,
     citationBuilderService,
   )

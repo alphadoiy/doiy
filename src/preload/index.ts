@@ -11,6 +11,9 @@ import type {
   AgentTaskLogAppendedPayload,
   AgentTaskStatusChangedPayload,
   AgentQueryStreamStartResult,
+  AiEditClarifyResponse,
+  AiEditRequest,
+  AiEditStreamEvent,
   AnnotationAnchorRelocatedPayload,
   AnnotationCommentAppendedPayload,
   AnnotationCommentResult,
@@ -21,6 +24,7 @@ import type {
   AnnotationThreadResult,
   CancelAgentJobResult,
   CancelAgentQueryStreamResult,
+  CancelAiEditResult,
   CancelChatStreamInput,
   CancelChatStreamResult,
   ChatModelSettings,
@@ -62,6 +66,7 @@ import type {
   SaveProviderSettingsResult,
   StartAgentJobInput,
   StartAgentQueryStreamInput,
+  StartAiEditResult,
   StartChatStreamInput,
   StartChatStreamResult,
   TabContextMenuAction,
@@ -296,7 +301,20 @@ const api: WorkbenchApi = {
     const handler = (_event: Electron.IpcRendererEvent, payload: AgentStreamEvent) => listener(payload)
     ipcRenderer.on(IPC_CHANNELS.agentQueryStreamEvent, handler)
     return () => ipcRenderer.removeListener(IPC_CHANNELS.agentQueryStreamEvent, handler)
-  }
+  },
+
+  // AI Edit API
+  startAiEdit: (input: AiEditRequest): Promise<IpcResponse<StartAiEditResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.aiEditStart, input),
+  cancelAiEdit: (streamId: string): Promise<IpcResponse<CancelAiEditResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.aiEditCancel, { streamId }),
+  respondAiEditClarify: (response: AiEditClarifyResponse): Promise<IpcResponse<{ ok: boolean }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.aiEditClarifyResponse, response),
+  onAiEditStreamEvent: (listener: (payload: AiEditStreamEvent) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: AiEditStreamEvent) => listener(payload)
+    ipcRenderer.on(IPC_CHANNELS.aiEditStreamEvent, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.aiEditStreamEvent, handler)
+  },
 }
 
 contextBridge.exposeInMainWorld('workbench', api)
