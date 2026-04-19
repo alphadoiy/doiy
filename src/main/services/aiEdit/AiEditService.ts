@@ -120,8 +120,13 @@ export function initAiEditService(app: App): void {
   logger.info({}, 'AiEditService initialized')
 }
 
-function emitEvent(emit: EmitFn, streamId: string, kind: AiEditStreamEvent['kind'], payload: AiEditStreamEvent['payload']): void {
-  emit({ streamId, kind, payload })
+function emitEvent<K extends AiEditStreamEvent['kind']>(
+  emit: EmitFn,
+  streamId: string,
+  kind: K,
+  payload: Extract<AiEditStreamEvent, { kind: K }>['payload'],
+): void {
+  emit({ streamId, kind, payload } as AiEditStreamEvent)
 }
 
 export async function startAiEdit(
@@ -151,6 +156,9 @@ export async function startAiEdit(
     const message = error instanceof Error ? error.message : String(error)
     logger.error({ streamId, error: message }, 'ai-edit agent error')
     emitEvent(emit, streamId, 'ai-edit.error', { error: message })
+    if (activeSession?.streamId === streamId) {
+      activeSession = null
+    }
   })
 
   return { streamId }
@@ -220,8 +228,6 @@ async function runAgentSession(
           return
         }
         logger.info({ streamId, questionId: req.questionId, question: req.question }, 'clarification requested, waiting for user')
-        session.pendingClarify = { questionId: req.questionId, resolve, reject }
-        emitEvent(emit, streamId, 'ai-edit.clarify', { clarifyRequest: req })
 
         const onAbort = () => {
           if (session.pendingClarify?.questionId === req.questionId) {
@@ -231,6 +237,13 @@ async function runAgentSession(
           }
         }
         session.controller.signal.addEventListener('abort', onAbort, { once: true })
+
+        const wrappedResolve = (response: AiEditClarifyResponse) => {
+          session.controller.signal.removeEventListener('abort', onAbort)
+          resolve(response)
+        }
+        session.pendingClarify = { questionId: req.questionId, resolve: wrappedResolve, reject }
+        emitEvent(emit, streamId, 'ai-edit.clarify', { clarifyRequest: req })
       })
     },
   }

@@ -1,5 +1,5 @@
 import { useCallback, useRef, useState } from 'react'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion } from 'framer-motion'
 import { HelpCircle, Check, MessageSquare } from 'lucide-react'
 import {
   useAiEditStore,
@@ -31,14 +31,14 @@ export function AiClarifyCard() {
   if (!pendingClarify) return null
 
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0, y: 6, scale: 0.98 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 6, scale: 0.98 }}
-        transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-        className="ai-clarify-card"
-      >
+    <motion.div
+      key="ai-clarify-card"
+      initial={{ opacity: 0, y: 6, scale: 0.98 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: 6, scale: 0.98 }}
+      transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+      className="ai-panel ai-panel--shadow ai-clarify-card"
+    >
         <div className="flex items-start gap-2 mb-3">
           <HelpCircle size={16} className="shrink-0 mt-0.5 text-[var(--kb-accent)]" />
           <div className="flex-1 min-w-0">
@@ -119,7 +119,6 @@ export function AiClarifyCard() {
             )}
           </div>
         )}
-      </motion.div>
-    </AnimatePresence>
+    </motion.div>
   )
 }

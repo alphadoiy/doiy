@@ -746,22 +746,21 @@ export type AiEditStreamEventKind =
   | 'ai-edit.progress'
   | 'ai-edit.clarify'
 
-export type AiEditStreamEvent = {
-  streamId: string
-  kind: AiEditStreamEventKind
-  payload: {
-    toolName?: string
-    toolDescription?: string
-    delta?: string
-    finalMarkdown?: string
-    error?: string
-    stage?: AiEditProgressStage
-    progress?: number
-    progressMessage?: string
-    currentStep?: { index: number; total: number; description: string }
-    clarifyRequest?: AiEditClarifyRequest
-  }
+type AiEditEventBase = { streamId: string }
+
+export type AiEditStreamEventPayloadMap = {
+  'ai-edit.tool.start': { toolName: string }
+  'ai-edit.tool.complete': { toolName: string; toolDescription?: string }
+  'ai-edit.text_delta': { delta: string }
+  'ai-edit.completed': { finalMarkdown: string }
+  'ai-edit.error': { error: string }
+  'ai-edit.progress': { stage: AiEditProgressStage; progress: number; progressMessage: string; currentStep?: { index: number; total: number; description: string } }
+  'ai-edit.clarify': { clarifyRequest: AiEditClarifyRequest }
 }
+
+export type AiEditStreamEvent = AiEditEventBase & {
+  [K in AiEditStreamEventKind]: { kind: K; payload: AiEditStreamEventPayloadMap[K] }
+}[AiEditStreamEventKind]
 
 export type StartAiEditResult = { streamId: string }
 export type CancelAiEditResult = { success: boolean; streamId: string }

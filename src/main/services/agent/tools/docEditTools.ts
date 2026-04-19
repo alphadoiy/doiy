@@ -22,6 +22,8 @@ export interface DocEditContext {
 const MAX_EDIT_ROUNDS = 5
 const MIN_SEARCH_LENGTH = 10
 const REWRITE_CONFIRM_THRESHOLD = 200
+const SEARCH_SNIPPET_MAX = 80
+const REWRITE_KEYWORDS = ['重写', '重做', '从头再来', '全部替换', 'rewrite', 'redo', 'start over'] as const
 
 function addLineNumbers(text: string): string {
   return text
@@ -57,25 +59,69 @@ function findFuzzyMatches(haystack: string, needle: string, maxResults = 3): str
     .map((m) => `[Line ${m.lineStart}, ${Math.round(m.score * 100)}% match]:\n${m.text}`)
 }
 
-function ok<T>(text: string, details: T): AgentToolResult<T> {
+function toolResult<T>(text: string, details: T): AgentToolResult<T> {
   return { content: [{ type: 'text', text }], details }
 }
 
-function fail<T>(text: string, details: T): AgentToolResult<T> {
-  return { content: [{ type: 'text', text }], details }
+function truncateSearch(s: string): string {
+  return s.length > SEARCH_SNIPPET_MAX ? s.slice(0, SEARCH_SNIPPET_MAX) + '…' : s
+}
+
+type SearchResolution =
+  | { ok: true; index: number }
+  | { ok: false; error: 'too_short'; message: string }
+  | { ok: false; error: 'not_found'; message: string; suggestions?: string[] }
+  | { ok: false; error: 'ambiguous'; message: string }
+
+function resolveUniqueSubstring(haystack: string, needle: string): SearchResolution {
+  if (needle.length < MIN_SEARCH_LENGTH) {
+    return {
+      ok: false,
+      error: 'too_short',
+      message: `Search string too short (${needle.length} chars, minimum ${MIN_SEARCH_LENGTH}). Include more surrounding context.`,
+    }
+  }
+  const idx = haystack.indexOf(needle)
+  if (idx === -1) {
+    const suggestions = findFuzzyMatches(haystack, needle)
+    return {
+      ok: false,
+      error: 'not_found',
+      message: suggestions.length > 0
+        ? 'Exact match not found. Did you mean one of these similar passages? Copy the exact text from below.'
+        : 'Exact match not found and no similar text detected. Call doc_read to re-examine the document.',
+      suggestions: suggestions.length > 0 ? suggestions : undefined,
+    }
+  }
+  const secondIdx = haystack.indexOf(needle, idx + 1)
+  if (secondIdx !== -1) {
+    const line1 = haystack.slice(0, idx).split('\n').length
+    const line2 = haystack.slice(0, secondIdx).split('\n').length
+    return {
+      ok: false,
+      error: 'ambiguous',
+      message: `Ambiguous: found at lines ${line1} and ${line2}. Include more surrounding context to make the match unique.`,
+    }
+  }
+  return { ok: true, index: idx }
+}
+
+function hasRewriteKeyword(command: string): boolean {
+  const lower = command.toLowerCase()
+  return REWRITE_KEYWORDS.some((kw) => lower.includes(kw))
 }
 
 function requireReadAndPlan(ctx: DocEditContext, toolName: string): AgentToolResult<unknown> | null {
   if (!ctx.hasReadDoc) {
     logger.warn({ tool: toolName }, 'tool blocked: doc_read not called')
-    return fail(
+    return toolResult(
       'ERROR: You must call doc_read first to understand the document before editing. Call doc_read now.',
       { error: 'doc_read_required' },
     )
   }
   if (!ctx.hasPlan) {
     logger.warn({ tool: toolName }, 'tool blocked: doc_plan not called')
-    return fail(
+    return toolResult(
       'ERROR: You must call doc_plan first to outline your editing strategy. Call doc_plan now.',
       { error: 'doc_plan_required' },
     )
@@ -99,7 +145,7 @@ export function createDocReadTool(ctx: DocEditContext): AgentTool {
       const charCount = ctx.workingMarkdown.length
       logger.info({ lineCount, charCount }, 'doc_read executed')
       const numbered = addLineNumbers(ctx.workingMarkdown)
-      return ok(
+      return toolResult(
         `Document (${lineCount} lines, ${charCount} chars):\n\n${numbered}`,
         { lineCount, charCount },
       )
@@ -177,7 +223,7 @@ Default bias: **conservative editing**. Unless the user explicitly says "重写/
       const usesRewrite = plan.some((s) => s.action === 'doc_rewrite')
       if (usesRewrite && intent.user_intent !== 'rewrite') {
         logger.warn({ intent: intent.user_intent }, 'doc_plan rejected: rewrite in plan but intent is not rewrite')
-        return fail(
+        return toolResult(
           `PLAN REJECTED: Your plan uses doc_rewrite but the classified intent is "${intent.user_intent}", not "rewrite". ` +
           'doc_rewrite is only allowed when intent is "rewrite". ' +
           'Revise your plan to use doc_edit or doc_append instead, then call doc_plan again.',
@@ -185,19 +231,14 @@ Default bias: **conservative editing**. Unless the user explicitly says "重写/
         )
       }
 
-      const REWRITE_KEYWORDS = ['重写', '重做', '从头再来', '全部替换', 'rewrite', 'redo', 'start over']
-      if (usesRewrite) {
-        const commandLower = ctx.userCommand.toLowerCase()
-        const hasKeyword = REWRITE_KEYWORDS.some((kw) => commandLower.includes(kw))
-        if (!hasKeyword) {
-          logger.warn({ command: ctx.userCommand.slice(0, 80) }, 'doc_plan rejected: rewrite without keyword in user command')
-          return fail(
-            'PLAN REJECTED: Your plan uses doc_rewrite but the user\'s command does not contain rewrite keywords ' +
-            `(${REWRITE_KEYWORDS.join(', ')}). The user likely wants targeted edits or appending, not a full rewrite. ` +
-            'Revise your plan to use doc_edit or doc_append, then call doc_plan again.',
-            { error: 'rewrite_keyword_missing', checkedKeywords: REWRITE_KEYWORDS },
-          )
-        }
+      if (usesRewrite && !hasRewriteKeyword(ctx.userCommand)) {
+        logger.warn({ command: ctx.userCommand.slice(0, 80) }, 'doc_plan rejected: rewrite without keyword in user command')
+        return toolResult(
+          'PLAN REJECTED: Your plan uses doc_rewrite but the user\'s command does not contain rewrite keywords ' +
+          `(${REWRITE_KEYWORDS.join(', ')}). The user likely wants targeted edits or appending, not a full rewrite. ` +
+          'Revise your plan to use doc_edit or doc_append, then call doc_plan again.',
+          { error: 'rewrite_keyword_missing', checkedKeywords: REWRITE_KEYWORDS },
+        )
       }
 
       ctx.editLog.push({ tool: 'doc_plan', description: `${plan.length}-step plan (intent: ${intent.user_intent})`, timestamp: Date.now() })
@@ -211,7 +252,7 @@ Default bias: **conservative editing**. Unless the user explicitly says "重写/
       }
       response += ' Proceed with your edits.'
 
-      return ok(response, { stepCount: plan.length, intent: intent.user_intent })
+      return toolResult(response, { stepCount: plan.length, intent: intent.user_intent })
     },
   }
 }
@@ -265,7 +306,7 @@ Provide 2-4 clear options. Mark the safest/most conservative option as default.`
         if (cachedOption) {
           logger.info({ cachedChoice, label: cachedOption.label }, 'clarify resolved from session cache')
           ctx.editLog.push({ tool: 'clarify', description: `Auto-applied previous choice: ${cachedOption.label}`, timestamp: Date.now() })
-          return ok(
+          return toolResult(
             `Using previous choice from this session: "${cachedOption.label}" (id: ${cachedChoice}). No need to ask the user again.`,
             { selectedOptionId: cachedChoice, fromCache: true },
           )
@@ -299,7 +340,7 @@ Provide 2-4 clear options. Mark the safest/most conservative option as default.`
       }
       resultText += ' Proceed with the chosen option.'
 
-      return ok(resultText, { selectedOptionId: response.selectedOptionId, customInput: response.customInput })
+      return toolResult(resultText, { selectedOptionId: response.selectedOptionId, customInput: response.customInput })
     },
   }
 }
@@ -341,7 +382,7 @@ Requirements:
       logger.debug({ round: ctx.editRound, opCount: params.operations.length, description: params.description }, 'doc_edit invoked')
       if (ctx.editRound > MAX_EDIT_ROUNDS) {
         logger.warn({ round: ctx.editRound }, 'doc_edit max rounds exceeded')
-        return fail(
+        return toolResult(
           `ERROR: Maximum edit rounds (${MAX_EDIT_ROUNDS}) reached. Stop editing and finalize. If your edits keep failing, simplify your approach.`,
           { error: 'max_rounds_exceeded', round: ctx.editRound },
         )
@@ -366,45 +407,22 @@ Requirements:
           results.push({ status: 'rejected', search: '', reason: 'Empty search string. Provide the exact text to find.' })
           continue
         }
-        if (op.search.length < MIN_SEARCH_LENGTH) {
-          results.push({
-            status: 'rejected',
-            search: op.search,
-            reason: `Search string too short (${op.search.length} chars, minimum ${MIN_SEARCH_LENGTH}). Include more surrounding context to ensure a unique match.`,
-          })
-          continue
-        }
 
-        const idx = ctx.workingMarkdown.indexOf(op.search)
-        if (idx === -1) {
-          const suggestions = findFuzzyMatches(ctx.workingMarkdown, op.search)
+        const resolution = resolveUniqueSubstring(ctx.workingMarkdown, op.search)
+        if (!resolution.ok) {
           results.push({
-            status: 'not_found',
-            search: op.search.length > 80 ? op.search.slice(0, 80) + '…' : op.search,
-            reason: suggestions.length > 0
-              ? 'Exact match not found. Did you mean one of these similar passages? Copy the exact text from below.'
-              : 'Exact match not found and no similar text detected. Call doc_read to re-examine the document.',
-            suggestions: suggestions.length > 0 ? suggestions : undefined,
-          })
-          continue
-        }
-
-        const secondIdx = ctx.workingMarkdown.indexOf(op.search, idx + 1)
-        if (secondIdx !== -1) {
-          const lineNum1 = ctx.workingMarkdown.slice(0, idx).split('\n').length
-          const lineNum2 = ctx.workingMarkdown.slice(0, secondIdx).split('\n').length
-          results.push({
-            status: 'rejected',
-            search: op.search.length > 80 ? op.search.slice(0, 80) + '…' : op.search,
-            reason: `Ambiguous: found at lines ${lineNum1} and ${lineNum2}. Include more surrounding context to make the match unique.`,
+            status: resolution.error === 'not_found' ? 'not_found' : 'rejected',
+            search: truncateSearch(op.search),
+            reason: resolution.message,
+            suggestions: 'suggestions' in resolution ? resolution.suggestions : undefined,
           })
           continue
         }
 
         ctx.workingMarkdown =
-          ctx.workingMarkdown.slice(0, idx) + op.replace + ctx.workingMarkdown.slice(idx + op.search.length)
+          ctx.workingMarkdown.slice(0, resolution.index) + op.replace + ctx.workingMarkdown.slice(resolution.index + op.search.length)
         applied++
-        results.push({ status: 'applied', search: op.search.length > 80 ? op.search.slice(0, 80) + '…' : op.search })
+        results.push({ status: 'applied', search: truncateSearch(op.search) })
       }
 
       ctx.editLog.push({ tool: 'doc_edit', description: params.description, timestamp: Date.now() })
@@ -443,7 +461,7 @@ Requirements:
         responseText += '\n\nVerify the changes are correct. If not, call doc_edit again to fix.'
       }
 
-      return ok(responseText, { applied, failed: failed.length, results, lineCount })
+      return toolResult(responseText, { applied, failed: failed.length, results, lineCount })
     },
   }
 }
@@ -487,7 +505,7 @@ Use exactly one positioning method. The same search constraints as doc_edit appl
 
       if (!params.after_text && params.at_line == null) {
         logger.warn({}, 'doc_insert rejected: no position specified')
-        return fail(
+        return toolResult(
           'ERROR: You must specify either after_text or at_line to indicate where to insert. Use doc_append if you want to add to the end.',
           { error: 'no_position' },
         )
@@ -495,7 +513,7 @@ Use exactly one positioning method. The same search constraints as doc_edit appl
 
       if (params.after_text && params.at_line != null) {
         logger.warn({}, 'doc_insert rejected: both after_text and at_line specified')
-        return fail(
+        return toolResult(
           'ERROR: Specify only one positioning method: either after_text OR at_line, not both.',
           { error: 'ambiguous_position' },
         )
@@ -504,36 +522,15 @@ Use exactly one positioning method. The same search constraints as doc_edit appl
       ctx.emitProgress('executing', 75, '正在插入内容...')
 
       if (params.after_text) {
-        if (params.after_text.length < MIN_SEARCH_LENGTH) {
-          return fail(
-            `Search string too short (${params.after_text.length} chars, minimum ${MIN_SEARCH_LENGTH}). Include more surrounding context.`,
-            { error: 'search_too_short' },
-          )
+        const resolution = resolveUniqueSubstring(ctx.workingMarkdown, params.after_text)
+        if (!resolution.ok) {
+          return toolResult(resolution.message, {
+            error: resolution.error,
+            ...('suggestions' in resolution ? { suggestions: resolution.suggestions } : {}),
+          })
         }
 
-        const idx = ctx.workingMarkdown.indexOf(params.after_text)
-        if (idx === -1) {
-          const suggestions = findFuzzyMatches(ctx.workingMarkdown, params.after_text)
-          let msg = 'Exact match not found for after_text.'
-          if (suggestions.length > 0) {
-            msg += ' Did you mean one of these?\n' + suggestions.join('\n')
-          } else {
-            msg += ' Call doc_read to re-examine the document.'
-          }
-          return fail(msg, { error: 'not_found', suggestions })
-        }
-
-        const secondIdx = ctx.workingMarkdown.indexOf(params.after_text, idx + 1)
-        if (secondIdx !== -1) {
-          const l1 = ctx.workingMarkdown.slice(0, idx).split('\n').length
-          const l2 = ctx.workingMarkdown.slice(0, secondIdx).split('\n').length
-          return fail(
-            `Ambiguous: after_text found at lines ${l1} and ${l2}. Include more context to disambiguate.`,
-            { error: 'ambiguous' },
-          )
-        }
-
-        const insertPos = idx + params.after_text.length
+        const insertPos = resolution.index + params.after_text.length
         const before = ctx.workingMarkdown.slice(0, insertPos)
         const after = ctx.workingMarkdown.slice(insertPos)
         const separator = before.endsWith('\n') ? '' : '\n'
@@ -543,7 +540,7 @@ Use exactly one positioning method. The same search constraints as doc_edit appl
         const lineIdx = params.at_line! - 1
 
         if (lineIdx < 0 || lineIdx > lines.length) {
-          return fail(
+          return toolResult(
             `Line number ${params.at_line} is out of range (document has ${lines.length} lines). Use a value between 1 and ${lines.length + 1}.`,
             { error: 'line_out_of_range', totalLines: lines.length },
           )
@@ -557,7 +554,7 @@ Use exactly one positioning method. The same search constraints as doc_edit appl
 
       const lineCount = ctx.workingMarkdown.split('\n').length
       logger.info({ lineCount, contentLength: params.content.length, method: params.after_text ? 'after_text' : 'at_line' }, 'doc_insert succeeded')
-      return ok(
+      return toolResult(
         `Content inserted successfully.\n\nUpdated document (${lineCount} lines):\n\n${addLineNumbers(ctx.workingMarkdown)}\n\nVerify the insertion is correct.`,
         { lineCount },
       )
@@ -595,7 +592,7 @@ export function createDocAppendTool(ctx: DocEditContext): AgentTool {
 
       const lineCount = ctx.workingMarkdown.split('\n').length
       logger.info({ lineCount, appendedLength: params.content.length }, 'doc_append succeeded')
-      return ok(
+      return toolResult(
         `Content appended successfully.\n\nUpdated document (${lineCount} lines):\n\n${addLineNumbers(ctx.workingMarkdown)}\n\nVerify the appended content is correct.`,
         { lineCount },
       )
@@ -636,7 +633,7 @@ Only use doc_rewrite for full translations or complete content replacement.`,
 
       if (ctx.planIntent !== 'rewrite') {
         logger.warn({ planIntent: ctx.planIntent }, 'doc_rewrite blocked: plan intent is not rewrite')
-        return fail(
+        return toolResult(
           `BLOCKED: doc_rewrite rejected because your doc_plan classified the intent as "${ctx.planIntent}", not "rewrite". ` +
           'You cannot use doc_rewrite unless the plan intent is "rewrite". ' +
           'Use doc_edit for modifications or doc_append for additions instead.',
@@ -644,12 +641,9 @@ Only use doc_rewrite for full translations or complete content replacement.`,
         )
       }
 
-      const REWRITE_KEYWORDS = ['重写', '重做', '从头再来', '全部替换', 'rewrite', 'redo', 'start over']
-      const commandLower = ctx.userCommand.toLowerCase()
-      const hasKeyword = REWRITE_KEYWORDS.some((kw) => commandLower.includes(kw))
-      if (!hasKeyword) {
+      if (!hasRewriteKeyword(ctx.userCommand)) {
         logger.warn({ command: ctx.userCommand.slice(0, 80) }, 'doc_rewrite blocked: no rewrite keyword in user command')
-        return fail(
+        return toolResult(
           'BLOCKED: doc_rewrite rejected because the user\'s command does not contain explicit rewrite keywords. ' +
           `Checked for: ${REWRITE_KEYWORDS.join(', ')}. ` +
           'The user likely wants targeted edits (doc_edit) or content addition (doc_append), not a full rewrite. ' +
@@ -664,7 +658,8 @@ Only use doc_rewrite for full translations or complete content replacement.`,
       const prevLineCount = ctx.workingMarkdown.split('\n').length
 
       if (originalCharCount > REWRITE_CONFIRM_THRESHOLD) {
-        const isTranslation = commandLower.includes('翻译') || commandLower.includes('translat')
+        const cmdLower = ctx.userCommand.toLowerCase()
+        const isTranslation = cmdLower.includes('翻译') || cmdLower.includes('translat')
 
         if (!isTranslation) {
           const commonChars = countCommonChars(ctx.workingMarkdown, params.content)
@@ -672,7 +667,7 @@ Only use doc_rewrite for full translations or complete content replacement.`,
 
           if (changeRatio < 0.5) {
             logger.warn({ changeRatio: Math.round(changeRatio * 100), originalCharCount }, 'doc_rewrite blocked: insufficient change ratio')
-            return fail(
+            return toolResult(
               `BLOCKED: The new content shares ~${Math.round((1 - changeRatio) * 100)}% similarity with the original ` +
               `(${originalCharCount} chars). This suggests doc_edit would suffice for the changes. ` +
               'doc_rewrite should only be used when >50% of content fundamentally changes. ' +
@@ -693,7 +688,7 @@ Only use doc_rewrite for full translations or complete content replacement.`,
         prevCharCount: originalCharCount,
         newCharCount: ctx.workingMarkdown.length,
       }, 'doc_rewrite executed')
-      return ok(
+      return toolResult(
         `⚠️ Document rewritten (${prevLineCount} lines / ${originalCharCount} chars → ${newLineCount} lines / ${ctx.workingMarkdown.length} chars).\n\n` +
         `Updated document:\n\n${addLineNumbers(ctx.workingMarkdown)}\n\n` +
         'IMPORTANT: Carefully verify that no important content was unintentionally lost.',

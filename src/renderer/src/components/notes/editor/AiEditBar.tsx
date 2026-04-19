@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { AnimatePresence, motion } from 'framer-motion'
+import { motion } from 'framer-motion'
 import { Sparkles, FileText, Languages, X } from 'lucide-react'
 import HypotrochoidLoader from '../../ui/HypotrochoidLoader'
 import {
@@ -83,14 +83,14 @@ export function AiEditBar() {
   if (!showBar) return null
 
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0, y: 8 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: 8 }}
-        transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-        className="ai-edit-bar"
-      >
+    <motion.div
+      key="ai-edit-bar"
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 8 }}
+      transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
+      className="ai-panel ai-panel--shadow ai-edit-bar"
+    >
         <div className="flex items-center gap-2 flex-1 min-w-0">
           <Sparkles size={14} className="shrink-0 text-[var(--kb-accent)]" />
 
@@ -154,7 +154,6 @@ export function AiEditBar() {
             </button>
           )}
         </div>
-      </motion.div>
-    </AnimatePresence>
+    </motion.div>
   )
 }

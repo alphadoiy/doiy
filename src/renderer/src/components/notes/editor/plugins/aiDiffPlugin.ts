@@ -1,16 +1,9 @@
 import { Plugin, PluginKey } from 'prosemirror-state'
 import { Decoration, DecorationSet } from 'prosemirror-view'
-
-export interface AiDiffHunk {
-  id: string
-  type: 'insert' | 'delete'
-  from: number
-  to: number
-  text: string
-}
+import type { DiffHunk } from '../../../../store/useAiEditStore'
 
 export interface AiDiffSyncPayload {
-  hunks: AiDiffHunk[]
+  hunks: DiffHunk[]
   isReviewing: boolean
 }
 

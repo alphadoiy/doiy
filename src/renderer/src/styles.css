@@ -726,6 +726,20 @@ body,
   border-radius: 2px;
 }
 
+/* ── AI Panel Base ── */
+
+.ai-panel {
+  background: var(--kb-menu-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--kb-menu-border);
+  z-index: 50;
+}
+
+.ai-panel--shadow {
+  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08), 0 1px 4px rgba(0, 0, 0, 0.04);
+}
+
 /* ── AI Edit Floating Bar ── */
 
 .ai-edit-bar {
@@ -737,12 +751,6 @@ body,
   margin: 0 16px 12px;
   padding: 8px 12px;
   border-radius: 10px;
-  background: var(--kb-menu-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--kb-menu-border);
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08), 0 1px 4px rgba(0, 0, 0, 0.04);
-  z-index: 50;
 }
 
 .ai-diff-review-bar {
@@ -755,12 +763,6 @@ body,
   margin: 0 16px 12px;
   padding: 8px 12px;
   border-radius: 10px;
-  background: var(--kb-menu-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--kb-menu-border);
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08), 0 1px 4px rgba(0, 0, 0, 0.04);
-  z-index: 50;
 }
 
 /* ── AI Progress Bar ── */
@@ -769,11 +771,6 @@ body,
   margin: 0 16px 6px;
   padding: 8px 12px;
   border-radius: 8px;
-  background: var(--kb-menu-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--kb-menu-border);
-  z-index: 50;
 }
 
 /* ── AI Clarify Card ── */
@@ -782,11 +779,6 @@ body,
   margin: 0 16px 6px;
   padding: 12px 14px;
   border-radius: 12px;
-  background: var(--kb-menu-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--kb-menu-border);
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08), 0 1px 4px rgba(0, 0, 0, 0.04);
   z-index: 51;
 }
 
@@ -819,9 +811,7 @@ body,
     opacity: 0.6;
   }
 
-  .ai-edit-bar,
-  .ai-diff-review-bar,
-  .ai-clarify-card {
+  .ai-panel--shadow {
     box-shadow: 0 4px 24px rgba(0, 0, 0, 0.2), 0 1px 4px rgba(0, 0, 0, 0.12);
   }
 }

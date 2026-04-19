@@ -1,4 +1,5 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { AnimatePresence } from 'framer-motion'
 import { type EditorState, TextSelection, type Transaction } from 'prosemirror-state'
 import type { EditorView } from 'prosemirror-view'
 import { baseKeymap, setBlockType, toggleMark } from 'prosemirror-commands'
@@ -224,7 +225,6 @@ export function NotesEditorShell({
   const aiEditStatus = useAiEditStore((s) => s.status)
   const aiEditDiffHunks = useAiEditStore((s) => s.diffHunks)
   const aiEditModifiedDocJson = useAiEditStore((s) => s.modifiedDocJson)
-  const aiEditOriginalDocJson = useAiEditStore((s) => s.originalDocJson)
   const openBar = useAiEditStore((s) => s.openBar)
 
   const isAiReviewing = aiEditStatus === 'reviewing'
@@ -519,10 +519,12 @@ export function NotesEditorShell({
           <div ref={contentRef} />
         </div>
       </div>
-      <AiClarifyCard />
-      <AiProgressBar />
-      <AiEditBar />
-      <AiDiffReviewBar />
+      <AnimatePresence>
+        <AiClarifyCard />
+        <AiProgressBar />
+        <AiEditBar />
+        <AiDiffReviewBar />
+      </AnimatePresence>
     </ProseMirrorEditorProvider>
   )
 }

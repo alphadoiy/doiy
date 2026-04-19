@@ -1,4 +1,4 @@
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion } from 'framer-motion'
 import { Check } from 'lucide-react'
 import {
   useAiEditStore,
@@ -33,14 +33,14 @@ export function AiProgressBar() {
   const activeIndex = getStageIndex(stage)
 
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0, y: 4 }}
-        animate={{ opacity: 1, y: 0 }}
-        exit={{ opacity: 0, y: 4 }}
-        transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
-        className="ai-progress-bar"
-      >
+    <motion.div
+      key="ai-progress-bar"
+      initial={{ opacity: 0, y: 4 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: 4 }}
+      transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
+      className="ai-panel ai-progress-bar"
+    >
         <div className="flex items-center px-1 py-1">
           {STAGES.map((s, i) => {
             const isCompleted = i < activeIndex
@@ -103,7 +103,6 @@ export function AiProgressBar() {
               : message}
           </div>
         )}
-      </motion.div>
-    </AnimatePresence>
+    </motion.div>
   )
 }

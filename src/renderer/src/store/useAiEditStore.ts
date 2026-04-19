@@ -142,22 +142,13 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
     }, 'startAiEdit initiated')
 
     set({
+      ...INITIAL_STATE,
       status: 'running',
-      streamId: null,
-      error: null,
-      agentSteps: [],
       originalDocJson: docJson,
       originalMarkdown: docMarkdown,
       mode: selectionMarkdown ? 'selection' : 'document',
       selectionRange: selectionRange ?? null,
-      finalMarkdown: null,
-      modifiedDocJson: null,
-      diffHunks: [],
-      progressStage: null,
-      progressPercent: 0,
-      progressMessage: null,
-      progressCurrentStep: null,
-      pendingClarify: null,
+      showBar: get().showBar,
     })
 
     try {
@@ -193,7 +184,7 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
 
     switch (event.kind) {
       case 'ai-edit.tool.start': {
-        const toolName = event.payload.toolName ?? 'unknown'
+        const toolName = event.payload.toolName
         logger.debug({ toolName }, 'stream: tool.start')
         set((s) => ({
           agentSteps: [
@@ -231,21 +222,20 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
           message: event.payload.progressMessage,
         }, 'stream: progress')
         set({
-          progressStage: event.payload.stage ?? null,
-          progressPercent: event.payload.progress ?? 0,
-          progressMessage: event.payload.progressMessage ?? null,
+          progressStage: event.payload.stage,
+          progressPercent: event.payload.progress,
+          progressMessage: event.payload.progressMessage,
           progressCurrentStep: event.payload.currentStep ?? null,
         })
         break
       }
       case 'ai-edit.clarify': {
-        if (event.payload.clarifyRequest) {
-          logger.info({
-            questionId: event.payload.clarifyRequest.questionId,
-            question: event.payload.clarifyRequest.question,
-          }, 'stream: clarify request received')
-          set({ pendingClarify: event.payload.clarifyRequest })
-        }
+        const { clarifyRequest } = event.payload
+        logger.info({
+          questionId: clarifyRequest.questionId,
+          question: clarifyRequest.question,
+        }, 'stream: clarify request received')
+        set({ pendingClarify: clarifyRequest })
         break
       }
       case 'ai-edit.completed': {
@@ -287,9 +277,11 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
         }
         break
       }
+      case 'ai-edit.text_delta':
+        break
       case 'ai-edit.error': {
         logger.error({ error: event.payload.error }, 'stream: ai-edit error')
-        set({ status: 'error', error: event.payload.error ?? 'AI edit failed', pendingClarify: null })
+        set({ status: 'error', error: event.payload.error, pendingClarify: null })
         break
       }
     }
