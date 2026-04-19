@@ -9,7 +9,8 @@ import { ensureDefaultFolders } from './services/knowledge'
 import { enqueuePendingThumbnails, initThumbnailService } from './services/thumbnail'
 import { initAgentServices, stopAgentServices } from './services/agent'
 import { stopChatServices } from './services/chat'
-import { initWorkers, stopWorkers } from './workers/WorkerManager'
+import { initWorkers, markWorkersStopping, stopWorkers } from './workers/WorkerManager'
+let isQuitting = false
 
 function resolvePreloadPath(): string {
   const preloadJs = path.join(__dirname, '../preload/index.js')
@@ -55,7 +56,18 @@ app.on('window-all-closed', () => {
   }
 })
 
+function requestAppQuit(reason: 'SIGINT' | 'SIGTERM'): void {
+  if (isQuitting) return
+  isQuitting = true
+  markWorkersStopping()
+  app.quit()
+}
+
+process.once('SIGINT', () => requestAppQuit('SIGINT'))
+process.once('SIGTERM', () => requestAppQuit('SIGTERM'))
+
 app.on('will-quit', () => {
+  isQuitting = true
   stopWorkers()
   stopAgentServices()
   stopChatServices()

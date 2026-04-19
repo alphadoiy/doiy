@@ -1,171 +1,52 @@
-import type { MouseEvent, ReactNode } from "react";
-import { useEffect, useMemo, useRef } from "react";
-import { LexicalComposer } from "@lexical/react/LexicalComposer";
-import { PlainTextPlugin } from "@lexical/react/LexicalPlainTextPlugin";
-import { ContentEditable } from "@lexical/react/LexicalContentEditable";
-import { HistoryPlugin } from "@lexical/react/LexicalHistoryPlugin";
-import { useLexicalComposerContext } from "@lexical/react/LexicalComposerContext";
-import {
-  $getRoot,
-  $createParagraphNode,
-  $createTextNode,
-  KEY_ENTER_COMMAND,
-  COMMAND_PRIORITY_HIGH,
-} from "lexical";
-
-// ── Internal Lexical plugins ─────────────────────────────────────────────────
-
-function AutoFocusPlugin() {
-  const [editor] = useLexicalComposerContext();
-  useEffect(() => {
-    editor.focus();
-  }, [editor]);
-  return null;
-}
-
-function EnterKeyPlugin({ onSubmit }: { onSubmit: () => void }) {
-  const [editor] = useLexicalComposerContext();
-  useEffect(() => {
-    return editor.registerCommand(
-      KEY_ENTER_COMMAND,
-      (event: KeyboardEvent | null) => {
-        if (event && !event.shiftKey && !event.isComposing) {
-          event.preventDefault();
-          onSubmit();
-          return true;
-        }
-        return false;
-      },
-      COMMAND_PRIORITY_HIGH,
-    );
-  }, [editor, onSubmit]);
-  return null;
-}
-
-/** Exposes a way for the parent to read and clear the editor text */
-function SubmitBridgePlugin({
-  onSubmitRef,
-}: {
-  onSubmitRef: React.MutableRefObject<(() => string) | null>;
-}) {
-  const [editor] = useLexicalComposerContext();
-  useEffect(() => {
-    onSubmitRef.current = () => {
-      let text = "";
-      editor.getEditorState().read(() => {
-        text = $getRoot().getTextContent();
-      });
-      editor.update(() => {
-        $getRoot().clear();
-      });
-      return text;
-    };
-    return () => {
-      onSubmitRef.current = null;
-    };
-  }, [editor, onSubmitRef]);
-  return null;
-}
-
-function TextChangePlugin({
-  onTextChange,
-}: {
-  onTextChange?: (text: string) => void;
-}) {
-  const [editor] = useLexicalComposerContext();
-  useEffect(() => {
-    if (!onTextChange) return;
-    return editor.registerUpdateListener(({ editorState }) => {
-      editorState.read(() => {
-        onTextChange($getRoot().getTextContent());
-      });
-    });
-  }, [editor, onTextChange]);
-  return null;
-}
-
-function ReplaceTextPlugin({
-  request,
-}: {
-  request?: { id: number; text: string };
-}) {
-  const [editor] = useLexicalComposerContext();
-  const lastAppliedIdRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    if (!request) return;
-    if (lastAppliedIdRef.current === request.id) return;
-    lastAppliedIdRef.current = request.id;
-    editor.update(() => {
-      const root = $getRoot();
-      root.clear();
-      const paragraph = $createParagraphNode();
-      paragraph.append($createTextNode(request.text));
-      root.append(paragraph);
-    });
-    editor.focus();
-  }, [editor, request]);
-
-  return null;
-}
-
-// ── Stable module-level Lexical config ───────────────────────────────────────
-
-function onError(error: Error) {
-  console.error("Lexical error:", error);
-}
-
-// ── Types ────────────────────────────────────────────────────────────────────
+import type { MouseEvent, ReactNode } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
+import { history, undo, redo } from 'prosemirror-history'
+import { keymap } from 'prosemirror-keymap'
+import { baseKeymap } from 'prosemirror-commands'
+import { schema as basicSchema } from 'prosemirror-schema-basic'
+import type { EditorView } from 'prosemirror-view'
+import { useEditorView } from '../notes/editor/hooks/useEditorView'
+import { createPlaceholderPlugin } from '../notes/editor/plugins/placeholderPlugin'
 
 export interface RichInputProps {
-  /** Placeholder text shown when editor is empty */
-  placeholder?: string;
-  /** Minimum height of the editable area in px (default: 40) */
-  minHeight?: number;
-  /** Maximum height before scroll in px (default: 200) */
-  maxHeight?: number;
-  /** Font size for the editable area (default: "14px") */
-  fontSize?: string;
-  /** Horizontal padding for the editable area (default: "16px") */
-  paddingX?: string;
-  /** Top padding for the editable area (default: "12px") */
-  paddingTop?: string;
-  /** Bottom padding for the editable area (default: "8px") */
-  paddingBottom?: string;
-  /** Whether to auto-focus on mount (default: false) */
-  autoFocus?: boolean;
-  /** Callback when Enter is pressed (Shift+Enter for newline) */
-  onSubmit?: (text: string) => void;
-  /** Callback when editor text changes */
-  onTextChange?: (text: string) => void;
-  /** One-shot replace editor content */
-  replaceTextRequest?: { id: number; text: string };
-  /** Content rendered in the toolbar below the editor (left side) */
-  toolbarLeft?: ReactNode;
-  /** Content rendered in the toolbar below the editor (right side) */
-  toolbarRight?: ReactNode;
-  /** Whether to show the toolbar row (auto-detected from toolbarLeft/Right) */
-  showToolbar?: boolean;
-  /** Additional className for the outer wrapper */
-  className?: string;
-  /** Additional className for the editor scroll area */
-  editorClassName?: string;
+  placeholder?: string
+  minHeight?: number
+  maxHeight?: number
+  fontSize?: string
+  paddingX?: string
+  paddingTop?: string
+  paddingBottom?: string
+  autoFocus?: boolean
+  onSubmit?: (text: string) => void
+  onTextChange?: (text: string) => void
+  replaceTextRequest?: { id: number; text: string }
+  toolbarLeft?: ReactNode
+  toolbarRight?: ReactNode
+  showToolbar?: boolean
+  className?: string
+  editorClassName?: string
 }
 
-// ── Unique namespace counter ─────────────────────────────────────────────────
+let instanceCounter = 0
 
-let instanceCounter = 0;
+function createDocFromText(text: string) {
+  const lines = text.split(/\r?\n/)
+  const paragraphs = lines.map((line) => basicSchema.nodes.paragraph.create(null, line ? basicSchema.text(line) : undefined))
+  return basicSchema.nodes.doc.create(null, paragraphs)
+}
 
-// ── Component ────────────────────────────────────────────────────────────────
+function getTextFromView(view: EditorView): string {
+  return view.state.doc.textBetween(0, view.state.doc.content.size, '\n')
+}
 
 export default function RichInput({
-  placeholder = "输入内容...",
+  placeholder = '输入内容...',
   minHeight = 40,
   maxHeight = 200,
-  fontSize = "14px",
-  paddingX = "16px",
-  paddingTop = "12px",
-  paddingBottom = "8px",
+  fontSize = '14px',
+  paddingX = '16px',
+  paddingTop = '12px',
+  paddingBottom = '8px',
   autoFocus = false,
   onSubmit,
   onTextChange,
@@ -173,93 +54,105 @@ export default function RichInput({
   toolbarLeft,
   toolbarRight,
   showToolbar,
-  className = "",
-  editorClassName = "",
+  className = '',
+  editorClassName = '',
 }: RichInputProps) {
-  const submitRef = useRef<(() => string) | null>(null);
+  const hostRef = useRef<HTMLDivElement | null>(null)
+  const lastReplaceIdRef = useRef<number | null>(null)
+  const onSubmitRef = useRef(onSubmit)
+  const onTextChangeRef = useRef(onTextChange)
+  onSubmitRef.current = onSubmit
+  onTextChangeRef.current = onTextChange
 
-  const hasToolbar =
-    showToolbar ?? (toolbarLeft != null || toolbarRight != null);
+  const hasToolbar = showToolbar ?? (toolbarLeft != null || toolbarRight != null)
 
-  const handleSubmit = () => {
-    if (!submitRef.current) return;
-    const text = submitRef.current();
-    onSubmit?.(text);
-  };
+  const namespace = useMemo(() => `RichInput-${instanceCounter++}`, [])
+
+  const plugins = useMemo(() => [
+    history(),
+    keymap({
+      'Mod-z': undo,
+      'Mod-y': redo,
+      'Mod-Shift-z': redo,
+    }),
+    keymap(baseKeymap),
+    createPlaceholderPlugin(placeholder),
+  ], [placeholder])
+
+  const handleKeyDown = useMemo(() => {
+    return ((_view: EditorView, event: KeyboardEvent) => {
+      if (event.key !== 'Enter' || event.shiftKey || event.isComposing) return false
+      event.preventDefault()
+      const text = getTextFromView(_view)
+      onSubmitRef.current?.(text)
+      const tr = _view.state.tr.replaceWith(0, _view.state.doc.content.size, createDocFromText('').content)
+      _view.dispatch(tr)
+      return true
+    }) as EditorView['props']['handleKeyDown']
+  }, [])
+
+  const { view, editorState } = useEditorView(hostRef, {
+    schema: basicSchema,
+    plugins,
+    attributes: {
+      class: 'rich-input-content',
+      'data-rich-input-namespace': namespace,
+    },
+    handleKeyDown,
+  })
+
+  // Track text changes via editorState
+  useEffect(() => {
+    if (!editorState || !view) return
+    onTextChangeRef.current?.(getTextFromView(view))
+  }, [editorState, view])
+
+  // Auto-focus on mount
+  useEffect(() => {
+    if (autoFocus && view) view.focus()
+  }, [autoFocus, view])
+
+  // Handle external text replacement requests
+  useEffect(() => {
+    if (!replaceTextRequest || !view) return
+    if (lastReplaceIdRef.current === replaceTextRequest.id) return
+
+    lastReplaceIdRef.current = replaceTextRequest.id
+
+    const doc = createDocFromText(replaceTextRequest.text)
+    const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, doc.content)
+    view.dispatch(tr)
+    view.focus()
+  }, [replaceTextRequest, view])
 
   const handleToolbarRightClickCapture = (event: MouseEvent<HTMLDivElement>) => {
-    const target = event.target as HTMLElement | null;
-    const submitTrigger = target?.closest('[data-rich-input-submit="true"]');
-    if (!submitTrigger) return;
-    event.preventDefault();
-    handleSubmit();
-  };
+    const target = event.target as HTMLElement | null
+    const submitTrigger = target?.closest('[data-rich-input-submit="true"]')
+    if (!submitTrigger) return
+    event.preventDefault()
 
-  // Stable config — created once per component instance via useMemo
-  const initialConfig = useMemo(
-    () => ({
-      namespace: `RichInput-${instanceCounter++}`,
-      theme: { paragraph: "m-0" },
-      onError,
-    }),
-    [],
-  );
+    if (!view) return
+
+    const text = getTextFromView(view)
+    onSubmitRef.current?.(text)
+    const tr = view.state.tr.replaceWith(0, view.state.doc.content.size, createDocFromText('').content)
+    view.dispatch(tr)
+  }
 
   return (
     <div className={`rich-input ${className}`}>
-      <LexicalComposer initialConfig={initialConfig}>
-        <div
-          className={`rich-input-editor ${editorClassName}`}
-          style={{ minHeight, maxHeight }}
-        >
-          <PlainTextPlugin
-            contentEditable={
-              <ContentEditable
-                className="rich-input-content"
-                style={{
-                  fontSize,
-                  paddingLeft: paddingX,
-                  paddingRight: paddingX,
-                  paddingTop,
-                  paddingBottom,
-                  minHeight,
-                }}
-              />
-            }
-            placeholder={
-              <div
-                className="rich-input-placeholder"
-                style={{
-                  fontSize,
-                  top: paddingTop,
-                  left: paddingX,
-                }}
-              >
-                {placeholder}
-              </div>
-            }
-            ErrorBoundary={({ children }) => <>{children}</>}
-          />
-          <HistoryPlugin />
-          {autoFocus && <AutoFocusPlugin />}
-          <EnterKeyPlugin onSubmit={handleSubmit} />
-          <SubmitBridgePlugin onSubmitRef={submitRef} />
-          <TextChangePlugin onTextChange={onTextChange} />
-          <ReplaceTextPlugin request={replaceTextRequest} />
-        </div>
-      </LexicalComposer>
+      <div className={`rich-input-editor ${editorClassName}`} style={{ minHeight, maxHeight }}>
+        <div ref={hostRef} style={{ fontSize, paddingLeft: paddingX, paddingRight: paddingX, paddingTop, paddingBottom, minHeight }} />
+      </div>
 
       {hasToolbar && (
         <div className="rich-input-toolbar">
           <div className="rich-input-toolbar-left">{toolbarLeft}</div>
-          <div
-            className="rich-input-toolbar-right"
-            onClickCapture={handleToolbarRightClickCapture}
-          >
+          <div className="rich-input-toolbar-right" onClickCapture={handleToolbarRightClickCapture}>
             {toolbarRight}
           </div>
         </div>
       )}
     </div>
-  );
+  )
 }

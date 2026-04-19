@@ -8,6 +8,9 @@ import type {
   ChatMessageErrorPart,
 } from '@/shared/ipc'
 import { useTabStore } from './useTabStore'
+import { getLogger } from '../lib/logger'
+
+const logger = getLogger('chat.store')
 
 let nextErrorId = 0
 
@@ -541,12 +544,12 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       }
 
       set({ isSending: true })
-      console.info('[chat.send.request]', {
+      logger.info({
         source,
         sessionId,
         model: get().model,
         messageLength: content.length,
-      })
+      }, 'chat.send.request')
 
       const result = await api.startChatStream({
         sessionId,
@@ -561,12 +564,12 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
 
       if (!result.ok) {
         const errorMsg = getErrorMessage(result.error, '发送失败')
-        console.error('[chat.send.failed]', {
+        logger.error({
           source,
           sessionId,
           model: get().model,
           error: errorMsg,
-        })
+        }, 'chat.send.failed')
         set((state) => {
           const sid = sessionId
           const messages = state.messagesBySession[sid] ?? []
@@ -597,12 +600,12 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
           messageId: result.data.assistantMessage.id,
         },
       }))
-      console.info('[chat.send.started]', {
+      logger.info({
         source,
         sessionId: result.data.session.id,
         streamId: result.data.streamId,
         model: get().model,
-      })
+      }, 'chat.send.started')
     },
 
     retryLastAssistantMessage: async () => {

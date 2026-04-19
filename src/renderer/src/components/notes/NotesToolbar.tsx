@@ -13,8 +13,7 @@ import {
   Redo,
   MessageSquarePlus,
 } from 'lucide-react'
-import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { $getSelection, $isRangeSelection } from 'lexical'
+import { CODE_LANGUAGE_OPTIONS } from '@/shared/editor/code-languages'
 import { useToolbarState } from './editor/toolbar-state'
 import {
   formatBold,
@@ -28,8 +27,10 @@ import {
   formatCodeBlock,
   undo,
   redo,
+  setCodeBlockLanguage,
+  execCommand,
 } from './editor/editor-commands'
-import { CREATE_ANNOTATION_COMMAND } from './editor/plugins/annotations/types'
+import { useProseMirrorEditorContext } from './editor/prosemirror-context'
 
 interface ToolbarButtonProps {
   onClick: () => void
@@ -56,50 +57,62 @@ function ToolbarButton({ onClick, active, disabled, title, icon }: ToolbarButton
   )
 }
 
-function hasExpandedSelection(editor: ReturnType<typeof useLexicalComposerContext>[0]): boolean {
-  return editor.getEditorState().read(() => {
-    const selection = $getSelection()
-    return $isRangeSelection(selection) && !selection.isCollapsed() && selection.getTextContent().trim().length > 0
-  })
-}
-
 export default function NotesToolbar() {
-  const [editor] = useLexicalComposerContext()
+  const { view, editorState, onCreateAnnotation, isReadOnly, editorError } = useProseMirrorEditorContext()
   const toolbarState = useToolbarState()
-  const canCreateAnnotation = hasExpandedSelection(editor)
+
+  const canCreateAnnotation = (() => {
+    if (isReadOnly || !editorState) return false
+    const { from, to, empty } = editorState.selection
+    if (empty || to <= from) return false
+    return editorState.doc.textBetween(from, to, ' ').trim().length > 0
+  })()
+
+  const disableAll = isReadOnly || !view
+  const inCodeBlock = toolbarState.currentCodeLanguage !== '' || (() => {
+    if (!editorState) return false
+    const { $from } = editorState.selection
+    for (let depth = $from.depth; depth >= 0; depth -= 1) {
+      if ($from.node(depth).type.name === 'code_block') return true
+    }
+    return false
+  })()
 
   return (
     <div className="flex items-center gap-1">
       <ToolbarButton
-        onClick={() => editor.dispatchCommand(CREATE_ANNOTATION_COMMAND, {})}
+        onClick={() => onCreateAnnotation({})}
         disabled={!canCreateAnnotation}
-        title="添加批注"
+        title={editorError ? editorError : '添加批注'}
         icon={<MessageSquarePlus size={16} />}
       />
 
       <div className="mx-1 h-6 w-px bg-[var(--kb-border)]" />
 
-      {/* 文本格式 */}
       <ToolbarButton
-        onClick={() => formatBold(editor)}
+        onClick={() => execCommand(view, formatBold)}
+        disabled={disableAll}
         active={toolbarState.isBold}
         title="加粗 (Cmd+B)"
         icon={<Bold size={16} />}
       />
       <ToolbarButton
-        onClick={() => formatItalic(editor)}
+        onClick={() => execCommand(view, formatItalic)}
+        disabled={disableAll}
         active={toolbarState.isItalic}
         title="斜体 (Cmd+I)"
         icon={<Italic size={16} />}
       />
       <ToolbarButton
-        onClick={() => formatStrikethrough(editor)}
+        onClick={() => execCommand(view, formatStrikethrough)}
+        disabled={disableAll}
         active={toolbarState.isStrikethrough}
         title="删除线"
         icon={<Strikethrough size={16} />}
       />
       <ToolbarButton
-        onClick={() => formatInlineCode(editor)}
+        onClick={() => execCommand(view, formatInlineCode)}
+        disabled={disableAll}
         active={toolbarState.isCode}
         title="行内代码"
         icon={<Code size={16} />}
@@ -107,61 +120,80 @@ export default function NotesToolbar() {
 
       <div className="mx-1 h-6 w-px bg-[var(--kb-border)]" />
 
-      {/* 标题 */}
       <ToolbarButton
-        onClick={() => formatHeading(editor, 'h1')}
+        onClick={() => execCommand(view, formatHeading('h1'))}
+        disabled={disableAll}
         title="标题 1"
         icon={<Heading1 size={16} />}
       />
       <ToolbarButton
-        onClick={() => formatHeading(editor, 'h2')}
+        onClick={() => execCommand(view, formatHeading('h2'))}
+        disabled={disableAll}
         title="标题 2"
         icon={<Heading2 size={16} />}
       />
       <ToolbarButton
-        onClick={() => formatHeading(editor, 'h3')}
+        onClick={() => execCommand(view, formatHeading('h3'))}
+        disabled={disableAll}
         title="标题 3"
         icon={<Heading3 size={16} />}
       />
 
       <div className="mx-1 h-6 w-px bg-[var(--kb-border)]" />
 
-      {/* 列表 */}
       <ToolbarButton
-        onClick={() => formatBulletList(editor)}
+        onClick={() => execCommand(view, formatBulletList)}
+        disabled={disableAll}
         title="无序列表"
         icon={<List size={16} />}
       />
       <ToolbarButton
-        onClick={() => formatOrderedList(editor)}
+        onClick={() => execCommand(view, formatOrderedList)}
+        disabled={disableAll}
         title="有序列表"
         icon={<ListOrdered size={16} />}
       />
 
       <div className="mx-1 h-6 w-px bg-[var(--kb-border)]" />
 
-      {/* 块引用和代码块 */}
       <ToolbarButton
-        onClick={() => formatQuote(editor)}
+        onClick={() => execCommand(view, formatQuote)}
+        disabled={disableAll}
         title="引用"
         icon={<Quote size={16} />}
       />
       <ToolbarButton
-        onClick={() => formatCodeBlock(editor)}
+        onClick={() => execCommand(view, formatCodeBlock)}
+        disabled={disableAll}
         title="代码块"
         icon={<Code size={16} />}
       />
 
+      {inCodeBlock && view ? (
+        <select
+          value={toolbarState.currentCodeLanguage}
+          onChange={(event) => setCodeBlockLanguage(view, event.target.value)}
+          disabled={disableAll}
+          className="ml-2 rounded border border-[var(--kb-border)] bg-[var(--surface)] px-2 py-1 text-xs text-[var(--on-surface)]"
+          title="代码语言"
+        >
+          {CODE_LANGUAGE_OPTIONS.map((option) => (
+            <option key={option.value} value={option.value}>{option.label}</option>
+          ))}
+        </select>
+      ) : null}
+
       <div className="mx-1 h-6 w-px bg-[var(--kb-border)]" />
 
-      {/* 撤销/重做 */}
       <ToolbarButton
-        onClick={() => undo(editor)}
+        onClick={() => execCommand(view, undo)}
+        disabled={disableAll}
         title="撤销 (Cmd+Z)"
         icon={<Undo size={16} />}
       />
       <ToolbarButton
-        onClick={() => redo(editor)}
+        onClick={() => execCommand(view, redo)}
+        disabled={disableAll}
         title="重做 (Cmd+Shift+Z)"
         icon={<Redo size={16} />}
       />

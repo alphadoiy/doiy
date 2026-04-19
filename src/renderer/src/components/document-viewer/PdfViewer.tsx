@@ -3,8 +3,11 @@ import { ZoomIn, ZoomOut, RotateCw } from "lucide-react";
 import { Document, Page, pdfjs } from "react-pdf";
 import HypotrochoidLoader from "../ui/HypotrochoidLoader";
 import type { CitationFocusTarget } from "../../store";
+import { getLogger } from "../../lib/logger";
 import "react-pdf/dist/Page/AnnotationLayer.css";
 import "react-pdf/dist/Page/TextLayer.css";
+
+const logger = getLogger("document.pdf-viewer");
 
 pdfjs.GlobalWorkerOptions.workerSrc = new URL(
   "pdfjs-dist/build/pdf.worker.min.mjs",
@@ -98,7 +101,7 @@ export default function PdfViewer({ content, citationFocus, onCitationFocusConsu
   };
 
   const onDocumentLoadError = (error: Error) => {
-    console.error("[PdfViewer] Failed to load PDF:", error);
+    logger.error({ err: error.message, stack: error.stack }, "Failed to load PDF");
   };
 
   const handlePageRenderSuccess = useCallback((pageNumber: number) => {

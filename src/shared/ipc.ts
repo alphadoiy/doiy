@@ -123,7 +123,12 @@ export type UpdateNoteInput = {
 
 export type NoteResult = { note: Note }
 export type NotesResult = { notes: Note[] }
-export type NoteDeleteResult = { success: boolean; noteId: string }
+export type NoteDeleteResult = {
+  success: boolean
+  noteId: string
+  /** Knowledge-base documents (imported from this note) removed during delete */
+  deletedKnowledgeDocumentIds: string[]
+}
 
 export type AnnotationStatus = 'attached' | 'relocated' | 'orphaned' | 'resolved'
 
@@ -718,6 +723,7 @@ export interface WorkbenchApi {
   moveFolder: (folderId: string, newParentId: string | null) => Promise<IpcResponse<FolderResult>>
 
   listDocuments: (folderId: string) => Promise<IpcResponse<DocumentListResult>>
+  listDocumentsForNote: (noteId: string) => Promise<IpcResponse<DocumentListResult>>
   uploadDocuments: (folderId: string) => Promise<IpcResponse<DocumentsResult>>
   uploadFromPaths: (filePaths: string[], folderId: string) => Promise<IpcResponse<DocumentsResult>>
   deleteDocument: (documentId: string) => Promise<IpcResponse<DocumentDeleteResult>>

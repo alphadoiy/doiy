@@ -1,6 +1,9 @@
 import { Component } from "react";
 import type { ErrorInfo, ReactNode } from "react";
 import { RotateCw } from "lucide-react";
+import { getLogger } from "../../lib/logger";
+
+const logger = getLogger("ui.error-boundary");
 
 interface ErrorBoundaryProps {
   children: ReactNode;
@@ -21,7 +24,7 @@ export default class ErrorBoundary extends Component<ErrorBoundaryProps, ErrorBo
   }
 
   componentDidCatch(error: Error, errorInfo: ErrorInfo): void {
-    console.error("[ErrorBoundary] Caught error:", error, errorInfo);
+    logger.error({ err: error.message, stack: error.stack, componentStack: errorInfo.componentStack }, "render error caught");
   }
 
   handleReset = (): void => {

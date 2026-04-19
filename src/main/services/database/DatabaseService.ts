@@ -101,6 +101,46 @@ function runMigrations(database: Database.Database): void {
   if (userVersion < 12) {
     migrateToV12(database)
   }
+
+  if (userVersion < 13) {
+    migrateToV13(database)
+  }
+}
+
+function migrateToV13(database: Database.Database): void {
+  database.exec(`
+    DELETE FROM annotation_events;
+    DELETE FROM annotation_comments;
+    DELETE FROM annotations;
+
+    DELETE FROM citations
+    WHERE document_id IN (
+      SELECT id FROM documents WHERE file_type = 'note'
+    );
+
+    DELETE FROM embeddings
+    WHERE chunk_id IN (
+      SELECT id FROM chunks
+      WHERE document_id IN (
+        SELECT id FROM documents WHERE file_type = 'note'
+      )
+    );
+
+    DELETE FROM chunks
+    WHERE document_id IN (
+      SELECT id FROM documents WHERE file_type = 'note'
+    );
+
+    DELETE FROM document_index_status
+    WHERE document_id IN (
+      SELECT id FROM documents WHERE file_type = 'note'
+    );
+
+    DELETE FROM documents WHERE file_type = 'note';
+    DELETE FROM notes;
+  `)
+
+  database.pragma('user_version = 13')
 }
 
 function migrateToV12(database: Database.Database): void {
@@ -460,7 +500,7 @@ function migrateToV3(database: Database.Database): void {
 }
 
 /**
- * Migration to V4: Normalize legacy note content to Lexical JSON at startup.
+ * Migration to V4: Normalize legacy note content into the editor JSON format at startup.
  */
 function migrateToV4(database: Database.Database): void {
   type LegacyNoteRow = { id: string; content: string }

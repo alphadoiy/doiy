@@ -10,6 +10,7 @@ import {
   deleteFolder,
   moveFolder,
   getDocumentsByFolder,
+  getDocumentsByNoteId,
   getDocumentById,
   readDocumentContent,
   openFileDialogAndUpload,
@@ -52,6 +53,10 @@ interface MoveFolderPayload {
 
 interface ListDocumentsPayload {
   folderId: string
+}
+
+interface ListDocumentsForNotePayload {
+  noteId: string
 }
 
 interface UploadDocumentsPayload {
@@ -209,6 +214,23 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'
         return fail('LIST_DOCUMENTS_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeListDocumentsForNote,
+    (_event, payload?: ListDocumentsForNotePayload) => {
+      if (!payload?.noteId || typeof payload.noteId !== 'string') {
+        return fail('INVALID_PAYLOAD', 'Note ID is required.')
+      }
+
+      try {
+        const documents = getDocumentsByNoteId(payload.noteId)
+        return ok({ documents })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('LIST_DOCUMENTS_FOR_NOTE_FAILED', msg)
       }
     }
   )

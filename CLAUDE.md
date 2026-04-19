@@ -7,7 +7,7 @@
 - **动画**：framer-motion
 - **图标**：lucide-react
 - **UI 原语**：@radix-ui/*
-- **富文本**：Lexical + @lexical/react
+- **富文本**：ProseMirror（prosemirror-state / prosemirror-view / prosemirror-model / prosemirror-commands / prosemirror-history / prosemirror-schema-basic / prosemirror-schema-list / prosemirror-markdown）
 - **状态管理**：zustand
 - **包管理器**：pnpm
 

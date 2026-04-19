@@ -1,6 +1,7 @@
 import { Type } from '@mariozechner/pi-ai'
 import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
 import { createNote, updateNote } from '../../notes/NoteService'
+import { isLexicalEditorStateJson, isProseMirrorDocJson } from '@/shared/editor/config'
 
 export function createNoteWriteTool(): AgentTool {
   return {
@@ -10,10 +11,20 @@ export function createNoteWriteTool(): AgentTool {
     parameters: Type.Object({
       noteId: Type.Optional(Type.String({ description: 'Note ID to update. Omit to create a new note.' })),
       title: Type.Optional(Type.String({ description: 'Note title (required for creation).' })),
-      content: Type.Optional(Type.String({ description: 'Note content in plain text or Lexical JSON.' })),
+      content: Type.Optional(Type.String({ description: 'Note content in plain text or ProseMirror JSON.' })),
     }),
     execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
       const params = rawParams as { noteId?: string; title?: string; content?: string }
+
+      if (typeof params.content === 'string') {
+        const trimmed = params.content.trim()
+        if (trimmed && isLexicalEditorStateJson(trimmed)) {
+          throw new Error('Lexical JSON is no longer supported. Provide ProseMirror JSON or plain text.')
+        }
+        if (trimmed.startsWith('{') && !isProseMirrorDocJson(trimmed) && !isLexicalEditorStateJson(trimmed)) {
+          throw new Error('Invalid JSON content. Provide ProseMirror doc JSON or plain text.')
+        }
+      }
 
       if (params.noteId) {
         const updated = updateNote(params.noteId, {

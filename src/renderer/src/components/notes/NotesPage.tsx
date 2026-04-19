@@ -35,6 +35,19 @@ export default function NotesPage() {
     })
   }, [loadNotes, send])
 
+  // Flush unsaved draft before the window closes.
+  // The IPC message is sent synchronously by Electron; the main process
+  // handles the DB write before `will-quit` fires and closes the database.
+  useEffect(() => {
+    const flush = () => {
+      if (hasUnsavedChangesInStore()) {
+        void persistCurrentDraftInStore()
+      }
+    }
+    window.addEventListener('beforeunload', flush)
+    return () => window.removeEventListener('beforeunload', flush)
+  }, [])
+
   useEffect(() => {
     const dispose = subscribeAnnotationEvents()
     return () => {

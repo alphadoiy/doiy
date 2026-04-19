@@ -1,5 +1,8 @@
 import { create } from "zustand";
 import type { SidebarItemId, Tab } from "@/shared/ipc";
+import { getLogger } from "../lib/logger";
+
+const logger = getLogger("tabs.store");
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -67,7 +70,7 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
 
     const result = await window.workbench.activateTab(id);
     if (!result.ok) {
-      console.error("[useTabStore] activateTab failed:", result.error);
+      logger.error({ tabId: id, error: result.error }, "activateTab failed");
       return;
     }
     set((state) => ({
@@ -82,7 +85,7 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
     const title = `新建标签 ${tabs.length - 1}`;
     const result = await window.workbench.newTab({ title });
     if (!result.ok) {
-      console.error("[useTabStore] newTab failed:", result.error);
+      logger.error({ title, error: result.error }, "addTab failed");
       return;
     }
 
@@ -100,7 +103,7 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
 
     const result = await window.workbench.closeTab(id);
     if (!result.ok) {
-      console.error("[useTabStore] closeTab failed:", result.error);
+      logger.error({ tabId: id, error: result.error }, "closeTab failed");
       return;
     }
     set((state) => {
@@ -149,7 +152,7 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
     const label = SIDEBAR_LABELS[sidebarId] ?? sidebarId;
     const result = await window.workbench.newTab({ title: label, sidebarId });
     if (!result.ok) {
-      console.error("[useTabStore] newTab(sidebar) failed:", result.error);
+      logger.error({ sidebarId, error: result.error }, "newTab(sidebar) failed");
       return;
     }
 
@@ -219,7 +222,7 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
       viewerDocId: documentId,
     });
     if (!result.ok) {
-      console.error("[useTabStore] newTab(viewer) failed:", result.error);
+      logger.error({ documentId, error: result.error }, "newTab(viewer) failed");
       return;
     }
 
@@ -258,7 +261,7 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
       viewerUrl: url,
     });
     if (!result.ok) {
-      console.error("[useTabStore] newTab(web) failed:", result.error);
+      logger.error({ url, error: result.error }, "newTab(web) failed");
       return;
     }
 

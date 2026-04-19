@@ -1,32 +1,61 @@
-import { useEffect, useRef } from 'react'
-import { LexicalComposer } from '@lexical/react/LexicalComposer'
-import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
-import { ContentEditable } from '@lexical/react/LexicalContentEditable'
-import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
-import { notesEditorNodes } from '@/shared/editor/config'
-import { notesEditorTheme } from '../notes/editor/theme'
-import { NotesCodeHighlightPlugin } from '../notes/editor/CodeHighlightPlugin'
+import { useEffect, useMemo, useRef } from 'react'
+import { parseNoteContent, pmJsonToMarkdown, notesSchema } from '@/shared/editor/config'
+import { getLogger } from '../../lib/logger'
+import { useEditorView } from '../notes/editor/hooks/useEditorView'
+import { codeBlockNodeView } from '../notes/editor/nodeviews/CodeBlockView'
 import type { CitationFocusTarget } from '../../store'
 
-interface NoteViewerInnerProps {
+const logger = getLogger('notes.viewer')
+
+interface NoteViewerProps {
   content: string
   citationFocus?: CitationFocusTarget | null
   onCitationFocusConsumed?: () => void
 }
 
-function NoteViewerInner({ content, citationFocus, onCitationFocusConsumed }: NoteViewerInnerProps) {
-  const [editor] = useLexicalComposerContext()
+export default function NoteViewer({ content, citationFocus, onCitationFocusConsumed }: NoteViewerProps) {
   const rootRef = useRef<HTMLDivElement | null>(null)
+  const editorHostRef = useRef<HTMLDivElement | null>(null)
 
-  useEffect(() => {
-    if (!content) return
-    try {
-      const editorState = editor.parseEditorState(content)
-      editor.setEditorState(editorState)
-    } catch (error) {
-      console.warn('[NoteViewer] Failed to parse note content as Lexical JSON:', error)
+  const parseResult = useMemo(() => {
+    const parsed = parseNoteContent(content)
+    if (parsed.ok) {
+      logger.debug({ contentLen: content.length, nodeSize: parsed.doc.nodeSize }, 'createDoc ok')
     }
-  }, [editor, content])
+    return parsed
+  }, [content])
+
+  const markdownForOffsets = useMemo(() => {
+    if (!parseResult.ok) return ''
+    return pmJsonToMarkdown(parseResult.normalizedJson)
+  }, [parseResult])
+
+  const nodeViews = useMemo(() => ({
+    code_block: codeBlockNodeView,
+  }), [])
+
+  const { view } = useEditorView(editorHostRef, {
+    schema: notesSchema,
+    doc: parseResult.ok ? parseResult.doc : undefined,
+    editable: false,
+    attributes: {
+      class: 'notes-editor-content outline-none pointer-events-none select-text min-h-[500px]',
+    },
+    nodeViews,
+  })
+
+  // Replace doc when content changes
+  useEffect(() => {
+    if (!view || !parseResult.ok) return
+    const currentSerialized = JSON.stringify(view.state.doc.toJSON())
+    const nextSerialized = JSON.stringify(parseResult.doc.toJSON())
+    if (currentSerialized !== nextSerialized) {
+      const tr = view.state.tr
+        .replaceWith(0, view.state.doc.content.size, parseResult.doc.content)
+        .setMeta('addToHistory', false)
+      view.dispatch(tr)
+    }
+  }, [view, parseResult])
 
   useEffect(() => {
     const rangeSnippet = (() => {
@@ -34,12 +63,13 @@ function NoteViewerInner({ content, citationFocus, onCitationFocusConsumed }: No
       if (typeof citationFocus.startOffset !== 'number' || typeof citationFocus.endOffset !== 'number') return ''
       if (citationFocus.offsetScope !== 'document') return ''
       if (citationFocus.endOffset <= citationFocus.startOffset) return ''
-      return content.slice(citationFocus.startOffset, citationFocus.endOffset).trim()
+      return markdownForOffsets.slice(citationFocus.startOffset, citationFocus.endOffset).trim()
     })()
 
+    const root = rootRef.current
+    if (!root) return
+
     if (rangeSnippet) {
-      const root = rootRef.current
-      if (!root) return
       const compactSnippet = rangeSnippet
         .replace(/[`*_#[\]()>!-]/g, ' ')
         .replace(/\s+/g, ' ')
@@ -57,18 +87,17 @@ function NoteViewerInner({ content, citationFocus, onCitationFocusConsumed }: No
     }
 
     if (!citationFocus?.quote) return
-    const root = rootRef.current
-    if (!root) return
     const compactQuote = citationFocus.quote.trim().slice(0, 48)
     if (!compactQuote) return
 
     const nodes = Array.from(root.querySelectorAll('*'))
     const target = nodes.find((node) => node.textContent?.includes(compactQuote))
     if (!target) return
+
     target.scrollIntoView({ behavior: 'smooth', block: 'center' })
     onCitationFocusConsumed?.()
   }, [
-    content,
+    markdownForOffsets,
     citationFocus?.nonce,
     citationFocus?.quote,
     citationFocus?.startOffset,
@@ -80,43 +109,14 @@ function NoteViewerInner({ content, citationFocus, onCitationFocusConsumed }: No
   return (
     <div ref={rootRef} className="flex-1 overflow-y-auto">
       <div className="max-w-4xl mx-auto py-8 px-6">
-        <RichTextPlugin
-          contentEditable={
-            <ContentEditable className="notes-editor-content outline-none pointer-events-none select-text" />
-          }
-          placeholder={null}
-          ErrorBoundary={({ children }) => <>{children}</>}
-        />
-        <NotesCodeHighlightPlugin />
+        {parseResult.ok ? (
+          <div ref={editorHostRef} />
+        ) : (
+          <div className="rounded-lg border border-[var(--kb-danger-fg)]/25 bg-[var(--kb-danger-bg)] p-4 text-sm text-[var(--kb-danger-fg)]">
+            当前笔记无法渲染：{parseResult.error.message}
+          </div>
+        )}
       </div>
     </div>
-  )
-}
-
-interface NoteViewerProps {
-  content: string
-  citationFocus?: CitationFocusTarget | null
-  onCitationFocusConsumed?: () => void
-}
-
-const initialConfig = {
-  namespace: 'NoteViewer',
-  theme: notesEditorTheme,
-  nodes: notesEditorNodes,
-  editable: false,
-  onError: (error: Error) => {
-    console.error('[NoteViewer]', error)
-  },
-}
-
-export default function NoteViewer({ content, citationFocus, onCitationFocusConsumed }: NoteViewerProps) {
-  return (
-    <LexicalComposer initialConfig={initialConfig}>
-      <NoteViewerInner
-        content={content}
-        citationFocus={citationFocus}
-        onCitationFocusConsumed={onCitationFocusConsumed}
-      />
-    </LexicalComposer>
   )
 }

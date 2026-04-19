@@ -1,7 +1,7 @@
 # IPC Contract（当前实现）
 
-版本：v0.10  
-更新时间：2026-04-17
+版本：v0.11  
+更新时间：2026-04-19
 
 ## 通用约定
 
@@ -285,6 +285,24 @@ const res = await window.workbench.listDocuments(folderId)
   - `LIST_DOCUMENTS_FAILED`
 - 处理位置：`src/main/ipc/handlers/knowledge.ts`
 
+### knowledge:list-documents-for-note
+
+- 请求：
+```ts
+{ noteId: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.listDocumentsForNote(noteId)
+```
+- 行为：返回所有「由该笔记导入知识库」产生的文档行，即 `fileType === 'note'` 且 `storagePath === noteId` 的记录（同一笔记可多次导入到不同文件夹，故可能有多条）。
+- 成功返回（`IpcResponse<{ documents: Document[] }>`），形状与 `knowledge:list-documents` 相同。
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `LIST_DOCUMENTS_FOR_NOTE_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+- 用途：删除笔记前由 UI 拉取关联项，用于确认文案；主进程删除笔记时也会按同一条件级联清理，无需 Renderer 再次调用删除文档接口。
+
 ### knowledge:upload-documents
 
 - 请求：
@@ -411,7 +429,7 @@ const res = await window.workbench.createDocumentFromText(folderId, '会议纪�
 ```ts
 const res = await window.workbench.createDocumentFromNote(noteId, folderId)
 ```
-- 行为：为已有笔记创建知识库文档映射（`fileType='note'`）。
+- 行为：为已有笔记创建知识库文档映射（`fileType='note'`）。不在磁盘上复制笔记文件；`storagePath` 字段存放笔记 ID，用于与 `notes` 表关联。同一 `noteId` 可多次调用以在不同文件夹各创建一条记录。
 - 成功返回（`IpcResponse<{ document: Document }>`）
 - 失败错误码：
   - `INVALID_PAYLOAD`
@@ -628,14 +646,31 @@ const res = await window.workbench.updateNote(noteId, {
 ```ts
 const res = await window.workbench.deleteNote(noteId)
 ```
-- 成功返回（`IpcResponse<{ success: boolean; noteId: string }>`）：
+- 成功返回（`IpcResponse<NoteDeleteResult>`）：
+```ts
+type NoteDeleteResult = {
+  success: true
+  noteId: string
+  /** 本次删除过程中从知识库移除的、由该笔记导入的文档 ID（与 retrieval 索引清理一致） */
+  deletedKnowledgeDocumentIds: string[]
+}
+```
 ```ts
 {
   ok: true
-  data: { success: true, noteId: string }
+  data: {
+    success: true
+    noteId: string
+    deletedKnowledgeDocumentIds: string[]
+  }
   error: null
 }
 ```
+- 行为（主进程顺序）：
+  1. 查询 `getDocumentsByNoteId(noteId)`（与 `knowledge:list-documents-for-note` 语义一致）。
+  2. 对每条记录执行与 `knowledge:delete-document` 等价的清理：删除 `documents` 行、清理文件存储占位、删除缩略图、调用 `RetrievalRepository.deleteDocumentArtifacts`。
+  3. 删除 `notes` 表中的笔记行。
+- UI 建议：删除前可调用 `listDocumentsForNote` 提示用户「将同时从知识库移除关联条目」；确认后再调用本接口。
 - 失败错误码：
   - `INVALID_PAYLOAD`
   - `NOTE_NOT_FOUND`
@@ -929,10 +964,11 @@ const res = await window.workbench.saveProviderSettings({
 ## 备注
 
 - Notes 功能于 v0.5 新增，提供独立笔记域能力
-- Notes 数据存储在 SQLite `notes` 表中，与知识库文档独立
-- `source_document_id` 用于关联知识库文档，但 Notes 仍保持独立性
-- 笔记内容以 Lexical EditorState JSON 字符串格式存储
-- 服务端会在读取/写入时自动将历史 Markdown 内容迁移为 Lexical JSON
+- Notes 数据存储在 SQLite `notes` 表中；知识库文档在 `documents` 表中，二者模型独立
+- `source_document_id`：从知识库文档「创建笔记」时，笔记行指向来源文档 ID
+- 「笔记导入知识库」则相反：在 `documents` 中插入 `fileType='note'` 的行，`storage_path` 存笔记 ID；删除笔记时（`notes:delete`）会级联删除这些知识库行并清理检索工件（见上文 `NoteDeleteResult.deletedKnowledgeDocumentIds`）
+- 笔记内容以 ProseMirror doc JSON 字符串格式存储（`{ type: "doc", content: [...] }`）
+- 服务端会在读取/写入时自动将历史 Markdown/纯文本内容迁移为 ProseMirror JSON
 - Settings 功能于 v0.8 新增，`baseUrl` 保存在 `preferences.json`，token 仅保存安全存储密文
 
 ---

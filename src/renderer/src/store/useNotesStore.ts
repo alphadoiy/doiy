@@ -1,6 +1,10 @@
 import { create } from 'zustand'
 import type { IpcResponse, Note } from '@/shared/ipc'
+import { getLogger } from '../lib/logger'
+import { useKnowledgeDataStore } from './useKnowledgeDataStore'
 export type { Note } from '@/shared/ipc'
+
+const logger = getLogger('notes.store')
 
 type NotesStoreError = { message: string }
 
@@ -82,6 +86,7 @@ async function handleCreate(
     const result = await apiFn()
     if (result?.ok) {
       const newNote = result.data.note
+      logger.info({ id: newNote.id, title: newNote.title }, 'note created')
       set((state) => ({
         notes: [newNote, ...state.notes],
         currentNoteId: newNote.id,
@@ -92,9 +97,12 @@ async function handleCreate(
       return newNote
     }
 
-    set({ error: getErrorMessage(result?.error, 'Failed to create note'), isLoading: false })
+    const msg = getErrorMessage(result?.error, 'Failed to create note')
+    logger.warn({ error: msg }, 'createNote failed')
+    set({ error: msg, isLoading: false })
     return null
   } catch (error) {
+    logger.error({ err: (error as Error).message }, 'createNote error')
     set({ error: (error as Error).message, isLoading: false })
     return null
   }
@@ -109,26 +117,36 @@ export const useNotesStore = create<NotesState & NotesActions>((set, get) => ({
   error: null,
 
   loadNotes: async () => {
+    logger.debug({}, 'loadNotes start')
     set({ isLoading: true, error: null })
     try {
       const result = await window.workbench?.listNotes()
       if (result?.ok) {
+        logger.debug({ count: result.data.notes.length }, 'loadNotes ok')
         set({ notes: result.data.notes, isLoading: false })
       } else {
-        set({ error: getErrorMessage(result?.error, 'Failed to load notes'), isLoading: false })
+        const msg = getErrorMessage(result?.error, 'Failed to load notes')
+        logger.warn({ error: msg }, 'loadNotes failed')
+        set({ error: msg, isLoading: false })
       }
     } catch (error) {
+      logger.error({ err: (error as Error).message }, 'loadNotes error')
       set({ error: (error as Error).message, isLoading: false })
     }
   },
 
   loadNoteById: async (id: string) => {
-    if (get().currentNoteId === id) return
+    if (get().currentNoteId === id) {
+      logger.debug({ id }, 'loadNoteById skip (same id)')
+      return
+    }
 
+    logger.debug({ id }, 'loadNoteById start')
     set({ isLoading: true, error: null })
     try {
       const result = await window.workbench?.getNote(id)
       if (result?.ok) {
+        logger.debug({ id, contentLen: result.data.note.content?.length ?? 0 }, 'loadNoteById ok')
         set({
           currentNoteId: id,
           currentNote: result.data.note,
@@ -136,9 +154,12 @@ export const useNotesStore = create<NotesState & NotesActions>((set, get) => ({
           isLoading: false,
         })
       } else {
-        set({ error: getErrorMessage(result?.error, 'Failed to load note'), isLoading: false })
+        const msg = getErrorMessage(result?.error, 'Failed to load note')
+        logger.warn({ id, error: msg }, 'loadNoteById failed')
+        set({ error: msg, isLoading: false })
       }
     } catch (error) {
+      logger.error({ id, err: (error as Error).message }, 'loadNoteById error')
       set({ error: (error as Error).message, isLoading: false })
     }
   },
@@ -153,8 +174,12 @@ export const useNotesStore = create<NotesState & NotesActions>((set, get) => ({
 
   updateDraft: (updates) => {
     const { currentNote } = get()
-    if (!currentNote) return
+    if (!currentNote) {
+      logger.warn({}, 'updateDraft called without currentNote')
+      return
+    }
 
+    logger.debug({ id: currentNote.id, fields: Object.keys(updates), contentLen: updates.content?.length }, 'updateDraft')
     set({ currentNote: { ...currentNote, ...updates } })
   },
 
@@ -162,6 +187,7 @@ export const useNotesStore = create<NotesState & NotesActions>((set, get) => ({
     const { currentNote } = get()
     if (!currentNote) return true
 
+    logger.debug({ id: currentNote.id, contentLen: currentNote.content.length }, 'persistCurrentDraft start')
     try {
       const result = await window.workbench?.updateNote(currentNote.id, {
         title: currentNote.title,
@@ -170,29 +196,43 @@ export const useNotesStore = create<NotesState & NotesActions>((set, get) => ({
 
       if (result?.ok) {
         const savedNote = result.data.note
+        logger.debug({ id: savedNote.id }, 'persistCurrentDraft ok')
         set((state) => ({
           notes: state.notes.map((note) => (note.id === savedNote.id ? savedNote : note)),
-          currentNote: savedNote,
           persistedNote: savedNote,
           error: null,
         }))
         return true
       }
 
-      set({ error: getErrorMessage(result?.error, 'Failed to save note') })
+      const msg = getErrorMessage(result?.error, 'Failed to save note')
+      logger.warn({ id: currentNote.id, error: msg }, 'persistCurrentDraft failed')
+      set({ error: msg })
       return false
     } catch (error) {
+      logger.error({ id: currentNote.id, err: (error as Error).message }, 'persistCurrentDraft error')
       set({ error: (error as Error).message })
       return false
     }
   },
 
   deleteNote: async (id: string) => {
+    logger.debug({ id }, 'deleteNote start')
     set({ isLoading: true, error: null })
     try {
       const result = await window.workbench?.deleteNote(id)
       if (result?.ok) {
-        const { noteId } = result.data
+        const { noteId, deletedKnowledgeDocumentIds } = result.data
+        logger.info({ id: noteId, deletedKnowledgeCount: deletedKnowledgeDocumentIds.length }, 'deleteNote ok')
+        if (deletedKnowledgeDocumentIds.length > 0) {
+          const remove = new Set(deletedKnowledgeDocumentIds)
+          useKnowledgeDataStore.setState((s) => ({
+            documents: s.documents.filter((d) => !remove.has(d.id)),
+            documentIndexStatusMap: Object.fromEntries(
+              Object.entries(s.documentIndexStatusMap).filter(([key]) => !remove.has(key)),
+            ),
+          }))
+        }
         set((state) => {
           const nextNotes = state.notes.filter((note) => note.id !== noteId)
           const wasCurrentNote = state.currentNoteId === noteId
@@ -206,9 +246,12 @@ export const useNotesStore = create<NotesState & NotesActions>((set, get) => ({
           }
         })
       } else {
-        set({ error: getErrorMessage(result?.error, 'Failed to delete note'), isLoading: false })
+        const msg = getErrorMessage(result?.error, 'Failed to delete note')
+        logger.warn({ id, error: msg }, 'deleteNote failed')
+        set({ error: msg, isLoading: false })
       }
     } catch (error) {
+      logger.error({ id, err: (error as Error).message }, 'deleteNote error')
       set({ error: (error as Error).message, isLoading: false })
     }
   },
@@ -219,17 +262,21 @@ export const useNotesStore = create<NotesState & NotesActions>((set, get) => ({
 
     const targetNote = get().notes.find((note) => note.id === id)
     if (!targetNote) {
+      logger.warn({ id }, 'renameNote target not found')
       set({ error: 'Note not found' })
       return false
     }
 
     const result = await window.workbench?.updateNote(id, { title: nextTitle })
     if (!result?.ok) {
-      set({ error: getErrorMessage(result?.error, 'Failed to rename note') })
+      const msg = getErrorMessage(result?.error, 'Failed to rename note')
+      logger.warn({ id, error: msg }, 'renameNote failed')
+      set({ error: msg })
       return false
     }
 
     const savedNote = result.data.note
+    logger.debug({ id, title: nextTitle }, 'renameNote ok')
     set((state) => ({
       notes: state.notes.map((note) => (note.id === id ? savedNote : note)),
       currentNote: state.currentNoteId === id ? savedNote : state.currentNote,
@@ -241,6 +288,7 @@ export const useNotesStore = create<NotesState & NotesActions>((set, get) => ({
   },
 
   clearCurrentNote: () => {
+    logger.debug({}, 'clearCurrentNote')
     set({ currentNoteId: null, currentNote: null, persistedNote: null, error: null })
   },
 }))

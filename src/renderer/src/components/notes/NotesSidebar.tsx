@@ -62,8 +62,28 @@ export default function NotesSidebar({ onSelectNote }: NotesSidebarProps) {
     await createNote(`新建笔记 ${now}`, '')
   }
 
+  const buildDeleteNoteMessage = (linkedNames: string[]): string => {
+    if (linkedNames.length === 0) {
+      return '删除这条笔记？此操作无法撤销。'
+    }
+    if (linkedNames.length === 1) {
+      return `该笔记已导入知识库（「${linkedNames[0]}」）。删除笔记将同时从知识库中移除该条目，此操作无法撤销。\n\n确定删除吗？`
+    }
+    const preview = linkedNames.slice(0, 3).join('、')
+    const extra = linkedNames.length > 3 ? ` 等共 ${linkedNames.length} 项` : ''
+    return `该笔记已导入知识库：${preview}${extra}。删除笔记将同时从知识库中移除这些条目，此操作无法撤销。\n\n确定删除吗？`
+  }
+
   const handleDeleteNote = async (id: string) => {
-    const confirmed = window.confirm('删除这条笔记？此操作无法撤销。')
+    const api = window.workbench
+    let linkedNames: string[] = []
+    if (api) {
+      const linkedRes = await api.listDocumentsForNote(id)
+      if (linkedRes.ok) {
+        linkedNames = linkedRes.data.documents.map((d) => (d.originalName?.trim() ? d.originalName : '未命名'))
+      }
+    }
+    const confirmed = window.confirm(buildDeleteNoteMessage(linkedNames))
     if (!confirmed) return
     await deleteNote(id)
   }

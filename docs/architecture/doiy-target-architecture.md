@@ -247,59 +247,70 @@ doiy/
 4. verification / memory extraction 的真实执行链路
 5. 可配置 token budget 与模型路由策略
 
-## 9. Notes 编辑器架构（2026-04-12 更新）
+## 9. Notes 编辑器架构（2026-04-19 更新，Lexical → ProseMirror 迁移完成）
 
-当前 Notes 编辑器采用以下分层：
+编辑器底层已从 Lexical 完整迁移至 ProseMirror。分层如下：
 
-1. **Shell 组合层**：`NotesEditorShell`（LexicalComposer 初始化 + 插件列表挂载）
-2. **共享工具层**：
-   - `editor-commands.ts` — 格式化操作（独立导出函数，可被 Toolbar / Slash Command 等复用）
-   - `toolbar-state.ts` — Toolbar 状态类型 + `useToolbarState()` hook
-   - `code-block-utils.ts` — 代码块语言操作共享 helper
-   - `theme.ts` — 编辑器主题 CSS 类映射
-3. **自包含插件**：`CodeHighlightPlugin` / `CodeLanguageAutoDetectPlugin` / `CodeBlockLanguageMenuPlugin` / `InitialContentPlugin` / `CodeBlockBehaviorPlugins`（各自通过 `useLexicalComposerContext()` 获取 editor，不依赖自定义 Context）
-4. **Workflow 层**：`notesWorkflowMachine.ts`（XState，自动保存 + 切换前保存 + 加载编排）
-5. **Store 层**：
+1. **共享 Schema 与序列化**：`src/shared/editor/config.ts`
+   - `notesSchema`：基于 `prosemirror-schema-basic` 扩展，覆盖所有节点 `toDOM` 以输出 `.notes-*` CSS 类
+   - 自定义节点：`code_block`（`language` attr）、list nodes（`prosemirror-schema-list`）
+   - 自定义 mark：`annotation`（`ids` attr，DOM 输出 `span.notes-annotation-mark`）
+   - Markdown 序列化 / 反序列化：`plainTextOrMarkdownToPmJson()` / `pmJsonToMarkdown()`
+   - 内容标准化：`normalizeNoteContent()` 接受 PM JSON、Markdown 或纯文本；拒绝 Lexical JSON
+   - 代码语言配置：`src/shared/editor/code-languages.ts`
+
+2. **Shell 组合层**：`NotesEditorShell`（`src/renderer/src/components/notes/editor/NotesEditorShell.tsx`）
+   - 创建 `EditorState`（schema + plugins）和 `EditorView`，通过 `useEffect` 管理生命周期
+   - ProseMirror 插件：`history()`、markdown input rules、自定义 keymap、`baseKeymap`、bridge plugin
+   - Bridge plugin 负责：序列化内容变更回调、空状态检测、批注激活 ID 追踪、版本号递增、代码高亮（highlight.js）
+   - 批注实现：mark 应用 + `useAnnotationsStore` + DOM dataset 同步 + 点击/滚动交互
+   - 通过 `ProseMirrorEditorProvider` 将 `EditorView` + `version` 暴露给 React 子树
+
+3. **React 桥接层**：`prosemirror-context.tsx`
+   - `ProseMirrorEditorProvider`：提供 `{ view, version, onCreateAnnotation }`
+   - `useProseMirrorEditorContext()`：消费 hook
+
+4. **命令层**：`editor-commands.ts`
+   - 封装 ProseMirror commands（`toggleMark`、`setBlockType`、`wrapIn`、`wrapInList`、undo/redo）
+   - 所有函数接收 `EditorView | null`，null 时 no-op
+   - `setCodeBlockLanguage()`：遍历选区深度修改 `code_block` 的 `language` attr
+
+5. **工具栏状态**：`toolbar-state.ts`
+   - `getToolbarState(view)`：从 `view.state.selection` 派生 mark/node 激活状态
+   - `useToolbarState()`：基于 context 的 `view` + `version` 做 `useMemo` 驱动更新
+
+6. **Workflow 层**：`notesWorkflowMachine.ts`（XState，自动保存 + 切换前保存 + 加载编排）
+
+7. **Store 层**：
    - `useNotesStore.ts` — 笔记 CRUD + draft 管理 + IPC 边界
    - `useAnnotationsStore.ts` — 批注线程、激活状态、事件订阅与维护入口
-6. **页面装配层**：`NotesPage.tsx` 当前仅组合 `NotesSidebar` 与 `NotesEditor`。批注边栏（`AnnotationsSidebar`）已在 2026-04-18 移除，不再由 Notes 页面承载批注线程可视化面板。
 
-新增 annotations domain（Phase A-C 已落地）：
+8. **页面装配层**：`NotesPage.tsx` 组合 `NotesSidebar` 与 `NotesEditor`
 
-1. **Shared Contract**：`src/shared/ipc.ts`
-   - 新增 `AnnotationStatus`、`AnchorPayloadV1`、`Annotation/AnnotationComment/AnnotationThread`
-   - 新增 annotations invoke/event payload 与 `WorkbenchApi` 方法签名
+9. **其他 ProseMirror 表面**：
+   - `RichInput`（`src/renderer/src/components/ui/RichInput.tsx`）：独立 ProseMirror 实例，使用 `prosemirror-schema-basic`，用于聊天/知识库输入框
+   - `NoteViewer`（`src/renderer/src/components/document-viewer/NoteViewer.tsx`）：只读 ProseMirror 视图，使用 `notesSchema` + `editable: () => false`
 
-2. **Main Domain Service**：`src/main/services/annotations/AnnotationService.ts`
-   - 提供 `listForNote/createFromSelection/addComment/updateStatus/deleteComment/appendEvent`
-   - 服务层只承担一致性与持久化，不包含 UI 假设
-   - `reanchorNote()` 已保留维护入口，当前返回空 summary，后续接入 runtime-first-v1 引擎
+存储格式：笔记内容以 ProseMirror doc JSON 字符串持久化（`doc.toJSON()`），通过 `normalizeNoteContent` 在读取时标准化。
 
+Annotations domain（已落地）：
+
+1. **Shared Contract**：`src/shared/ipc.ts` — `AnnotationStatus`、`AnchorPayloadV1`、`AnnotationThread` 等类型
+
+2. **Main Domain Service**：`src/main/services/annotations/AnnotationService.ts` — CRUD + `reanchorNote()` 维护入口
 3. **IPC Handler**：`src/main/ipc/handlers/annotations.ts`
-   - 统一处理 payload 校验与 `fail(code, message)` 映射
-   - 通过 `BrowserWindow.getAllWindows()` 广播状态变化、评论追加与重锚定结果事件
-
-4. **Database**：`src/main/services/database/DatabaseService.ts`
-   - 新增 V8 migration：
-     - `annotations`
-     - `annotation_comments`
-     - `annotation_events`
-   - 为 note/status/created_at 建立基础索引，支持新装与升级安装
+4. **Database**：V8 migration（`annotations`、`annotation_comments`、`annotation_events`）
+5. **编辑器内批注**：通过 ProseMirror `annotation` mark 实现
+   - 创建：工具栏触发 → `handleCreateAnnotation` → `addMark` + store `createFromSelection`
+   - 交互：bridge plugin 追踪选区中的 annotation mark → `setActiveAnnotationId`
+   - 渲染：`syncAnnotationDom` 同步 DOM `data-annotation-status` / `data-annotation-state`
 
 运行边界：
 
-- Renderer 组件仍然禁止直接调用 `window.workbench.*`，统一通过 zustand action 间接触发。
-- 编辑期锚定继续采用 Lexical node-first 策略；当前已冻结 `AnchorPayloadV1` 契约，但尚未接入 `@lexical/mark` runtime 插件。
-- reanchor engine 明确是非主链路能力：只作为导入/迁移/恢复的维护入口，不进入日常编辑输入环路。
+- Renderer 组件禁止直接调用 `window.workbench.*`，统一通过 zustand action 间接触发
+- 批注锚定使用 ProseMirror mark + `AnchorPayloadV1`（textQuote + nodePath 双选择器）
 
 当前未完成部分：
 
-1. `@lexical/mark` 节点注册与高亮主题
-2. Annotation Anchor / Interaction / Sync 三插件
-3. Selection Toolbar “添加评论”入口
-4. 真正的 runtime-first-v1 reanchor engine
-5. 批注链路单元测试与 UI 回归
-
-详见：
-- `docs/iterations/2026-04/agent-editor-annotation-architecture-blueprint-2026-04-11.md`
-- `docs/iterations/2026-04/agent-editor-annotation-implementation-checklist-2026-04-11.md`
+1. 真正的 runtime-first-v1 reanchor engine
+2. 批注链路单元测试与 UI 回归

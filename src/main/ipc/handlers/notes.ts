@@ -3,7 +3,8 @@ import { IPC_CHANNELS } from '../channels'
 import { fail, ok } from '../response'
 import * as NoteService from '../../services/notes'
 import type { CreateNoteInput, UpdateNoteInput } from '@/shared/ipc'
-import { scheduleNoteLinkedDocumentIngest } from '../../services/retrieval'
+import { getDocumentsByNoteId, deleteDocument } from '../../services/knowledge'
+import { getRetrievalRepository, scheduleNoteLinkedDocumentIngest } from '../../services/retrieval'
 
 export function registerNotesHandlers(ipcMain: IpcMain): void {
   ipcMain.handle(IPC_CHANNELS.notesList, async () => {
@@ -76,11 +77,20 @@ export function registerNotesHandlers(ipcMain: IpcMain): void {
     }
 
     try {
+      const linkedKnowledgeDocs = getDocumentsByNoteId(id)
+      const deletedKnowledgeDocumentIds: string[] = []
+      for (const doc of linkedKnowledgeDocs) {
+        if (deleteDocument(doc.id)) {
+          deletedKnowledgeDocumentIds.push(doc.id)
+          getRetrievalRepository().deleteDocumentArtifacts(doc.id)
+        }
+      }
+
       const success = NoteService.deleteNote(id)
       if (!success) {
         return fail('NOTE_NOT_FOUND', 'Note not found')
       }
-      return ok({ success: true, noteId: id })
+      return ok({ success: true, noteId: id, deletedKnowledgeDocumentIds })
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Unknown error'
       return fail('DELETE_NOTE_FAILED', msg)

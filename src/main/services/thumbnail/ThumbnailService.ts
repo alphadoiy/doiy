@@ -5,7 +5,7 @@ import { createCanvas, GlobalFonts } from '@napi-rs/canvas'
 import sharp from 'sharp'
 import { BrowserWindow } from 'electron'
 import type { App } from 'electron'
-import { lexicalJsonToMarkdown } from '@/shared/editor/config'
+import { pmJsonToMarkdown } from '@/shared/editor/config'
 import { getDatabase } from '../database'
 import { getFullFilePath, type SupportedFileType } from '../files'
 import { IPC_CHANNELS } from '../../ipc/channels'
@@ -118,9 +118,9 @@ async function processQueue(): Promise<void> {
 
 /**
  * Generate thumbnail for a document by its ID.
- * Supports: PDF, Markdown files, and Lexical notes.
+ * Supports: PDF, Markdown files, and ProseMirror notes.
  *
- * For notes: Converts Lexical JSON → Markdown → PNG using marknative.
+ * For notes: Converts ProseMirror JSON → Markdown → PNG using marknative.
  * Falls back to legacy Canvas renderer if conversion fails.
  *
  * @param documentId - Document UUID
@@ -520,9 +520,9 @@ async function generateNoteThumbnail(noteContent: string, outputPath: string): P
     throw new Error('Cannot generate note thumbnail from empty note content')
   }
 
-  const markdown = lexicalJsonToMarkdown(noteContent)
+  const markdown = pmJsonToMarkdown(noteContent)
   if (!markdown.trim()) {
-    throw new Error('Lexical to Markdown conversion produced empty result')
+    throw new Error('ProseMirror to Markdown conversion produced empty result')
   }
 
   await generateMdThumbnailFromContent(markdown, outputPath)

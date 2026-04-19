@@ -1,71 +1,60 @@
-import {
-  $getSelection,
-  $isRangeSelection,
-  FORMAT_TEXT_COMMAND,
-  REDO_COMMAND,
-  UNDO_COMMAND,
-  type LexicalEditor,
-} from 'lexical'
-import { $setBlocksType } from '@lexical/selection'
-import { $createHeadingNode, $createQuoteNode, type HeadingTagType } from '@lexical/rich-text'
-import { $createCodeNode } from '@lexical/code'
-import { INSERT_ORDERED_LIST_COMMAND, INSERT_UNORDERED_LIST_COMMAND } from '@lexical/list'
+import type { Command } from 'prosemirror-state'
+import { setBlockType, toggleMark, wrapIn } from 'prosemirror-commands'
+import { undo as pmUndo, redo as pmRedo } from 'prosemirror-history'
+import { wrapInList } from 'prosemirror-schema-list'
+import type { EditorView } from 'prosemirror-view'
+import { notesSchema } from '@/shared/editor/config'
 
-export function formatBold(editor: LexicalEditor): void {
-  editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'bold')
+export type HeadingTagType = 'h1' | 'h2' | 'h3'
+
+export const formatBold: Command = toggleMark(notesSchema.marks.strong)
+export const formatItalic: Command = toggleMark(notesSchema.marks.em)
+export const formatInlineCode: Command = toggleMark(notesSchema.marks.code)
+export const formatStrikethrough: Command = notesSchema.marks.strike
+  ? toggleMark(notesSchema.marks.strike)
+  : () => false
+export const formatBulletList: Command = wrapInList(notesSchema.nodes.bullet_list)
+export const formatOrderedList: Command = wrapInList(notesSchema.nodes.ordered_list)
+export const formatQuote: Command = wrapIn(notesSchema.nodes.blockquote)
+export const formatCodeBlock: Command = setBlockType(notesSchema.nodes.code_block, { language: null })
+export const undo: Command = pmUndo
+export const redo: Command = pmRedo
+
+const headingCommands: Record<HeadingTagType, Command> = {
+  h1: setBlockType(notesSchema.nodes.heading, { level: 1 }),
+  h2: setBlockType(notesSchema.nodes.heading, { level: 2 }),
+  h3: setBlockType(notesSchema.nodes.heading, { level: 3 }),
 }
 
-export function formatItalic(editor: LexicalEditor): void {
-  editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'italic')
+export function formatHeading(level: HeadingTagType): Command {
+  return headingCommands[level]
 }
 
-export function formatStrikethrough(editor: LexicalEditor): void {
-  editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'strikethrough')
-}
-
-export function formatInlineCode(editor: LexicalEditor): void {
-  editor.dispatchCommand(FORMAT_TEXT_COMMAND, 'code')
-}
-
-export function formatHeading(editor: LexicalEditor, level: HeadingTagType): void {
-  editor.update(() => {
-    const selection = $getSelection()
-    if ($isRangeSelection(selection)) {
-      $setBlocksType(selection, () => $createHeadingNode(level))
+export function setCodeBlockLanguage(view: EditorView, language: string): boolean {
+  const { state, dispatch } = view
+  const { $from } = state.selection
+  for (let depth = $from.depth; depth >= 0; depth -= 1) {
+    const node = $from.node(depth)
+    if (node.type === notesSchema.nodes.code_block) {
+      const pos = depth > 0 ? $from.before(depth) : 0
+      const normalized = language.trim() || null
+      const tr = state.tr.setNodeMarkup(pos, undefined, {
+        ...node.attrs,
+        language: normalized,
+      })
+      dispatch(tr)
+      return true
     }
-  })
+  }
+  return false
 }
 
-export function formatBulletList(editor: LexicalEditor): void {
-  editor.dispatchCommand(INSERT_UNORDERED_LIST_COMMAND, undefined)
-}
-
-export function formatOrderedList(editor: LexicalEditor): void {
-  editor.dispatchCommand(INSERT_ORDERED_LIST_COMMAND, undefined)
-}
-
-export function formatQuote(editor: LexicalEditor): void {
-  editor.update(() => {
-    const selection = $getSelection()
-    if ($isRangeSelection(selection)) {
-      $setBlocksType(selection, () => $createQuoteNode())
-    }
-  })
-}
-
-export function formatCodeBlock(editor: LexicalEditor): void {
-  editor.update(() => {
-    const selection = $getSelection()
-    if ($isRangeSelection(selection)) {
-      $setBlocksType(selection, () => $createCodeNode(null))
-    }
-  })
-}
-
-export function undo(editor: LexicalEditor): void {
-  editor.dispatchCommand(UNDO_COMMAND, undefined)
-}
-
-export function redo(editor: LexicalEditor): void {
-  editor.dispatchCommand(REDO_COMMAND, undefined)
+/**
+ * Execute a ProseMirror command on a view and focus afterwards.
+ * Use this from toolbar button handlers.
+ */
+export function execCommand(view: EditorView | null, cmd: Command): void {
+  if (!view) return
+  cmd(view.state, view.dispatch, view)
+  view.focus()
 }

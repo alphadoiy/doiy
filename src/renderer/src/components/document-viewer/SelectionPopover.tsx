@@ -3,6 +3,9 @@ import { createPortal } from "react-dom";
 import { motion, AnimatePresence } from "framer-motion";
 import { Lightbulb, Languages, FileText, Copy, Check } from "lucide-react";
 import { useDocumentViewerStore, selectSelection } from "../../store";
+import { getLogger } from "../../lib/logger";
+
+const logger = getLogger("document.selection-popover");
 
 interface MenuItem {
   id: string;
@@ -26,7 +29,7 @@ export default function SelectionPopover() {
       label: "解释",
       icon: Lightbulb,
       action: (text) => {
-        console.log("[SelectionPopover] Explain requested:", text.slice(0, 100));
+        logger.info({ preview: text.slice(0, 100), length: text.length }, "Explain requested");
         // TODO: Connect to AI service
         clearSelection();
       },
@@ -36,7 +39,7 @@ export default function SelectionPopover() {
       label: "翻译",
       icon: Languages,
       action: (text) => {
-        console.log("[SelectionPopover] Translate requested:", text.slice(0, 100));
+        logger.info({ preview: text.slice(0, 100), length: text.length }, "Translate requested");
         // TODO: Connect to AI service
         clearSelection();
       },
@@ -46,7 +49,7 @@ export default function SelectionPopover() {
       label: "总结",
       icon: FileText,
       action: (text) => {
-        console.log("[SelectionPopover] Summarize requested:", text.slice(0, 100));
+        logger.info({ preview: text.slice(0, 100), length: text.length }, "Summarize requested");
         // TODO: Connect to AI service
         clearSelection();
       },
@@ -64,7 +67,7 @@ export default function SelectionPopover() {
             clearSelection();
           }, 1000);
         } catch (err) {
-          console.error("[SelectionPopover] Copy failed:", err);
+          logger.error({ err: err instanceof Error ? err.message : String(err) }, "Copy failed");
         }
       },
     },

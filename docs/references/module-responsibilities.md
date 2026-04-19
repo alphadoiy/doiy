@@ -1,7 +1,7 @@
 # 模块职责边界
 
-版本：v0.2  
-更新时间：2026-04-11
+版本：v0.3  
+更新时间：2026-04-19
 
 ## Main（src/main/index.ts 及后续 services）
 
@@ -28,25 +28,28 @@
 1. 知识库文件夹、文档元数据与文件内容管理
 2. 文件导入、重命名、移动、删除
 3. 文档读取与基础预览支撑
+4. 按笔记 ID 查询「笔记导入」类文档（`fileType='note'`，`storage_path` 为笔记 ID）供上层编排使用
 
 非职责：
 
 1. LLM 推理
 2. Agent 任务编排
 3. 混合检索排序策略
+4. 单独决定「删笔记时是否删知识库映射」——该顺序由 IPC `notes:delete` handler 编排（先删关联 `documents` 与检索工件，再删 `notes` 行）
 
 ### `services/notes/*`
 
 职责：
 
-1. Notes 数据 CRUD
-2. 文档与笔记的关联关系维护
+1. Notes 表 CRUD（`list` / `get` / `create` / `update` / `delete`）
+2. 与知识库文档的关联：`createNoteFromDocument`、`getNotesForDocument` 等
 3. 编辑器内容格式的持久化边界
 
 非职责：
 
 1. Agent 记忆抽取
 2. Wiki 写回
+3. 级联删除知识库中 `fileType='note'` 的导入行（由 `src/main/ipc/handlers/notes.ts` 调用 `knowledge` + `retrieval` 完成，见 `docs/references/ipc-contract.md` 中 `notes:delete`）
 
 ### `services/thumbnail/*`
 

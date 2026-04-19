@@ -5,9 +5,7 @@ import { useSelector } from '@xstate/react'
 import HypotrochoidLoader from '../ui/HypotrochoidLoader'
 import {
   getNotesWorkflowStatus,
-  selectCurrentNote,
   selectHasUnsavedChanges,
-  selectNotesIsLoading,
   type NotesWorkflowActorRef,
   type NotesWorkflowSnapshot,
   useNotesStore,
@@ -104,10 +102,12 @@ function resolveSaveStatus(
 }
 
 export default function NotesEditor({ workflowRef }: NotesEditorProps) {
-  const currentNote = useNotesStore(selectCurrentNote)
-  const isLoading = useNotesStore(selectNotesIsLoading)
+  const noteId = useNotesStore((s) => s.currentNoteId)
+  const noteTitle = useNotesStore((s) => s.currentNote?.title ?? '')
+  const isLoading = useNotesStore((s) => s.isLoading)
   const hasUnsavedChanges = useNotesStore(selectHasUnsavedChanges)
   const updateDraft = useNotesStore((s) => s.updateDraft)
+  const persistedContent = useNotesStore((s) => s.persistedNote?.content ?? '')
   const workflowStatus = useSelector(workflowRef, (state: NotesWorkflowSnapshot) =>
     getNotesWorkflowStatus(String(state.value)),
   )
@@ -121,27 +121,27 @@ export default function NotesEditor({ workflowRef }: NotesEditorProps) {
   )
 
   const onContentChange = useCallback(
-    (lexicalJson: string) => {
-      updateDraft({ content: lexicalJson })
+    (pmJson: string) => {
+      updateDraft({ content: pmJson })
       workflowRef.send({ type: 'EDIT_CONTENT' })
     },
     [updateDraft, workflowRef],
   )
 
-  if (!currentNote) return null
+  if (!noteId) return null
 
   const saveStatus = isLoading ? null : resolveSaveStatus(workflowStatus, hasUnsavedChanges)
 
   return (
     <div className="flex min-h-0 min-w-0 flex-1 flex-col">
       <NotesEditorShell
-        noteId={currentNote.id}
-        initialContent={currentNote.content}
+        noteId={noteId}
+        initialContent={persistedContent}
         onContentChange={onContentChange}
 
         toolbar={
           <NotesEditorHeader
-            title={currentNote.title}
+            title={noteTitle}
             saveStatus={saveStatus}
             onTitleChange={onTitleChange}
           />

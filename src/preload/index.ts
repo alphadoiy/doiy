@@ -117,6 +117,8 @@ const api: WorkbenchApi = {
   // Knowledge - Documents API
   listDocuments: (folderId: string): Promise<IpcResponse<DocumentListResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.knowledgeListDocuments, { folderId }),
+  listDocumentsForNote: (noteId: string): Promise<IpcResponse<DocumentListResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeListDocumentsForNote, { noteId }),
   uploadDocuments: (folderId: string): Promise<IpcResponse<DocumentsResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.knowledgeUploadDocuments, { folderId }),
   uploadFromPaths: (filePaths: string[], folderId: string): Promise<IpcResponse<DocumentsResult>> =>

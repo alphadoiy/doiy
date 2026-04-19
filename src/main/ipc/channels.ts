@@ -19,6 +19,7 @@ export const IPC_CHANNELS = {
 
   // Knowledge - Documents
   knowledgeListDocuments: 'knowledge:list-documents',
+  knowledgeListDocumentsForNote: 'knowledge:list-documents-for-note',
   knowledgeUploadDocuments: 'knowledge:upload-documents',
   knowledgeUploadFromPaths: 'knowledge:upload-from-paths',
   knowledgeDeleteDocument: 'knowledge:delete-document',

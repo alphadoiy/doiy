@@ -20,6 +20,9 @@ import { useTabStore } from "../../store/useTabStore";
 import { knowledgeIndexWorkflowMachine } from "../../store/knowledgeIndexWorkflowMachine";
 import KnowledgeCard, { type CardItem } from "./KnowledgeCard";
 import KnowledgeModal from "./KnowledgeModal";
+import { getLogger } from "../../lib/logger";
+
+const logger = getLogger("knowledge.grid");
 
 interface ContextMenuState {
   x: number;
@@ -202,7 +205,7 @@ export default function KnowledgeGrid() {
       });
 
       if (supportedFiles.length === 0) {
-        console.warn("[KnowledgeGrid] No supported files dropped");
+        logger.warn({}, "No supported files dropped");
         return;
       }
 

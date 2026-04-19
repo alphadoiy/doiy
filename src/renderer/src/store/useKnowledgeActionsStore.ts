@@ -6,6 +6,9 @@ import { useKnowledgeUIStore, type ViewMode } from "./useKnowledgeUIStore";
 import { useTabStore } from "./useTabStore";
 import { useKnowledgeQueryStore } from "./useKnowledgeQueryStore";
 import { createDocumentFromNoteAndRefresh } from "./knowledgeDocumentActions";
+import { getLogger } from "../lib/logger";
+
+const logger = getLogger("knowledge.actions");
 
 async function loadDocumentIndexStatuses(documents: Document[]): Promise<void> {
   const api = window.workbench;
@@ -129,7 +132,7 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
         await loadDocumentIndexStatuses(res.data.documents);
       }
     } catch (e) {
-      console.error("[useKnowledgeActionsStore] loadDocuments error:", e);
+      logger.error({ err: e instanceof Error ? e.message : String(e), folderId }, "loadDocuments error");
     }
   },
 

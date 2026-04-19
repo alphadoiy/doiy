@@ -1,5 +1,8 @@
 import { create } from 'zustand'
 import type { WindowControlAction } from '@/shared/ipc'
+import { getLogger } from '../lib/logger'
+
+const logger = getLogger('window.store')
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -44,7 +47,7 @@ export const useWindowStore = create<WindowState & WindowActions>((set) => ({
 
     const result = await window.workbench.getWindowState()
     if (!result.ok) {
-      console.error('[useWindowStore] getWindowState failed:', result.error)
+      logger.error({ error: result.error }, 'getWindowState failed')
       return
     }
     set({
@@ -57,7 +60,7 @@ export const useWindowStore = create<WindowState & WindowActions>((set) => ({
     if (!window.workbench) return
     const result = await window.workbench.togglePin()
     if (!result.ok) {
-      console.error('[useWindowStore] togglePin failed:', result.error)
+      logger.error({ error: result.error }, 'togglePin failed')
       return
     }
     set({ isPinned: result.data.isPinned })
@@ -67,7 +70,7 @@ export const useWindowStore = create<WindowState & WindowActions>((set) => ({
     if (!window.workbench) return
     const result = await window.workbench.controlWindow(action)
     if (!result.ok) {
-      console.error('[useWindowStore] controlWindow failed:', result.error)
+      logger.error({ action, error: result.error }, 'controlWindow failed')
     }
   },
 

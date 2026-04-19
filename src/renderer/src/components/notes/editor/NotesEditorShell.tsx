@@ -1,105 +1,426 @@
-import { type ReactNode, useCallback, useRef } from 'react'
-import { LexicalComposer } from '@lexical/react/LexicalComposer'
-import { RichTextPlugin } from '@lexical/react/LexicalRichTextPlugin'
-import { ContentEditable } from '@lexical/react/LexicalContentEditable'
-import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
-import { HistoryPlugin } from '@lexical/react/LexicalHistoryPlugin'
-import { ListPlugin } from '@lexical/react/LexicalListPlugin'
-import { LinkPlugin } from '@lexical/react/LexicalLinkPlugin'
-import { MarkdownShortcutPlugin } from '@lexical/react/LexicalMarkdownShortcutPlugin'
-import { type EditorState } from 'lexical'
-import { notesEditorNodes, notesMarkdownTransformers } from '@/shared/editor/config'
-import { notesEditorTheme } from './theme'
-import { NotesCodeHighlightPlugin } from './CodeHighlightPlugin'
-import { CodeBlockLanguageMenuPlugin } from './CodeBlockLanguageMenuPlugin'
-import { InitialContentPlugin } from './InitialContentPlugin'
-import { CodeBlockMarkdownShortcutPlugin, CodeBlockNormalizationPlugin } from './CodeBlockBehaviorPlugins'
-import { AnnotationAnchorPlugin } from './plugins/annotations/AnnotationAnchorPlugin'
-import { AnnotationInteractionPlugin } from './plugins/annotations/AnnotationInteractionPlugin'
-import { AnnotationSyncPlugin } from './plugins/annotations/AnnotationSyncPlugin'
+import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { type EditorState, TextSelection, type Transaction } from 'prosemirror-state'
+import type { EditorView } from 'prosemirror-view'
+import { baseKeymap, setBlockType, toggleMark } from 'prosemirror-commands'
+import { history, redo, undo } from 'prosemirror-history'
+import { keymap } from 'prosemirror-keymap'
+import { inputRules, textblockTypeInputRule, wrappingInputRule } from 'prosemirror-inputrules'
+import type { Node as ProseMirrorNode } from 'prosemirror-model'
+import { notesSchema, parseNoteContent } from '@/shared/editor/config'
+import type { AnchorPayloadV1 } from '@/shared/ipc'
+import { selectThreadsForCurrentNote, useAnnotationsStore } from '@/renderer/src/store'
+import { getLogger } from '@/renderer/src/lib/logger'
+import { useEditorView } from './hooks/useEditorView'
+import { createPlaceholderPlugin } from './plugins/placeholderPlugin'
+import {
+  annotationDecoPluginKey,
+  createAnnotationDecorationPlugin,
+  type AnnotationSyncPayload,
+} from './plugins/annotationDecorationPlugin'
+import { codeBlockNodeView } from './nodeviews/CodeBlockView'
+import { ProseMirrorEditorProvider } from './prosemirror-context'
+import type { CreateAnnotationIntent } from './plugins/annotations/types'
+
+const logger = getLogger('notes.editor')
 
 interface NotesEditorShellProps {
   noteId: string
   initialContent: string
   placeholder?: string
   toolbar?: ReactNode
-  onContentChange: (lexicalJson: string) => void
+  onContentChange: (pmJson: string) => void
 }
 
-const initialConfig = {
-  namespace: 'NotesEditor',
-  theme: notesEditorTheme,
-  nodes: notesEditorNodes,
-  onError: (error: Error) => {
-    console.error('[NotesEditor]', error)
-  },
+const CONTEXT_CHARS = 24
+
+function createEmptyDoc() {
+  return notesSchema.topNodeType.createAndFill() ?? notesSchema.nodes.doc.create(null, [notesSchema.nodes.paragraph.create()])
 }
 
-function useDedupedContentChange(onContentChange: (lexicalJson: string) => void) {
-  const lastSerializedContentRef = useRef('')
+function getNodePath($pos: EditorState['selection']['$from']): number[] {
+  const path: number[] = []
+  for (let depth = 1; depth <= $pos.depth; depth += 1) {
+    path.push($pos.index(depth - 1))
+  }
+  return path
+}
 
-  return useCallback(
-    (editorState: EditorState) => {
-      const json = JSON.stringify(editorState.toJSON())
-      if (json === lastSerializedContentRef.current) {
-        return
-      }
+function buildAnchorPayload(state: EditorState, markId: string): AnchorPayloadV1 | null {
+  const { from, to, empty, $from, $to } = state.selection
+  if (empty || to <= from) return null
 
-      lastSerializedContentRef.current = json
-      onContentChange(json)
+  const exact = state.doc.textBetween(from, to, ' ').trim()
+  if (!exact) return null
+
+  const prefix = state.doc.textBetween(Math.max(0, from - CONTEXT_CHARS), from, ' ').slice(-CONTEXT_CHARS)
+  const suffix = state.doc.textBetween(to, Math.min(state.doc.content.size, to + CONTEXT_CHARS), ' ').slice(0, CONTEXT_CHARS)
+
+  return {
+    version: 1,
+    runtime: { markIds: [markId] },
+    selectors: {
+      textQuote: { exact, prefix, suffix },
+      nodePath: {
+        startPath: getNodePath($from),
+        startOffset: $from.parentOffset,
+        endPath: getNodePath($to),
+        endOffset: $to.parentOffset,
+      },
     },
-    [onContentChange],
-  )
+    metadata: {
+      createdFrom: 'selection',
+      lastResolvedAt: Date.now(),
+      lastResolveReason: 'editor-selection-create',
+    },
+  }
 }
 
-function NotesEditorRuntime({
+function removeAnnotationMarkById(view: EditorView, markId: string): void {
+  const annotationMark = notesSchema.marks.annotation
+  if (!annotationMark) return
+
+  let tr = view.state.tr
+  let changed = false
+
+  view.state.doc.descendants((node, pos) => {
+    if (!node.isText) return
+    const annotation = node.marks.find((mark) => mark.type === annotationMark)
+    if (!annotation) return
+
+    const ids = Array.isArray(annotation.attrs.ids) ? annotation.attrs.ids as string[] : []
+    if (!ids.includes(markId)) return
+
+    tr = tr.removeMark(pos, pos + node.nodeSize, annotationMark)
+    const nextIds = ids.filter((id) => id !== markId)
+    if (nextIds.length > 0) {
+      tr = tr.addMark(pos, pos + node.nodeSize, annotationMark.create({ ids: nextIds }))
+    }
+    changed = true
+  })
+
+  if (changed) view.dispatch(tr)
+}
+
+function createMarkdownInputRulesPlugin() {
+  return inputRules({
+    rules: [
+      wrappingInputRule(/^>\s$/, notesSchema.nodes.blockquote),
+      textblockTypeInputRule(/^(#{1,3})\s$/, notesSchema.nodes.heading, (match) => ({ level: match[1].length })),
+      wrappingInputRule(/^[-*+]\s$/, notesSchema.nodes.bullet_list),
+      wrappingInputRule(/^(\d+)\.\s$/, notesSchema.nodes.ordered_list),
+      textblockTypeInputRule(/^```([a-zA-Z0-9_-]+)?\s$/, notesSchema.nodes.code_block, (match) => ({ language: match[1] || null })),
+    ],
+  })
+}
+
+/**
+ * 代码块内 Enter / Shift+Enter 行为反转：
+ *
+ * 笔记编辑器的使用场景以"写笔记"为主，代码块通常是短片段引用，
+ * 用户更频繁的操作是"写完代码后跳出继续写文字"，而非在代码块内
+ * 大量换行编辑。因此将默认行为反转：
+ *   - Enter      → 在代码块后方插入段落并跳出
+ *   - Shift+Enter → 在代码块内插入换行（原 Enter 行为）
+ *
+ * 两个 command 均仅在光标处于 code_block 时生效，否则 return false
+ * 交由后续 baseKeymap 处理。
+ */
+function exitCodeBlock(state: EditorState, dispatch?: (tr: Transaction) => void): boolean {
+  const { $from } = state.selection
+  for (let depth = $from.depth; depth >= 0; depth -= 1) {
+    if ($from.node(depth).type === notesSchema.nodes.code_block) {
+      if (dispatch) {
+        const after = $from.after(depth)
+        const paragraph = notesSchema.nodes.paragraph.createAndFill()!
+        const tr = state.tr.insert(after, paragraph)
+        tr.setSelection(TextSelection.near(tr.doc.resolve(after + 1)))
+        dispatch(tr.scrollIntoView())
+      }
+      return true
+    }
+  }
+  return false
+}
+
+function newlineInCodeBlock(state: EditorState, dispatch?: (tr: Transaction) => void): boolean {
+  const { $from } = state.selection
+  for (let depth = $from.depth; depth >= 0; depth -= 1) {
+    if ($from.node(depth).type === notesSchema.nodes.code_block) {
+      if (dispatch) {
+        dispatch(state.tr.insertText('\n').scrollIntoView())
+      }
+      return true
+    }
+  }
+  return false
+}
+
+function createKeymapPlugin() {
+  return keymap({
+    'Mod-z': undo,
+    'Mod-y': redo,
+    'Mod-Shift-z': redo,
+    'Mod-b': toggleMark(notesSchema.marks.strong),
+    'Mod-i': toggleMark(notesSchema.marks.em),
+    'Mod-`': toggleMark(notesSchema.marks.code),
+    'Shift-Ctrl-7': setBlockType(notesSchema.nodes.code_block),
+    'Enter': exitCodeBlock,
+    'Shift-Enter': newlineInCodeBlock,
+  })
+}
+
+/**
+ * 修复粘贴 HTML 中 <code> 块末尾多余的换行符。
+ *
+ * 根因：
+ *   Slate 等编辑器导出的 HTML 会在 <pre><code>…\n</code></pre> 的文本末尾
+ *   附加一个装饰性 \n。在浏览器 HTML 渲染中，<pre> 内尾部的 \n 不会产生额外
+ *   空行（CSS white-space: pre 的标准行为）；但 ProseMirror 的 parseDOM 对
+ *   code_block 使用了 preserveWhitespace: 'full'，会把该 \n 作为真实内容保留，
+ *   导致代码块底部多出一个空行。
+ *
+ * 修复策略：
+ *   在 transformPastedHTML 阶段（ProseMirror 解析 HTML 之前），用正则精确
+ *   移除每个 <code>…</code> 中紧贴 </code> 闭合标签前的一个 \n。
+ *   - 只移除 </code> 前最后一个 \n，不影响代码正文中的任何换行
+ *   - 如果 <code> 内容本身不以 \n 结尾则不做任何修改
+ *   - 正则使用 lazy [\s\S]*? 确保在多个 <code> 块时能正确逐个匹配
+ */
+const TRAILING_NEWLINE_IN_CODE = /(<code[^>]*>)([\s\S]*?)\n(<\/code>)/g
+
+function fixPastedHTML(html: string): string {
+  if (!html.includes('<code')) return html
+  const fixed = html.replace(TRAILING_NEWLINE_IN_CODE, '$1$2$3')
+  if (fixed !== html) {
+    logger.debug({ original: html, fixed }, '[paste] stripped trailing \\n from <code> blocks')
+  }
+  return fixed
+}
+
+export function NotesEditorShell({
   noteId,
   initialContent,
   placeholder = '开始输入内容...',
   toolbar,
   onContentChange,
 }: NotesEditorShellProps) {
-  const handleChange = useDedupedContentChange(onContentChange)
+  const contentRef = useRef<HTMLDivElement | null>(null)
+  const noteIdRef = useRef(noteId)
+  const onContentChangeRef = useRef(onContentChange)
+  const editableRef = useRef(true)
+
+  noteIdRef.current = noteId
+  onContentChangeRef.current = onContentChange
+
+  // Parse initialContent once at mount to avoid the race where the content
+  // change tracking effect fires before the content loading effect, which
+  // would overwrite the store with an empty doc and trigger an autosave that
+  // wipes the real content.
+  const [mountDoc] = useState(() => {
+    const parsed = parseNoteContent(initialContent)
+    return parsed.ok ? parsed.doc : createEmptyDoc()
+  })
+  const lastSerializedContentRef = useRef(JSON.stringify(mountDoc.toJSON()))
+  const prevDocRef = useRef<ProseMirrorNode>(mountDoc)
+
+  const selectThreads = useMemo(() => selectThreadsForCurrentNote(noteId), [noteId])
+  const threads = useAnnotationsStore(selectThreads)
+  const activeAnnotationId = useAnnotationsStore((state) => state.activeAnnotationId)
+
+  const handleAnnotationClick = useCallback((annotationId: string | null) => {
+    useAnnotationsStore.getState().setActiveAnnotationId(annotationId)
+  }, [])
+
+  const plugins = useMemo(() => [
+    history(),
+    createMarkdownInputRulesPlugin(),
+    createKeymapPlugin(),
+    keymap(baseKeymap),
+    createPlaceholderPlugin(placeholder),
+    createAnnotationDecorationPlugin(handleAnnotationClick),
+  ], [placeholder, handleAnnotationClick])
+
+  const nodeViews = useMemo(() => ({
+    code_block: codeBlockNodeView,
+  }), [])
+
+  const { view, editorState } = useEditorView(contentRef, {
+    schema: notesSchema,
+    plugins,
+    doc: mountDoc,
+    editable: () => editableRef.current,
+    attributes: { class: 'notes-editor-content outline-none min-h-[500px]' },
+    nodeViews,
+    transformPastedHTML: fixPastedHTML,
+  })
+
+  const editorError = useMemo(() => {
+    if (!view) return null
+    return editableRef.current ? null : 'content-error'
+  }, [view])
+
+  const isReadOnly = editorError !== null
+
+  // Track content changes via editorState — skip when only the selection changed
+  // (ProseMirror reuses the same doc reference for selection-only transactions)
+  useEffect(() => {
+    if (!editorState || !view) return
+
+    if (editorState.doc !== prevDocRef.current) {
+      prevDocRef.current = editorState.doc
+      const serialized = JSON.stringify(editorState.doc.toJSON())
+      if (serialized !== lastSerializedContentRef.current) {
+        lastSerializedContentRef.current = serialized
+        onContentChangeRef.current(serialized)
+      }
+    }
+
+    // Detect active annotation from cursor position (runs on every state change)
+    const annotationMark = notesSchema.marks.annotation
+    if (annotationMark) {
+      const marks = editorState.selection.$from.marks()
+      const mark = marks.find((m) => m.type === annotationMark)
+      const ids = mark?.attrs.ids
+      const nextActiveId = Array.isArray(ids) ? ids.find((id: unknown) => typeof id === 'string') ?? null : null
+      useAnnotationsStore.getState().setActiveAnnotationId(nextActiveId)
+    }
+  }, [editorState, view])
+
+  // Load/replace document content
+  const [editorErrorState, setEditorError] = [editorError, useCallback((err: string | null) => {
+    if (err) {
+      editableRef.current = false
+    } else {
+      editableRef.current = true
+    }
+    // Force editable update on view
+    view?.setProps({ editable: () => editableRef.current })
+  }, [view])]
+
+  useEffect(() => {
+    if (!view) return
+
+    const parsed = parseNoteContent(initialContent)
+    if (!parsed.ok) {
+      editableRef.current = false
+      view.setProps({ editable: () => editableRef.current })
+      setEditorError(parsed.error.message)
+      useAnnotationsStore.getState().setActiveAnnotationId(null)
+
+      const emptyDoc = createEmptyDoc()
+      const serialized = JSON.stringify(emptyDoc.toJSON())
+      lastSerializedContentRef.current = serialized
+
+      const currentSerialized = JSON.stringify(view.state.doc.toJSON())
+      if (currentSerialized !== serialized) {
+        let tr = view.state.tr.replaceWith(0, view.state.doc.content.size, emptyDoc.content)
+        tr = tr.setSelection(TextSelection.atStart(tr.doc)).setMeta('addToHistory', false)
+        view.dispatch(tr)
+      }
+      logger.warn({ noteId, code: parsed.error.code }, 'note content cannot be edited')
+      return
+    }
+
+    editableRef.current = true
+    view.setProps({ editable: () => editableRef.current })
+    setEditorError(null)
+
+    const nextSerialized = JSON.stringify(parsed.doc.toJSON())
+    const currentSerialized = JSON.stringify(view.state.doc.toJSON())
+    lastSerializedContentRef.current = nextSerialized
+
+    if (currentSerialized !== nextSerialized) {
+      let tr = view.state.tr.replaceWith(0, view.state.doc.content.size, parsed.doc.content)
+      tr = tr.setSelection(TextSelection.atStart(tr.doc)).setMeta('addToHistory', false)
+      view.dispatch(tr)
+    }
+    logger.debug({ noteId, nodeSize: parsed.doc.nodeSize }, 'note content applied')
+  }, [initialContent, noteId, view, setEditorError])
+
+  // Sync annotation statuses + activeAnnotationId into plugin state via transaction meta
+  useEffect(() => {
+    if (!view) return
+
+    const payload: AnnotationSyncPayload = {
+      statuses: new Map(threads.map((thread) => [thread.annotation.id, thread.annotation.status])),
+      activeAnnotationId: editableRef.current ? activeAnnotationId : null,
+    }
+    const tr = view.state.tr
+      .setMeta(annotationDecoPluginKey, payload)
+      .setMeta('addToHistory', false)
+    view.dispatch(tr)
+  }, [threads, activeAnnotationId, view])
+
+  // Scroll active annotation into view
+  useEffect(() => {
+    if (!activeAnnotationId || !editableRef.current) return
+    if (!view) return
+    const target = view.dom.querySelector<HTMLElement>(`.notes-annotation-mark[data-annotation-ids*="${activeAnnotationId}"]`)
+    target?.scrollIntoView({ block: 'nearest', inline: 'nearest', behavior: 'smooth' })
+  }, [activeAnnotationId, view])
+
+  const handleCreateAnnotation = useCallback((payload?: CreateAnnotationIntent) => {
+    if (!editableRef.current || !view) return
+
+    const { state } = view
+    const { from, to, empty } = state.selection
+    if (empty || to <= from) return
+
+    const annotationMark = notesSchema.marks.annotation
+    if (!annotationMark) return
+
+    const markId = crypto.randomUUID()
+    const anchor = buildAnchorPayload(state, markId)
+    if (!anchor) {
+      logger.warn({ from, to }, 'handleCreateAnnotation: anchor build failed')
+      return
+    }
+
+    const tr = state.tr.addMark(from, to, annotationMark.create({ ids: [markId] }))
+    view.dispatch(tr)
+
+    void useAnnotationsStore
+      .getState()
+      .createFromSelection(noteIdRef.current, anchor, payload?.draftComment)
+      .then((thread) => {
+        if (!thread) {
+          logger.warn({ markId }, 'handleCreateAnnotation: backend failed, removing mark')
+          removeAnnotationMarkById(view, markId)
+        }
+      })
+  }, [view])
+
+  // Compute error message for display
+  const displayError = useMemo(() => {
+    if (!view) return null
+    if (editableRef.current) return null
+    // Try to get the actual error message from the latest parse
+    const parsed = parseNoteContent(initialContent)
+    if (!parsed.ok) return parsed.error.message
+    return null
+  }, [view, initialContent, editorState])
+
+  const contextValue = useMemo(() => ({
+    view,
+    editorState,
+    isReadOnly,
+    editorError: displayError,
+    onCreateAnnotation: handleCreateAnnotation,
+  }), [view, editorState, isReadOnly, displayError, handleCreateAnnotation])
 
   return (
-    <>
+    <ProseMirrorEditorProvider value={contextValue}>
       {toolbar}
       <div className="flex-1 overflow-y-auto">
         <div className="max-w-4xl mx-auto py-8 px-6">
-          <div className="relative">
-            <RichTextPlugin
-              contentEditable={<ContentEditable className="notes-editor-content outline-none min-h-[500px]" />}
-              placeholder={
-                <div className="absolute top-0 left-0 text-[var(--on-surface-variant)] opacity-40 pointer-events-none">
-                  {placeholder}
-                </div>
-              }
-              ErrorBoundary={({ children }) => <>{children}</>}
-            />
-          </div>
-          <InitialContentPlugin initialContent={initialContent} />
-          <HistoryPlugin />
-          <ListPlugin />
-          <LinkPlugin />
-          <NotesCodeHighlightPlugin />
-          <CodeBlockLanguageMenuPlugin />
-          <MarkdownShortcutPlugin transformers={notesMarkdownTransformers} />
-          <CodeBlockMarkdownShortcutPlugin />
-          <CodeBlockNormalizationPlugin />
-          <AnnotationAnchorPlugin noteId={noteId} />
-          <AnnotationInteractionPlugin noteId={noteId} />
-          <AnnotationSyncPlugin noteId={noteId} />
-          <OnChangePlugin ignoreSelectionChange onChange={handleChange} />
+          {displayError ? (
+            <div className="mb-4 rounded-lg border border-[var(--kb-danger-fg)]/25 bg-[var(--kb-danger-bg)] p-3 text-sm text-[var(--kb-danger-fg)]">
+              当前笔记内容无法在 ProseMirror 编辑器中打开：{displayError}
+            </div>
+          ) : null}
+          <div ref={contentRef} />
         </div>
       </div>
-    </>
-  )
-}
-
-export function NotesEditorShell({ noteId, ...props }: NotesEditorShellProps) {
-  return (
-    <LexicalComposer key={noteId} initialConfig={initialConfig}>
-      <NotesEditorRuntime noteId={noteId} {...props} />
-    </LexicalComposer>
+    </ProseMirrorEditorProvider>
   )
 }

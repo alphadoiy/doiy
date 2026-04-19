@@ -1,68 +1,51 @@
-import {
-  getCodeLanguageOptions,
-  normalizeCodeLanguage as normalizeLexicalCodeLanguage,
-} from '@lexical/code'
-
-export interface CodeLanguageOption {
-  value: string
-  label: string
-}
-
 const LANGUAGE_ALIASES: Record<string, string> = {
-  js: 'javascript',
-  mjs: 'javascript',
-  cjs: 'javascript',
-  ts: 'typescript',
+  javascript: 'js',
+  typescript: 'ts',
   py: 'python',
-  rb: 'ruby',
-  rs: 'rust',
-  md: 'markdown',
-  yml: 'yaml',
   shell: 'bash',
-  zsh: 'bash',
   sh: 'bash',
-  csharp: 'csharp',
-  cs: 'csharp',
-  'c++': 'cpp',
-  hpp: 'cpp',
-  h: 'c',
-  objectivec: 'objectivec',
-  objc: 'objectivec',
+  tsx: 'tsx',
+  jsx: 'jsx',
 }
 
-const options = getCodeLanguageOptions().map(([value, label]) => ({
-  value,
-  label,
-}))
+export const CODE_LANGUAGE_OPTIONS = [
+  { value: '', label: 'Plain Text' },
+  { value: 'bash', label: 'Bash' },
+  { value: 'css', label: 'CSS' },
+  { value: 'html', label: 'HTML' },
+  { value: 'java', label: 'Java' },
+  { value: 'js', label: 'JavaScript' },
+  { value: 'json', label: 'JSON' },
+  { value: 'md', label: 'Markdown' },
+  { value: 'php', label: 'PHP' },
+  { value: 'python', label: 'Python' },
+  { value: 'ruby', label: 'Ruby' },
+  { value: 'rust', label: 'Rust' },
+  { value: 'sql', label: 'SQL' },
+  { value: 'swift', label: 'Swift' },
+  { value: 'toml', label: 'TOML' },
+  { value: 'tsx', label: 'TSX' },
+  { value: 'ts', label: 'TypeScript' },
+  { value: 'xml', label: 'XML' },
+  { value: 'yaml', label: 'YAML' },
+]
 
-const dedupedOptions = options.filter(
-  (option, index) => options.findIndex((candidate) => candidate.value === option.value) === index,
-)
-
-export const CODE_LANGUAGE_OPTIONS: Array<CodeLanguageOption> = dedupedOptions.sort((a, b) =>
-  a.label.localeCompare(b.label),
-)
+const LABEL_BY_VALUE = new Map(CODE_LANGUAGE_OPTIONS.map((option) => [option.value, option.label]))
 
 export function normalizeCodeLanguage(value: string | null | undefined): string {
   if (!value) {
     return ''
   }
 
-  const lower = value.toLowerCase().trim()
-  const aliased = LANGUAGE_ALIASES[lower] ?? lower
-  return normalizeLexicalCodeLanguage(aliased)
+  const normalized = value.trim().toLowerCase()
+  if (!normalized) {
+    return ''
+  }
+
+  return LANGUAGE_ALIASES[normalized] ?? normalized
 }
 
 export function getCodeLanguageLabel(value: string | null | undefined): string {
-  if (!value) {
-    return 'Auto'
-  }
-
   const normalized = normalizeCodeLanguage(value)
-  const matched = CODE_LANGUAGE_OPTIONS.find((option) => option.value === normalized)
-  if (matched) {
-    return matched.label
-  }
-
-  return value
+  return LABEL_BY_VALUE.get(normalized) ?? (normalized || 'Plain Text')
 }

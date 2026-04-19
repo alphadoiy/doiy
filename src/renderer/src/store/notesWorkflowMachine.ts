@@ -6,6 +6,7 @@ export interface NotesWorkflowContext {
   pendingSelectionId: string | null
   errorMessage: string | null
   lastSavedAt: number | null
+  hasPendingEdits: boolean
 }
 
 export type NotesWorkflowEvent =
@@ -46,6 +47,7 @@ export function createNotesWorkflowMachine(input: NotesWorkflowInput) {
       pendingSelectionId: null,
       errorMessage: null,
       lastSavedAt: null,
+      hasPendingEdits: false,
     },
     initial: 'idle',
     states: {
@@ -126,34 +128,12 @@ export function createNotesWorkflowMachine(input: NotesWorkflowInput) {
       saving: {
         invoke: {
           src: createSaveDraftActor(input.saveCurrentDraft),
-          onDone: {
-            target: 'saved',
-            actions: assign({
-              errorMessage: null,
-              lastSavedAt: () => Date.now(),
-            }),
-          },
-          onError: {
-            target: 'error',
-            actions: assign({
-              errorMessage: ({ event }) => event.error instanceof Error ? event.error.message : '保存失败',
-            }),
-          },
-        },
-        on: {
-          SWITCH_NOTE_REQUEST: {
-            actions: assign({ pendingSelectionId: ({ event }) => event.noteId }),
-          },
-        },
-      },
-      savingBeforeSwitch: {
-        invoke: {
-          src: createSaveDraftActor(input.saveCurrentDraft),
           onDone: [
             {
-              guard: ({ context }) => Boolean(context.pendingSelectionId),
-              target: 'loadingSelection',
+              guard: ({ context }) => context.hasPendingEdits,
+              target: 'autosavePending',
               actions: assign({
+                hasPendingEdits: false,
                 errorMessage: null,
                 lastSavedAt: () => Date.now(),
               }),
@@ -169,11 +149,60 @@ export function createNotesWorkflowMachine(input: NotesWorkflowInput) {
           onError: {
             target: 'error',
             actions: assign({
+              hasPendingEdits: false,
               errorMessage: ({ event }) => event.error instanceof Error ? event.error.message : '保存失败',
             }),
           },
         },
         on: {
+          EDIT_TITLE: {
+            actions: assign({ hasPendingEdits: true }),
+          },
+          EDIT_CONTENT: {
+            actions: assign({ hasPendingEdits: true }),
+          },
+          SWITCH_NOTE_REQUEST: {
+            actions: assign({ pendingSelectionId: ({ event }) => event.noteId }),
+          },
+        },
+      },
+      savingBeforeSwitch: {
+        invoke: {
+          src: createSaveDraftActor(input.saveCurrentDraft),
+          onDone: [
+            {
+              guard: ({ context }) => Boolean(context.pendingSelectionId),
+              target: 'loadingSelection',
+              actions: assign({
+                hasPendingEdits: false,
+                errorMessage: null,
+                lastSavedAt: () => Date.now(),
+              }),
+            },
+            {
+              target: 'saved',
+              actions: assign({
+                hasPendingEdits: false,
+                errorMessage: null,
+                lastSavedAt: () => Date.now(),
+              }),
+            },
+          ],
+          onError: {
+            target: 'error',
+            actions: assign({
+              hasPendingEdits: false,
+              errorMessage: ({ event }) => event.error instanceof Error ? event.error.message : '保存失败',
+            }),
+          },
+        },
+        on: {
+          EDIT_TITLE: {
+            actions: assign({ hasPendingEdits: true }),
+          },
+          EDIT_CONTENT: {
+            actions: assign({ hasPendingEdits: true }),
+          },
           SWITCH_NOTE_REQUEST: {
             actions: assign({ pendingSelectionId: ({ event }) => event.noteId }),
           },
@@ -203,7 +232,13 @@ export function createNotesWorkflowMachine(input: NotesWorkflowInput) {
       },
       saved: {
         after: {
-          [SAVE_SUCCESS_FLASH_MS]: { target: 'idle' },
+          [SAVE_SUCCESS_FLASH_MS]: [
+            {
+              guard: () => input.hasUnsavedChanges(),
+              target: 'autosavePending',
+            },
+            { target: 'idle' },
+          ],
         },
         on: {
           EDIT_TITLE: {
