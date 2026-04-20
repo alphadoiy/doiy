@@ -132,9 +132,7 @@ export {
   selectAiEditStatus,
   selectAiEditAgentSteps,
   selectAiEditDiffHunks,
-  selectAiEditProgressStage,
-  selectAiEditProgressMessage,
-  selectAiEditProgressCurrentStep,
   selectAiEditPendingClarify,
+  selectAiEditPlanSteps,
 } from './useAiEditStore'
 export type { DiffHunk } from './useAiEditStore'

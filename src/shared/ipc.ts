@@ -714,7 +714,14 @@ export type AiEditRequest = {
   selectionRange?: { from: number; to: number }
 }
 
-export type AiEditProgressStage = 'understanding' | 'planning' | 'clarifying' | 'executing' | 'verifying'
+export type PlanStepStatus = 'pending' | 'in_progress' | 'completed' | 'skipped'
+
+export type PlanStep = {
+  index: number
+  target: string
+  rationale: string
+  status: PlanStepStatus
+}
 
 export type AiEditClarifyOption = {
   id: string
@@ -743,8 +750,9 @@ export type AiEditStreamEventKind =
   | 'ai-edit.text_delta'
   | 'ai-edit.completed'
   | 'ai-edit.error'
-  | 'ai-edit.progress'
   | 'ai-edit.clarify'
+  | 'ai-edit.plan.created'
+  | 'ai-edit.plan.step_update'
 
 type AiEditEventBase = { streamId: string }
 
@@ -754,8 +762,9 @@ export type AiEditStreamEventPayloadMap = {
   'ai-edit.text_delta': { delta: string }
   'ai-edit.completed': { finalMarkdown: string }
   'ai-edit.error': { error: string }
-  'ai-edit.progress': { stage: AiEditProgressStage; progress: number; progressMessage: string; currentStep?: { index: number; total: number; description: string } }
   'ai-edit.clarify': { clarifyRequest: AiEditClarifyRequest }
+  'ai-edit.plan.created': { steps: PlanStep[] }
+  'ai-edit.plan.step_update': { stepIndex: number; status: PlanStepStatus }
 }
 
 export type AiEditStreamEvent = AiEditEventBase & {

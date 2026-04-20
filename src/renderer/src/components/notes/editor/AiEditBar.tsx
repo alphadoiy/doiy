@@ -6,6 +6,7 @@ import {
   useAiEditStore,
   selectAiEditStatus,
   selectAiEditAgentSteps,
+  selectAiEditPlanSteps,
 } from '../../../store'
 import { useProseMirrorEditorContext } from './prosemirror-context'
 
@@ -19,6 +20,7 @@ export function AiEditBar() {
   const { view, editorState } = useProseMirrorEditorContext()
   const status = useAiEditStore(selectAiEditStatus)
   const agentSteps = useAiEditStore(selectAiEditAgentSteps)
+  const planSteps = useAiEditStore(selectAiEditPlanSteps)
   const showBar = useAiEditStore((s) => s.showBar)
   const startAiEdit = useAiEditStore((s) => s.startAiEdit)
   const cancel = useAiEditStore((s) => s.cancel)
@@ -73,12 +75,26 @@ export function AiEditBar() {
   )
 
   const isRunning = status === 'running'
-  const lastStep = agentSteps[agentSteps.length - 1]
-  const runningLabel = lastStep
-    ? lastStep.status === 'running'
-      ? `正在执行 ${lastStep.toolName}...`
-      : `已完成 ${agentSteps.length} 步`
-    : 'AI 思考中...'
+
+  const lastTool = agentSteps[agentSteps.length - 1]
+  const toolRunning = lastTool?.status === 'running' ? lastTool.toolName : null
+
+  let runningLabel = 'AI 思考中...'
+  if (planSteps.length > 0) {
+    const completed = planSteps.filter((s) => s.status === 'completed').length
+    const active = planSteps.find((s) => s.status === 'in_progress')
+    if (active) {
+      runningLabel = toolRunning
+        ? `${active.target} · ${toolRunning}...（${completed}/${planSteps.length}）`
+        : `${active.target}（${completed}/${planSteps.length}）`
+    } else if (completed === planSteps.length) {
+      runningLabel = `已完成全部 ${planSteps.length} 步`
+    } else {
+      runningLabel = toolRunning ? `${toolRunning}...` : `计划就绪（${planSteps.length} 步）`
+    }
+  } else if (toolRunning) {
+    runningLabel = `${toolRunning}...`
+  }
 
   if (!showBar) return null
 

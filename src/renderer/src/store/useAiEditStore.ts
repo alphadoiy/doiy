@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import { diff_match_patch } from 'diff-match-patch'
-import type { AiEditStreamEvent, AiEditProgressStage, AiEditClarifyRequest } from '@/shared/ipc'
+import type { AiEditStreamEvent, AiEditClarifyRequest, PlanStep } from '@/shared/ipc'
 import { pmJsonToMarkdown, plainTextOrMarkdownToPmJson } from '@/shared/editor/config'
 import { getLogger } from '../lib/logger'
 
@@ -29,6 +29,7 @@ interface AiEditState {
   streamId: string | null
   error: string | null
   agentSteps: AgentStep[]
+  planSteps: PlanStep[]
   originalDocJson: Record<string, unknown> | null
   originalMarkdown: string | null
   mode: 'selection' | 'document'
@@ -37,10 +38,6 @@ interface AiEditState {
   modifiedDocJson: Record<string, unknown> | null
   diffHunks: DiffHunk[]
   showBar: boolean
-  progressStage: AiEditProgressStage | null
-  progressPercent: number
-  progressMessage: string | null
-  progressCurrentStep: { index: number; total: number; description: string } | null
   pendingClarify: AiEditClarifyRequest | null
 }
 
@@ -98,6 +95,7 @@ const INITIAL_STATE: AiEditState = {
   streamId: null,
   error: null,
   agentSteps: [],
+  planSteps: [],
   originalDocJson: null,
   originalMarkdown: null,
   mode: 'document',
@@ -106,10 +104,6 @@ const INITIAL_STATE: AiEditState = {
   modifiedDocJson: null,
   diffHunks: [],
   showBar: false,
-  progressStage: null,
-  progressPercent: 0,
-  progressMessage: null,
-  progressCurrentStep: null,
   pendingClarify: null,
 }
 
@@ -215,20 +209,6 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
         })
         break
       }
-      case 'ai-edit.progress': {
-        logger.debug({
-          stage: event.payload.stage,
-          progress: event.payload.progress,
-          message: event.payload.progressMessage,
-        }, 'stream: progress')
-        set({
-          progressStage: event.payload.stage,
-          progressPercent: event.payload.progress,
-          progressMessage: event.payload.progressMessage,
-          progressCurrentStep: event.payload.currentStep ?? null,
-        })
-        break
-      }
       case 'ai-edit.clarify': {
         const { clarifyRequest } = event.payload
         logger.info({
@@ -236,6 +216,27 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
           question: clarifyRequest.question,
         }, 'stream: clarify request received')
         set({ pendingClarify: clarifyRequest })
+        break
+      }
+      case 'ai-edit.plan.created': {
+        const steps = event.payload.steps
+        logger.info({
+          stepCount: steps.length,
+          steps: steps.map((s) => `[${s.index}] ${s.target} (${s.status})`),
+        }, 'stream: plan.created received, switching to dynamic progress')
+        set({ planSteps: steps })
+        break
+      }
+      case 'ai-edit.plan.step_update': {
+        const { stepIndex, status } = event.payload
+        logger.info({ stepIndex, status }, 'stream: plan.step_update received')
+        set((s) => ({
+          planSteps: s.planSteps.map((step) =>
+            step.index === stepIndex
+              ? { ...step, status }
+              : step
+          ),
+        }))
         break
       }
       case 'ai-edit.completed': {
@@ -263,10 +264,6 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
             finalMarkdown,
             modifiedDocJson,
             diffHunks: hunks,
-            progressStage: null,
-            progressPercent: 100,
-            progressMessage: null,
-            progressCurrentStep: null,
             pendingClarify: null,
           })
 
@@ -336,8 +333,5 @@ export const selectAiEditAgentSteps = (s: AiEditState) => s.agentSteps
 export const selectAiEditDiffHunks = (s: AiEditState) => s.diffHunks
 export const selectAiEditOriginalDocJson = (s: AiEditState) => s.originalDocJson
 export const selectAiEditModifiedDocJson = (s: AiEditState) => s.modifiedDocJson
-export const selectAiEditProgressStage = (s: AiEditState) => s.progressStage
-export const selectAiEditProgressPercent = (s: AiEditState) => s.progressPercent
-export const selectAiEditProgressMessage = (s: AiEditState) => s.progressMessage
-export const selectAiEditProgressCurrentStep = (s: AiEditState) => s.progressCurrentStep
 export const selectAiEditPendingClarify = (s: AiEditState) => s.pendingClarify
+export const selectAiEditPlanSteps = (s: AiEditState) => s.planSteps

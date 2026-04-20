@@ -1,20 +1,21 @@
 import { Type } from '@mariozechner/pi-ai'
 import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
-import type { AiEditProgressStage, AiEditClarifyRequest, AiEditClarifyResponse } from '@/shared/ipc'
+import type { AiEditClarifyRequest, AiEditClarifyResponse, PlanStep, PlanStepStatus } from '@/shared/ipc'
 import { getLogger } from '../../logging/LoggerService'
 
 const logger = getLogger('ai-edit.tools')
 
 export interface DocEditContext {
   workingMarkdown: string
-  selectionText: string | null
   editLog: Array<{ tool: string; description?: string; timestamp: number }>
   hasReadDoc: boolean
   hasPlan: boolean
   planIntent: 'add' | 'modify' | 'rewrite' | null
+  planSteps: PlanStep[]
   editRound: number
   userCommand: string
-  emitProgress: (stage: AiEditProgressStage, progress: number, message: string, currentStep?: { index: number; total: number; description: string }) => void
+  emitPlanCreated: (steps: PlanStep[]) => void
+  emitPlanStepUpdate: (stepIndex: number, status: PlanStepStatus) => void
   requestClarification: (req: AiEditClarifyRequest) => Promise<AiEditClarifyResponse>
   sessionPreferences: Map<string, string>
 }
@@ -139,7 +140,6 @@ export function createDocReadTool(ctx: DocEditContext): AgentTool {
       'Read the current document content as markdown with line numbers. You MUST call this as your very first action before any edits.',
     parameters: Type.Object({}),
     execute: async (): Promise<AgentToolResult<unknown>> => {
-      ctx.emitProgress('understanding', 20, '正在读取文档...')
       ctx.hasReadDoc = true
       const lineCount = ctx.workingMarkdown.split('\n').length
       const charCount = ctx.workingMarkdown.length
@@ -182,21 +182,12 @@ Default bias: **conservative editing**. Unless the user explicitly says "重写/
       plan: Type.Array(
         Type.Object({
           step: Type.Number({ description: 'Step number.' }),
-          action: Type.Union([
-            Type.Literal('doc_edit'),
-            Type.Literal('doc_append'),
-            Type.Literal('doc_insert'),
-            Type.Literal('doc_rewrite'),
-            Type.Literal('clarify'),
-          ], { description: 'Which tool to use.' }),
-          target: Type.String({ description: 'What part of the document this step targets.' }),
+          target: Type.String({ description: 'What this step does — e.g. "精炼第一段表达" or "在末尾追加总结".' }),
           rationale: Type.String({ description: 'Why this change is needed.' }),
         }),
       ),
     }),
     execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
-      ctx.emitProgress('planning', 40, '正在分析编辑方案...')
-
       const params = rawParams as {
         intent_classification: {
           user_intent: 'add' | 'modify' | 'rewrite'
@@ -205,44 +196,54 @@ Default bias: **conservative editing**. Unless the user explicitly says "重写/
           affected_parts?: string
         }
         analysis: string
-        plan: Array<{ step: number; action: string; target: string; rationale: string }>
+        plan: Array<{ step: number; target: string; rationale: string }>
       }
 
       const { intent_classification: intent, plan } = params
-      ctx.hasPlan = true
-      ctx.planIntent = intent.user_intent
 
       logger.info({
         intent: intent.user_intent,
         position: intent.target_position,
         affectsExisting: intent.affects_existing,
+        affectedParts: intent.affected_parts,
+        analysis: params.analysis,
         stepCount: plan.length,
-        tools: plan.map((s) => s.action),
-      }, 'doc_plan intent classified')
+        plan: plan.map((s) => ({ step: s.step, target: s.target, rationale: s.rationale })),
+      }, 'doc_plan model output')
 
-      const usesRewrite = plan.some((s) => s.action === 'doc_rewrite')
-      if (usesRewrite && intent.user_intent !== 'rewrite') {
-        logger.warn({ intent: intent.user_intent }, 'doc_plan rejected: rewrite in plan but intent is not rewrite')
+      if (intent.user_intent === 'rewrite' && !hasRewriteKeyword(ctx.userCommand)) {
+        logger.warn({ command: ctx.userCommand.slice(0, 80) }, 'doc_plan rejected: rewrite intent without keyword in user command')
         return toolResult(
-          `PLAN REJECTED: Your plan uses doc_rewrite but the classified intent is "${intent.user_intent}", not "rewrite". ` +
-          'doc_rewrite is only allowed when intent is "rewrite". ' +
-          'Revise your plan to use doc_edit or doc_append instead, then call doc_plan again.',
-          { error: 'rewrite_intent_mismatch' },
-        )
-      }
-
-      if (usesRewrite && !hasRewriteKeyword(ctx.userCommand)) {
-        logger.warn({ command: ctx.userCommand.slice(0, 80) }, 'doc_plan rejected: rewrite without keyword in user command')
-        return toolResult(
-          'PLAN REJECTED: Your plan uses doc_rewrite but the user\'s command does not contain rewrite keywords ' +
-          `(${REWRITE_KEYWORDS.join(', ')}). The user likely wants targeted edits or appending, not a full rewrite. ` +
-          'Revise your plan to use doc_edit or doc_append, then call doc_plan again.',
+          'PLAN REJECTED: You classified the intent as "rewrite" but the user\'s command does not contain rewrite keywords ' +
+          `(${REWRITE_KEYWORDS.join(', ')}). Re-classify the intent as "add" or "modify" and call doc_plan again.`,
           { error: 'rewrite_keyword_missing', checkedKeywords: REWRITE_KEYWORDS },
         )
       }
 
+      if (plan.length === 0) {
+        logger.warn({}, 'doc_plan rejected: empty plan')
+        return toolResult(
+          'PLAN REJECTED: Your plan has no steps. Provide at least one step describing what to do, then call doc_plan again.',
+          { error: 'empty_plan' },
+        )
+      }
+
+      ctx.hasPlan = true
+      ctx.planIntent = intent.user_intent
+      ctx.planSteps = plan.map((s) => ({
+        index: s.step,
+        target: s.target,
+        rationale: s.rationale,
+        status: 'pending' as PlanStepStatus,
+      }))
+      ctx.emitPlanCreated(ctx.planSteps)
+
       ctx.editLog.push({ tool: 'doc_plan', description: `${plan.length}-step plan (intent: ${intent.user_intent})`, timestamp: Date.now() })
-      logger.info({ stepCount: plan.length, intent: intent.user_intent }, 'doc_plan accepted')
+      logger.info({
+        stepCount: plan.length,
+        intent: intent.user_intent,
+        steps: ctx.planSteps.map((s) => `[${s.index}] ${s.target}`),
+      }, 'doc_plan accepted, planSteps emitted to renderer')
 
       let response = `Plan accepted (${plan.length} steps, intent: ${intent.user_intent}).`
       if (intent.user_intent === 'add') {
@@ -250,7 +251,7 @@ Default bias: **conservative editing**. Unless the user explicitly says "重写/
       } else if (intent.user_intent === 'modify') {
         response += ' Remember: use doc_edit for in-place changes. Do NOT rewrite the entire document.'
       }
-      response += ' Proceed with your edits.'
+      response += ' Proceed with your edits. Use doc_plan_update to mark each step as in_progress before starting it, and completed after finishing it.'
 
       return toolResult(response, { stepCount: plan.length, intent: intent.user_intent })
     },
@@ -313,8 +314,6 @@ Provide 2-4 clear options. Mark the safest/most conservative option as default.`
         }
       }
 
-      ctx.emitProgress('clarifying', 50, '等待用户确认...')
-
       const questionId = `clarify-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
       logger.info({ questionId, question: params.question }, 'clarify waiting for user response')
 
@@ -341,6 +340,94 @@ Provide 2-4 clear options. Mark the safest/most conservative option as default.`
       resultText += ' Proceed with the chosen option.'
 
       return toolResult(resultText, { selectedOptionId: response.selectedOptionId, customInput: response.customInput })
+    },
+  }
+}
+
+// ─── plan progress helper ────────────────────────────────────────────────────
+
+const VALID_TRANSITIONS: Record<PlanStepStatus, PlanStepStatus[]> = {
+  pending: ['in_progress', 'skipped'],
+  in_progress: ['completed', 'skipped'],
+  completed: [],
+  skipped: [],
+}
+
+function planProgressSummary(steps: PlanStep[]): string {
+  const completed = steps.filter((s) => s.status === 'completed').length
+  const skipped = steps.filter((s) => s.status === 'skipped').length
+  const inProgress = steps.find((s) => s.status === 'in_progress')
+  const remaining = steps.filter((s) => s.status === 'pending')
+
+  let summary = `[Plan progress: ${completed}/${steps.length} completed`
+  if (skipped > 0) summary += `, ${skipped} skipped`
+  if (inProgress) summary += `, step ${inProgress.index} in_progress`
+  if (remaining.length > 0) {
+    const nextSteps = remaining.slice(0, 2).map((s) => `step ${s.index}`).join(', ')
+    summary += `, next: ${nextSteps}`
+  }
+  summary += ']'
+  return summary
+}
+
+// ─── doc_plan_update ─────────────────────────────────────────────────────────
+
+export function createDocPlanUpdateTool(ctx: DocEditContext): AgentTool {
+  return {
+    name: 'doc_plan_update',
+    label: '更新计划进度',
+    description: `Update the status of a step in your editing plan. Call this BEFORE starting a step (set to "in_progress") and AFTER completing it (set to "completed"). If you decide to skip a step, set it to "skipped".
+
+This tool is the ONLY way to advance your plan progress. The system tracks and displays progress to the user based on your updates.`,
+    parameters: Type.Object({
+      step: Type.Number({ description: 'Step number (1-based, matching the step number from doc_plan).' }),
+      status: Type.Union([
+        Type.Literal('in_progress'),
+        Type.Literal('completed'),
+        Type.Literal('skipped'),
+      ], { description: 'The new status for this step.' }),
+    }),
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
+      const params = rawParams as { step: number; status: PlanStepStatus }
+
+      if (!ctx.hasPlan || ctx.planSteps.length === 0) {
+        logger.warn({ step: params.step }, 'doc_plan_update blocked: no plan exists')
+        return toolResult(
+          'ERROR: No plan exists. You must call doc_plan first before updating plan progress.',
+          { error: 'no_plan' },
+        )
+      }
+
+      const stepEntry = ctx.planSteps.find((s) => s.index === params.step)
+      if (!stepEntry) {
+        logger.warn({ step: params.step, validSteps: ctx.planSteps.map((s) => s.index) }, 'doc_plan_update rejected: invalid step number')
+        return toolResult(
+          `ERROR: Step ${params.step} does not exist. Valid steps: ${ctx.planSteps.map((s) => s.index).join(', ')}.`,
+          { error: 'invalid_step', validSteps: ctx.planSteps.map((s) => s.index) },
+        )
+      }
+
+      const allowed = VALID_TRANSITIONS[stepEntry.status]
+      if (!allowed.includes(params.status)) {
+        logger.warn({ step: params.step, from: stepEntry.status, to: params.status }, 'doc_plan_update rejected: invalid transition')
+        return toolResult(
+          `ERROR: Cannot transition step ${params.step} from "${stepEntry.status}" to "${params.status}". ` +
+          `Valid transitions from "${stepEntry.status}": ${allowed.length > 0 ? allowed.join(', ') : 'none (terminal state)'}.`,
+          { error: 'invalid_transition', from: stepEntry.status, to: params.status, allowed },
+        )
+      }
+
+      stepEntry.status = params.status
+      ctx.emitPlanStepUpdate(params.step, params.status)
+
+      logger.info({ step: params.step, status: params.status }, 'doc_plan_update applied')
+      ctx.editLog.push({ tool: 'doc_plan_update', description: `step ${params.step} → ${params.status}`, timestamp: Date.now() })
+
+      const summary = planProgressSummary(ctx.planSteps)
+      return toolResult(
+        `Step ${params.step} updated to "${params.status}". ${summary}`,
+        { step: params.step, status: params.status },
+      )
     },
   }
 }
@@ -387,12 +474,6 @@ Requirements:
           { error: 'max_rounds_exceeded', round: ctx.editRound },
         )
       }
-
-      ctx.emitProgress('executing', 65 + Math.min(ctx.editRound * 5, 20), '正在应用修改...', {
-        index: ctx.editRound,
-        total: MAX_EDIT_ROUNDS,
-        description: params.description ?? '搜索替换',
-      })
 
       let applied = 0
       const results: Array<{
@@ -461,6 +542,10 @@ Requirements:
         responseText += '\n\nVerify the changes are correct. If not, call doc_edit again to fix.'
       }
 
+      if (ctx.planSteps.length > 0) {
+        responseText += '\n\n' + planProgressSummary(ctx.planSteps)
+      }
+
       return toolResult(responseText, { applied, failed: failed.length, results, lineCount })
     },
   }
@@ -519,8 +604,6 @@ Use exactly one positioning method. The same search constraints as doc_edit appl
         )
       }
 
-      ctx.emitProgress('executing', 75, '正在插入内容...')
-
       if (params.after_text) {
         const resolution = resolveUniqueSubstring(ctx.workingMarkdown, params.after_text)
         if (!resolution.ok) {
@@ -554,10 +637,11 @@ Use exactly one positioning method. The same search constraints as doc_edit appl
 
       const lineCount = ctx.workingMarkdown.split('\n').length
       logger.info({ lineCount, contentLength: params.content.length, method: params.after_text ? 'after_text' : 'at_line' }, 'doc_insert succeeded')
-      return toolResult(
-        `Content inserted successfully.\n\nUpdated document (${lineCount} lines):\n\n${addLineNumbers(ctx.workingMarkdown)}\n\nVerify the insertion is correct.`,
-        { lineCount },
-      )
+      let insertResponse = `Content inserted successfully.\n\nUpdated document (${lineCount} lines):\n\n${addLineNumbers(ctx.workingMarkdown)}\n\nVerify the insertion is correct.`
+      if (ctx.planSteps.length > 0) {
+        insertResponse += '\n\n' + planProgressSummary(ctx.planSteps)
+      }
+      return toolResult(insertResponse, { lineCount })
     },
   }
 }
@@ -580,8 +664,6 @@ export function createDocAppendTool(ctx: DocEditContext): AgentTool {
       const guard = requireReadAndPlan(ctx, 'doc_append')
       if (guard) return guard
 
-      ctx.emitProgress('executing', 80, '正在追加内容...')
-
       const params = rawParams as { content: string; description?: string }
       logger.debug({ contentLength: params.content.length, description: params.description }, 'doc_append invoked')
 
@@ -592,10 +674,11 @@ export function createDocAppendTool(ctx: DocEditContext): AgentTool {
 
       const lineCount = ctx.workingMarkdown.split('\n').length
       logger.info({ lineCount, appendedLength: params.content.length }, 'doc_append succeeded')
-      return toolResult(
-        `Content appended successfully.\n\nUpdated document (${lineCount} lines):\n\n${addLineNumbers(ctx.workingMarkdown)}\n\nVerify the appended content is correct.`,
-        { lineCount },
-      )
+      let appendResponse = `Content appended successfully.\n\nUpdated document (${lineCount} lines):\n\n${addLineNumbers(ctx.workingMarkdown)}\n\nVerify the appended content is correct.`
+      if (ctx.planSteps.length > 0) {
+        appendResponse += '\n\n' + planProgressSummary(ctx.planSteps)
+      }
+      return toolResult(appendResponse, { lineCount })
     },
   }
 }
@@ -652,8 +735,6 @@ Only use doc_rewrite for full translations or complete content replacement.`,
         )
       }
 
-      ctx.emitProgress('executing', 80, '正在重写文档...')
-
       const originalCharCount = ctx.workingMarkdown.length
       const prevLineCount = ctx.workingMarkdown.split('\n').length
 
@@ -688,10 +769,15 @@ Only use doc_rewrite for full translations or complete content replacement.`,
         prevCharCount: originalCharCount,
         newCharCount: ctx.workingMarkdown.length,
       }, 'doc_rewrite executed')
-      return toolResult(
+      let rewriteResponse =
         `⚠️ Document rewritten (${prevLineCount} lines / ${originalCharCount} chars → ${newLineCount} lines / ${ctx.workingMarkdown.length} chars).\n\n` +
         `Updated document:\n\n${addLineNumbers(ctx.workingMarkdown)}\n\n` +
-        'IMPORTANT: Carefully verify that no important content was unintentionally lost.',
+        'IMPORTANT: Carefully verify that no important content was unintentionally lost.'
+      if (ctx.planSteps.length > 0) {
+        rewriteResponse += '\n\n' + planProgressSummary(ctx.planSteps)
+      }
+      return toolResult(
+        rewriteResponse,
         { prevLineCount, newLineCount, prevCharCount: originalCharCount, newCharCount: ctx.workingMarkdown.length },
       )
     },
@@ -718,6 +804,7 @@ export function buildDocEditTools(ctx: DocEditContext): AgentTool[] {
   return [
     createDocReadTool(ctx),
     createDocPlanTool(ctx),
+    createDocPlanUpdateTool(ctx),
     createClarifyTool(ctx),
     createDocEditTool(ctx),
     createDocInsertTool(ctx),

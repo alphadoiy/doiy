@@ -5,7 +5,7 @@ import type { AgentEvent } from '@mariozechner/pi-agent-core'
 import { getLogger } from '../logging/LoggerService'
 import { resolveModelConfig } from '../agent/PiModelResolver'
 import { buildDocEditTools, type DocEditContext } from '../agent/tools/docEditTools'
-import type { AiEditRequest, AiEditStreamEvent, AiEditClarifyRequest, AiEditClarifyResponse } from '@/shared/ipc'
+import type { AiEditRequest, AiEditStreamEvent, AiEditClarifyRequest, AiEditClarifyResponse, PlanStep, PlanStepStatus } from '@/shared/ipc'
 
 const logger = getLogger('ai-edit.service')
 
@@ -16,7 +16,11 @@ const SYSTEM_PROMPT_BASE = `You are a document editing assistant. You MUST follo
 1. **doc_read** — Read the document first. Never skip this step.
 2. **doc_plan** — Classify the user's intent (add/modify/rewrite), analyze the document, and output a structured plan. Never skip this step. Your intent classification determines which tools are available to you.
 3. **clarify** (if needed) — Ask the user to disambiguate when the instruction is ambiguous. See "When to Clarify" below.
-4. **Edit** — Execute your plan using doc_edit, doc_insert, doc_append, or doc_rewrite.
+4. **Edit** — For each step in your plan:
+   a. Call doc_plan_update(step: N, status: 'in_progress') BEFORE starting the step.
+   b. Execute the edit using doc_edit, doc_insert, doc_append, or doc_rewrite.
+   c. Call doc_plan_update(step: N, status: 'completed') AFTER the step succeeds.
+   d. If you decide to skip a step, call doc_plan_update(step: N, status: 'skipped').
 5. **Verify** — After each edit tool call, the tool returns the updated document. Review it carefully:
    - If the result is correct, proceed to the next step or finish.
    - If something is wrong, call doc_edit again to fix it (max 5 correction rounds total).
@@ -27,6 +31,7 @@ const SYSTEM_PROMPT_BASE = `You are a document editing assistant. You MUST follo
 |------|---------|-------------|
 | doc_read | Read document with line numbers | ALWAYS first |
 | doc_plan | Intent analysis + editing plan | ALWAYS after doc_read, before edits |
+| doc_plan_update | Update plan step status | BEFORE and AFTER each edit step (in_progress → completed/skipped) |
 | clarify | Ask user a question and wait for answer | When intent, position, or format is ambiguous |
 | doc_edit | Search/replace in-place edits | Most changes — targeted fixes, polish, expansion, condensation |
 | doc_insert | Insert content at a specific position | When user specifies "after X" or "before Y" or a specific location |
@@ -202,23 +207,27 @@ async function runAgentSession(
 
   const ctx: DocEditContext = {
     workingMarkdown: request.docMarkdown,
-    selectionText: request.selectionMarkdown ?? null,
     editLog: [],
     hasReadDoc: false,
     hasPlan: false,
     planIntent: null,
+    planSteps: [],
     editRound: 0,
     userCommand: request.command,
     sessionPreferences: new Map(),
-    emitProgress: (stage, progress, message, currentStep) => {
+    emitPlanCreated: (steps: PlanStep[]) => {
       if (session.cancelled) return
-      logger.debug({ streamId, stage, progress, message, step: currentStep }, 'progress emitted')
-      emitEvent(emit, streamId, 'ai-edit.progress', {
-        stage,
-        progress,
-        progressMessage: message,
-        currentStep,
-      })
+      logger.info({
+        streamId,
+        stepCount: steps.length,
+        steps: steps.map((s) => `[${s.index}] ${s.target}`),
+      }, 'plan.created → renderer')
+      emitEvent(emit, streamId, 'ai-edit.plan.created', { steps })
+    },
+    emitPlanStepUpdate: (stepIndex: number, status: PlanStepStatus) => {
+      if (session.cancelled) return
+      logger.info({ streamId, stepIndex, status }, 'plan.step_update → renderer')
+      emitEvent(emit, streamId, 'ai-edit.plan.step_update', { stepIndex, status })
     },
     requestClarification: (req: AiEditClarifyRequest): Promise<AiEditClarifyResponse> => {
       return new Promise<AiEditClarifyResponse>((resolve, reject) => {
@@ -333,8 +342,6 @@ async function runAgentSession(
     logger.info({ streamId, agentElapsedMs: agentElapsed }, 'agent loop finished but session was cancelled')
     return
   }
-
-  ctx.emitProgress('verifying', 95, '正在验证结果...')
 
   logger.info({
     streamId,
