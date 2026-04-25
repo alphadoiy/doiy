@@ -1,10 +1,12 @@
 import { Plugin, PluginKey } from 'prosemirror-state'
 import { Decoration, DecorationSet } from 'prosemirror-view'
-import type { DiffHunk } from '../../../../store/useAiEditStore'
+import { mapAiSuggestions } from '../aiSuggestions'
+import type { AiSuggestion } from '../../../../store/useAiEditStore'
 
 export interface AiDiffSyncPayload {
-  hunks: DiffHunk[]
+  suggestions: AiSuggestion[]
   isReviewing: boolean
+  canResolve: boolean
 }
 
 interface AiDiffPluginState {
@@ -12,9 +14,15 @@ interface AiDiffPluginState {
   decorations: DecorationSet
 }
 
-export const aiDiffPluginKey = new PluginKey<AiDiffPluginState>('ai-diff')
+export const aiDiffPluginKey = new PluginKey<AiDiffPluginState>('ai-suggestions')
 
-const EMPTY_PAYLOAD: AiDiffSyncPayload = { hunks: [], isReviewing: false }
+export type AiSuggestionActionDetail = {
+  id: string
+  action: 'accept' | 'reject'
+}
+
+export const AI_SUGGESTION_ACTION_EVENT = 'ai-suggestion-action'
+export const EMPTY_AI_DIFF_PAYLOAD: AiDiffSyncPayload = { suggestions: [], isReviewing: false, canResolve: false }
 
 function createDeletionWidget(text: string): HTMLElement {
   const span = document.createElement('span')
@@ -23,71 +31,76 @@ function createDeletionWidget(text: string): HTMLElement {
   return span
 }
 
-/**
- * Maps markdown character offsets from the diff to ProseMirror document positions.
- *
- * The diff is computed on markdown strings, but decorations need PM positions.
- * We walk the document and build a mapping from "plain text offset" to PM position.
- */
-function buildTextOffsetMap(doc: import('prosemirror-model').Node): { posAt: (offset: number) => number; totalLength: number } {
-  const entries: Array<{ textOffset: number; pmPos: number }> = []
-  let textOffset = 0
+function createActionWidget(suggestionId: string): HTMLElement {
+  const wrapper = document.createElement('span')
+  wrapper.className = 'ai-suggestion-actions'
+  wrapper.dataset.aiSuggestionId = suggestionId
 
-  doc.descendants((node, pos) => {
-    if (node.isText && node.text) {
-      entries.push({ textOffset, pmPos: pos })
-      textOffset += node.text.length
-    } else if (node.isBlock && entries.length > 0) {
-      textOffset += 1
-    }
-    return true
+  const accept = document.createElement('button')
+  accept.type = 'button'
+  accept.className = 'ai-suggestion-action ai-suggestion-action--accept'
+  accept.title = '接受此处'
+  accept.textContent = '✓'
+  accept.dataset.aiSuggestionAction = 'accept'
+
+  const reject = document.createElement('button')
+  reject.type = 'button'
+  reject.className = 'ai-suggestion-action ai-suggestion-action--reject'
+  reject.title = '拒绝此处'
+  reject.textContent = '×'
+  reject.dataset.aiSuggestionAction = 'reject'
+
+  wrapper.addEventListener('click', (event) => {
+    const target = event.target
+    if (!(target instanceof HTMLElement)) return
+
+    const button = target.closest('[data-ai-suggestion-action]') as HTMLButtonElement | null
+    const action = button?.dataset.aiSuggestionAction
+    if (action !== 'accept' && action !== 'reject') return
+
+    event.preventDefault()
+    event.stopPropagation()
+    wrapper.dispatchEvent(new CustomEvent<AiSuggestionActionDetail>(AI_SUGGESTION_ACTION_EVENT, {
+      bubbles: true,
+      detail: { id: suggestionId, action },
+    }))
   })
 
-  const totalLength = textOffset
-
-  function posAt(offset: number): number {
-    if (entries.length === 0) return 0
-    let best = entries[0]
-    for (const entry of entries) {
-      if (entry.textOffset <= offset) {
-        best = entry
-      } else {
-        break
-      }
-    }
-    const localOffset = offset - best.textOffset
-    return best.pmPos + localOffset
-  }
-
-  return { posAt, totalLength }
+  wrapper.append(accept, reject)
+  return wrapper
 }
 
 function buildDecorations(
   doc: import('prosemirror-model').Node,
   payload: AiDiffSyncPayload,
 ): DecorationSet {
-  if (!payload.isReviewing || payload.hunks.length === 0) {
+  if (!payload.isReviewing || payload.suggestions.length === 0) {
     return DecorationSet.empty
   }
 
   const decorations: Decoration[] = []
-  const offsetMap = buildTextOffsetMap(doc)
 
-  for (const hunk of payload.hunks) {
-    if (hunk.type === 'insert') {
-      const from = offsetMap.posAt(hunk.from)
-      const to = offsetMap.posAt(hunk.to)
-      if (from < to) {
-        decorations.push(
-          Decoration.inline(from, to, { class: 'ai-diff-insert' }),
-        )
-      }
-    } else if (hunk.type === 'delete') {
-      const pos = offsetMap.posAt(hunk.from)
+  for (const suggestion of payload.suggestions) {
+    if ((suggestion.kind === 'insert' || suggestion.kind === 'replace') && suggestion.from < suggestion.to) {
       decorations.push(
-        Decoration.widget(pos, () => createDeletionWidget(hunk.text), {
+        Decoration.inline(suggestion.from, suggestion.to, { class: 'ai-diff-insert', 'data-ai-suggestion-id': suggestion.id }),
+      )
+    }
+
+    if ((suggestion.kind === 'delete' || suggestion.kind === 'replace') && suggestion.deletedText) {
+      decorations.push(
+        Decoration.widget(suggestion.from, () => createDeletionWidget(suggestion.deletedText), {
           side: -1,
-          key: hunk.id,
+          key: `${suggestion.id}-delete`,
+        }),
+      )
+    }
+
+    if (payload.canResolve) {
+      decorations.push(
+        Decoration.widget(suggestion.to || suggestion.from, () => createActionWidget(suggestion.id), {
+          side: 1,
+          key: `${suggestion.id}-actions`,
         }),
       )
     }
@@ -102,14 +115,21 @@ export function createAiDiffPlugin(): Plugin<AiDiffPluginState> {
     state: {
       init(_config, state) {
         return {
-          payload: EMPTY_PAYLOAD,
+          payload: EMPTY_AI_DIFF_PAYLOAD,
           decorations: DecorationSet.empty,
         }
       },
       apply(tr, prev, _oldState, newState) {
         const meta = tr.getMeta(aiDiffPluginKey) as AiDiffSyncPayload | undefined
         const payloadChanged = meta !== undefined
-        const payload = meta ?? prev.payload
+        const payload = payloadChanged
+          ? meta
+          : tr.docChanged
+            ? {
+              ...prev.payload,
+              suggestions: mapAiSuggestions(prev.payload.suggestions, tr.mapping),
+            }
+            : prev.payload
 
         if (!payloadChanged && !tr.docChanged) return prev
 

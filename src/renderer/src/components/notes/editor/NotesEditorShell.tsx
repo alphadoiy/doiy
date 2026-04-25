@@ -18,7 +18,14 @@ import {
   createAnnotationDecorationPlugin,
   type AnnotationSyncPayload,
 } from './plugins/annotationDecorationPlugin'
-import { aiDiffPluginKey, createAiDiffPlugin, type AiDiffSyncPayload } from './plugins/aiDiffPlugin'
+import {
+  AI_SUGGESTION_ACTION_EVENT,
+  EMPTY_AI_DIFF_PAYLOAD,
+  aiDiffPluginKey,
+  createAiDiffPlugin,
+  type AiDiffSyncPayload,
+  type AiSuggestionActionDetail,
+} from './plugins/aiDiffPlugin'
 import { codeBlockNodeView } from './nodeviews/CodeBlockView'
 import { ProseMirrorEditorProvider } from './prosemirror-context'
 import type { CreateAnnotationIntent } from './plugins/annotations/types'
@@ -26,6 +33,7 @@ import { AiEditBar } from './AiEditBar'
 import { AiDiffReviewBar } from './AiDiffReviewBar'
 import { AiProgressBar } from './AiProgressBar'
 import { AiClarifyCard } from './AiClarifyCard'
+import { createAiSuggestionsFromDocs, mapAiSuggestions } from './aiSuggestions'
 
 const logger = getLogger('notes.editor')
 
@@ -223,13 +231,14 @@ export function NotesEditorShell({
   onContentChangeRef.current = onContentChange
 
   const aiEditStatus = useAiEditStore((s) => s.status)
-  const aiEditDiffHunks = useAiEditStore((s) => s.diffHunks)
+  const aiEditOriginalDocJson = useAiEditStore((s) => s.originalDocJson)
   const aiEditModifiedDocJson = useAiEditStore((s) => s.modifiedDocJson)
   const openBar = useAiEditStore((s) => s.openBar)
 
-  const isAiReviewing = aiEditStatus === 'reviewing'
-  const aiReviewingRef = useRef(false)
-  aiReviewingRef.current = isAiReviewing
+  const isAiSuggestionPreviewing = (aiEditStatus === 'running' || aiEditStatus === 'reviewing') && aiEditModifiedDocJson != null
+  const suppressAutosaveRef = useRef(false)
+  const hasAppliedAiPreviewRef = useRef(false)
+  suppressAutosaveRef.current = isAiSuggestionPreviewing
 
   // Parse initialContent once at mount to avoid the race where the content
   // change tracking effect fires before the content loading effect, which
@@ -293,7 +302,7 @@ export function NotesEditorShell({
 
     if (editorState.doc !== prevDocRef.current) {
       prevDocRef.current = editorState.doc
-      if (!aiReviewingRef.current) {
+      if (!suppressAutosaveRef.current) {
         const serialized = JSON.stringify(editorState.doc.toJSON())
         if (serialized !== lastSerializedContentRef.current) {
           lastSerializedContentRef.current = serialized
@@ -425,43 +434,129 @@ export function NotesEditorShell({
     return () => { unsub?.() }
   }, [])
 
-  // Apply modified doc and diff decorations when entering review mode
-  useEffect(() => {
-    if (!view || !isAiReviewing || !aiEditModifiedDocJson) return
+  const resolveAiSuggestion = useCallback((suggestionId: string, action: 'accept' | 'reject') => {
+    if (!view) return
 
+    const pluginState = aiDiffPluginKey.getState(view.state)
+    const suggestions = pluginState?.payload.suggestions ?? useAiEditStore.getState().suggestions
+    const suggestion = suggestions.find((item) => item.id === suggestionId)
+    if (!suggestion) return
+
+    let tr = view.state.tr
+    let remainingSuggestions = suggestions.filter((item) => item.id !== suggestionId)
+
+    if (action === 'reject') {
+      const originalDocJson = useAiEditStore.getState().originalDocJson
+      if (!originalDocJson) return
+
+      const originalDoc = notesSchema.nodeFromJSON(originalDocJson)
+      tr = tr.replace(
+        suggestion.from,
+        suggestion.to,
+        originalDoc.slice(suggestion.originalFrom, suggestion.originalTo),
+      )
+
+      remainingSuggestions = mapAiSuggestions(remainingSuggestions, tr.mapping)
+    }
+
+    const nextPayload: AiDiffSyncPayload = {
+      suggestions: remainingSuggestions,
+      isReviewing: remainingSuggestions.length > 0,
+      canResolve: true,
+    }
+
+    tr = tr
+      .setMeta(aiDiffPluginKey, nextPayload)
+      .setMeta('addToHistory', false)
+    view.dispatch(tr)
+    useAiEditStore.getState().setSuggestions(remainingSuggestions)
+
+    if (remainingSuggestions.length === 0) {
+      useAiEditStore.getState().acceptAll()
+    }
+  }, [view])
+
+  useEffect(() => {
+    const host = contentRef.current
+    if (!host) return
+
+    const handleSuggestionAction = (event: Event) => {
+      const customEvent = event as CustomEvent<AiSuggestionActionDetail>
+      const { id, action } = customEvent.detail ?? {}
+      if (!id) return
+      resolveAiSuggestion(id, action)
+    }
+
+    host.addEventListener(AI_SUGGESTION_ACTION_EVENT, handleSuggestionAction)
+    return () => {
+      host.removeEventListener(AI_SUGGESTION_ACTION_EVENT, handleSuggestionAction)
+    }
+  }, [resolveAiSuggestion])
+
+  // Apply modified doc and AI suggestion decorations while AI drafts are streaming
+  // and when entering review mode.
+  // This mirrors Tiptap's review flow: keep a previous-doc snapshot, apply the
+  // AI result as the current doc, then review the differences against that snapshot.
+  useEffect(() => {
+    if (!view || !isAiSuggestionPreviewing || !aiEditOriginalDocJson || !aiEditModifiedDocJson) return
+
+    const originalDoc = notesSchema.nodeFromJSON(aiEditOriginalDocJson)
     const modifiedDoc = notesSchema.nodeFromJSON(aiEditModifiedDocJson)
-    let tr = view.state.tr.replaceWith(0, view.state.doc.content.size, modifiedDoc.content)
-    tr = tr.setSelection(TextSelection.atStart(tr.doc)).setMeta('addToHistory', false)
+    const suggestions = createAiSuggestionsFromDocs(originalDoc, modifiedDoc)
+    useAiEditStore.getState().setSuggestions(suggestions)
 
     const diffPayload: AiDiffSyncPayload = {
-      hunks: aiEditDiffHunks.map((h) => ({
-        id: h.id,
-        type: h.type,
-        from: h.from,
-        to: h.to,
-        text: h.text,
-      })),
+      suggestions,
       isReviewing: true,
+      canResolve: aiEditStatus === 'running' || aiEditStatus === 'reviewing',
     }
-    tr = tr.setMeta(aiDiffPluginKey, diffPayload)
+
+    let tr = view.state.tr.setMeta(aiDiffPluginKey, diffPayload).setMeta('addToHistory', false)
+    if (!view.state.doc.eq(modifiedDoc)) {
+      tr = tr.replaceWith(0, view.state.doc.content.size, modifiedDoc.content)
+      tr = tr.setSelection(TextSelection.atStart(tr.doc))
+    }
     view.dispatch(tr)
+    hasAppliedAiPreviewRef.current = true
 
     editableRef.current = false
     view.setProps({ editable: () => false })
-  }, [isAiReviewing, aiEditModifiedDocJson, aiEditDiffHunks, view])
+  }, [isAiSuggestionPreviewing, aiEditOriginalDocJson, aiEditModifiedDocJson, view])
+
+  const restoreAiPreviewSnapshot = useCallback(() => {
+    if (!view || !hasAppliedAiPreviewRef.current) return
+
+    const originalDocJson = useAiEditStore.getState().originalDocJson
+    const originalDoc = originalDocJson ? notesSchema.nodeFromJSON(originalDocJson) : mountDoc
+    let tr = view.state.tr.replaceWith(0, view.state.doc.content.size, originalDoc.content)
+    tr = tr
+      .setSelection(TextSelection.atStart(tr.doc))
+      .setMeta(aiDiffPluginKey, EMPTY_AI_DIFF_PAYLOAD)
+      .setMeta('addToHistory', false)
+    view.dispatch(tr)
+
+    editableRef.current = true
+    hasAppliedAiPreviewRef.current = false
+    view.setProps({ editable: () => true })
+  }, [mountDoc, view])
+
+  useEffect(() => {
+    if (isAiSuggestionPreviewing) return
+    if (aiEditStatus !== 'running' && aiEditStatus !== 'error') return
+    restoreAiPreviewSnapshot()
+  }, [aiEditStatus, isAiSuggestionPreviewing, restoreAiPreviewSnapshot])
 
   // Handle accept / reject resolution
   const aiEditResolution = useAiEditStore((s) => s.resolution)
   useEffect(() => {
     if (!view || aiEditResolution === 'none') return
 
-    const clearPayload: AiDiffSyncPayload = { hunks: [], isReviewing: false }
-
     if (aiEditResolution === 'accepted') {
-      let tr = view.state.tr.setMeta(aiDiffPluginKey, clearPayload).setMeta('addToHistory', false)
+      let tr = view.state.tr.setMeta(aiDiffPluginKey, EMPTY_AI_DIFF_PAYLOAD).setMeta('addToHistory', false)
       view.dispatch(tr)
 
       editableRef.current = true
+      hasAppliedAiPreviewRef.current = false
       view.setProps({ editable: () => true })
 
       const serialized = JSON.stringify(view.state.doc.toJSON())
@@ -470,31 +565,23 @@ export function NotesEditorShell({
     } else if (aiEditResolution === 'rejected') {
       const originalDocJson = useAiEditStore.getState().originalDocJson
       if (originalDocJson) {
-        const originalDoc = notesSchema.nodeFromJSON(originalDocJson)
-        let tr = view.state.tr.replaceWith(0, view.state.doc.content.size, originalDoc.content)
-        tr = tr.setSelection(TextSelection.atStart(tr.doc)).setMeta('addToHistory', false)
-        tr = tr.setMeta(aiDiffPluginKey, clearPayload)
-        view.dispatch(tr)
-
-        editableRef.current = true
-        view.setProps({ editable: () => true })
-
+        restoreAiPreviewSnapshot()
         const serialized = JSON.stringify(view.state.doc.toJSON())
         lastSerializedContentRef.current = serialized
       }
     }
 
     useAiEditStore.setState({ resolution: 'none', originalDocJson: null })
-  }, [aiEditResolution, view])
+  }, [aiEditResolution, restoreAiPreviewSnapshot, view])
 
   // Compute error message for display
   const displayError = useMemo(() => {
     if (!view) return null
-    if (editableRef.current || isAiReviewing) return null
+    if (editableRef.current || isAiSuggestionPreviewing) return null
     const parsed = parseNoteContent(initialContent)
     if (!parsed.ok) return parsed.error.message
     return null
-  }, [view, initialContent, editorState, isAiReviewing])
+  }, [view, initialContent, editorState, isAiSuggestionPreviewing])
 
   const contextValue = useMemo(() => ({
     view,
@@ -502,9 +589,9 @@ export function NotesEditorShell({
     isReadOnly,
     editorError: displayError,
     onCreateAnnotation: handleCreateAnnotation,
-    isAiReviewing,
+    isAiReviewing: isAiSuggestionPreviewing,
     onOpenAiEdit: handleOpenAiEdit,
-  }), [view, editorState, isReadOnly, displayError, handleCreateAnnotation, isAiReviewing, handleOpenAiEdit])
+  }), [view, editorState, isReadOnly, displayError, handleCreateAnnotation, isAiSuggestionPreviewing, handleOpenAiEdit])
 
   return (
     <ProseMirrorEditorProvider value={contextValue}>

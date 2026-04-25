@@ -398,13 +398,15 @@ Annotations domain（已落地）：
 
 取消时 `AbortController.signal` 会 reject pending Promise，确保不会悬挂。
 
-### 10.4 Diff 与 Review
+### 10.4 AI Suggestion Review
 
-1. Agent 完成后 `ai-edit.completed` 携带 `finalMarkdown`
-2. `useAiEditStore` 使用 `diff-match-patch` 计算 `originalMarkdown` 与 `finalMarkdown` 的 diff
-3. 生成 `DiffHunk[]`（insert / delete），每个 hunk 记录文本偏移与内容
-4. `NotesEditorShell` 将 ProseMirror 内容替换为 modified doc，通过 `Decoration.inline`（绿色插入）和 `Decoration.widget`（红色删除 span）渲染 diff
-5. 用户 accept → 保存 modified doc；reject → 恢复 original doc
+1. AI 编辑启动时 `useAiEditStore` 保留编辑前的 `originalDocJson` 快照
+2. Agent 文档工具每次成功写入后推送 `ai-edit.review.draft`，携带当前 `draftMarkdown`
+3. Renderer 将 draft 转为 `modifiedDocJson`；`NotesEditorShell` 参考 Tiptap AI Changes 的 review flow：将 modified doc 作为当前编辑器文档，再用原始 snapshot 生成 live `AiSuggestion[]`
+4. Agent 完成后 `ai-edit.completed` 携带 `finalMarkdown`，同一套 suggestion review 进入可接受/拒绝状态
+5. suggestion 生成优先使用 `prosemirror-changeset`，保留原文 range、新文 range、插入/删除文本与变更类型，避免 markdown 字符 offset 作为权威坐标
+6. `aiDiffPlugin` 通过 `Decoration.inline`（绿色插入）、`Decoration.widget`（红色删除 span 与单条 accept/reject 操作）渲染 suggestion
+7. 用户 accept all → 保存当前 modified doc；reject all → 恢复 original doc；单条 accept/reject → 当前文档中移除或回滚该 suggestion，全部处理完后保存最终文档
 
 ### 10.5 日志体系
 

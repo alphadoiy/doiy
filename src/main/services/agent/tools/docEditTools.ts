@@ -16,6 +16,7 @@ export interface DocEditContext {
   userCommand: string
   emitPlanCreated: (steps: PlanStep[]) => void
   emitPlanStepUpdate: (stepIndex: number, status: PlanStepStatus) => void
+  emitReviewDraft: (draftMarkdown: string) => void
   requestClarification: (req: AiEditClarifyRequest) => Promise<AiEditClarifyResponse>
   sessionPreferences: Map<string, string>
 }
@@ -510,6 +511,9 @@ Requirements:
 
       const failed = results.filter((r) => r.status !== 'applied')
       const lineCount = ctx.workingMarkdown.split('\n').length
+      if (applied > 0) {
+        ctx.emitReviewDraft(ctx.workingMarkdown)
+      }
 
       if (failed.length > 0) {
         logger.warn({
@@ -634,6 +638,7 @@ Use exactly one positioning method. The same search constraints as doc_edit appl
       }
 
       ctx.editLog.push({ tool: 'doc_insert', description: params.description, timestamp: Date.now() })
+      ctx.emitReviewDraft(ctx.workingMarkdown)
 
       const lineCount = ctx.workingMarkdown.split('\n').length
       logger.info({ lineCount, contentLength: params.content.length, method: params.after_text ? 'after_text' : 'at_line' }, 'doc_insert succeeded')
@@ -671,6 +676,7 @@ export function createDocAppendTool(ctx: DocEditContext): AgentTool {
       ctx.workingMarkdown = ctx.workingMarkdown + separator + params.content
 
       ctx.editLog.push({ tool: 'doc_append', description: params.description, timestamp: Date.now() })
+      ctx.emitReviewDraft(ctx.workingMarkdown)
 
       const lineCount = ctx.workingMarkdown.split('\n').length
       logger.info({ lineCount, appendedLength: params.content.length }, 'doc_append succeeded')
@@ -761,6 +767,7 @@ Only use doc_rewrite for full translations or complete content replacement.`,
 
       ctx.workingMarkdown = params.content
       ctx.editLog.push({ tool: 'doc_rewrite', description: params.description, timestamp: Date.now() })
+      ctx.emitReviewDraft(ctx.workingMarkdown)
 
       const newLineCount = ctx.workingMarkdown.split('\n').length
       logger.info({

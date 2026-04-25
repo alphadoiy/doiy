@@ -229,6 +229,11 @@ async function runAgentSession(
       logger.info({ streamId, stepIndex, status }, 'plan.step_update → renderer')
       emitEvent(emit, streamId, 'ai-edit.plan.step_update', { stepIndex, status })
     },
+    emitReviewDraft: (draftMarkdown: string) => {
+      if (session.cancelled) return
+      logger.debug({ streamId, draftLength: draftMarkdown.length }, 'review.draft → renderer')
+      emitEvent(emit, streamId, 'ai-edit.review.draft', { draftMarkdown })
+    },
     requestClarification: (req: AiEditClarifyRequest): Promise<AiEditClarifyResponse> => {
       return new Promise<AiEditClarifyResponse>((resolve, reject) => {
         if (session.cancelled) {

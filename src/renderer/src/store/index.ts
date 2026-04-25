@@ -131,8 +131,8 @@ export {
   useAiEditStore,
   selectAiEditStatus,
   selectAiEditAgentSteps,
-  selectAiEditDiffHunks,
+  selectAiEditSuggestions,
   selectAiEditPendingClarify,
   selectAiEditPlanSteps,
 } from './useAiEditStore'
-export type { DiffHunk } from './useAiEditStore'
+export type { AiSuggestion } from './useAiEditStore'

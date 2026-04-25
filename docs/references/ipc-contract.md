@@ -1451,26 +1451,35 @@ type AiEditStreamEventKind =
   | 'ai-edit.tool.start'
   | 'ai-edit.tool.complete'
   | 'ai-edit.text_delta'
+  | 'ai-edit.review.draft'
   | 'ai-edit.completed'
   | 'ai-edit.error'
-  | 'ai-edit.progress'
   | 'ai-edit.clarify'
+  | 'ai-edit.plan.created'
+  | 'ai-edit.plan.step_update'
 
 type AiEditStreamEvent = {
   streamId: string
-  kind: AiEditStreamEventKind
-  payload: {
-    toolName?: string
-    toolDescription?: string
-    delta?: string
-    finalMarkdown?: string
-    error?: string
-    stage?: AiEditProgressStage
-    progress?: number
-    progressMessage?: string
-    currentStep?: { index: number; total: number; description: string }
-    clarifyRequest?: AiEditClarifyRequest
-  }
+  kind:
+    | 'ai-edit.tool.start'
+    | 'ai-edit.tool.complete'
+    | 'ai-edit.text_delta'
+    | 'ai-edit.review.draft'
+    | 'ai-edit.completed'
+    | 'ai-edit.error'
+    | 'ai-edit.clarify'
+    | 'ai-edit.plan.created'
+    | 'ai-edit.plan.step_update'
+  payload:
+    | { toolName: string }
+    | { toolName: string; toolDescription?: string }
+    | { delta: string }
+    | { draftMarkdown: string }
+    | { finalMarkdown: string }
+    | { error: string }
+    | { clarifyRequest: AiEditClarifyRequest }
+    | { steps: PlanStep[] }
+    | { stepIndex: number; status: PlanStepStatus }
 }
 
 type StartAiEditResult = { streamId: string }
@@ -1568,22 +1577,19 @@ const dispose = window.workbench.onAiEditStreamEvent((event) => {
 | `ai-edit.tool.start` | `toolName` | Agent 开始调用工具 |
 | `ai-edit.tool.complete` | `toolName`, `toolDescription?` | 工具调用完成 |
 | `ai-edit.text_delta` | `delta` | Agent 文本输出增量 |
-| `ai-edit.progress` | `stage`, `progress`, `progressMessage`, `currentStep?` | 进度更新（5 阶段，0-100%） |
+| `ai-edit.review.draft` | `draftMarkdown` | 文档工具成功写入后推送当前 AI draft，Renderer 用原始 snapshot 生成 live suggestions |
 | `ai-edit.clarify` | `clarifyRequest` | Agent 暂停并向用户提问 |
+| `ai-edit.plan.created` | `steps` | Agent 创建编辑计划 |
+| `ai-edit.plan.step_update` | `stepIndex`, `status` | Agent 更新计划步骤状态 |
 | `ai-edit.completed` | `finalMarkdown` | 编辑完成，返回最终 Markdown |
 | `ai-edit.error` | `error` | 编辑失败 |
 
-- 进度阶段（`AiEditProgressStage`）：
-  1. `understanding`（~20%）— 读取文档
-  2. `planning`（~40%）— 意图分析与编辑计划
-  3. `clarifying`（~50%）— 等待用户确认（可选）
-  4. `executing`（65-85%）— 执行编辑操作
-  5. `verifying`（~95%）— 验证结果
-
 - 生命周期约束：
-  - 第一条事件可能为 `tool.start` 或 `progress`
-  - 终点必须为 `completed` 或 `error`
-  - `clarify` 事件会暂停 Agent 执行，直到收到 `ai-edit:clarify-response`
+  - 第一条事件通常为 `ai-edit.tool.start`、`ai-edit.plan.created` 或 `ai-edit.clarify`
+  - 文档工具每次成功写入后，可多次发送 `ai-edit.review.draft`
+  - `ai-edit.plan.step_update` 仅在已有 `ai-edit.plan.created` 后出现
+  - 终点必须为 `ai-edit.completed` 或 `ai-edit.error`
+  - `ai-edit.clarify` 事件会暂停 Agent 执行，直到收到 `ai-edit:clarify-response`
 
 ### Agent 工具集
 
@@ -1606,8 +1612,8 @@ AI Edit Agent 在 session 内使用以下 7 个工具，按强制工作流顺序
 ### Renderer 侧状态
 
 - Store：`useAiEditStore`（`src/renderer/src/store/useAiEditStore.ts`）
-- 状态机：`idle → running → reviewing → (accepted|rejected) → idle`
+- 状态机：`idle → running → reviewing → idle`，其中用户动作通过 `resolution = accepted | rejected` 触发收尾提交/回滚
 - 流事件消费：store `handleStreamEvent` 按 `kind` 分发更新
-- Diff 计算：`diff-match-patch` 库对比 `originalMarkdown` 与 `finalMarkdown`，生成 `DiffHunk[]`
-- 编辑器集成：`NotesEditorShell` 通过 ProseMirror Decoration 渲染 diff（绿色插入 / 红色删除）
+- Review 计算：`NotesEditorShell` 保留 AI 编辑前的 ProseMirror doc snapshot，对比 `originalDocJson` 与 `modifiedDocJson`，通过 `prosemirror-changeset` 生成 `AiSuggestion[]`
+- 编辑器集成：`NotesEditorShell` 将 AI 结果作为当前 ProseMirror doc，`aiDiffPlugin` 通过 Decoration 渲染 suggestion（绿色插入 / 红色删除 / 单条 accept-reject 操作）
 - UI 组件：`AiEditBar`（输入栏）、`AiDiffReviewBar`（accept/reject 栏）、`AiProgressBar`（进度条）、`AiClarifyCard`（询问卡片）

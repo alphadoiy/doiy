@@ -748,6 +748,7 @@ export type AiEditStreamEventKind =
   | 'ai-edit.tool.start'
   | 'ai-edit.tool.complete'
   | 'ai-edit.text_delta'
+  | 'ai-edit.review.draft'
   | 'ai-edit.completed'
   | 'ai-edit.error'
   | 'ai-edit.clarify'
@@ -760,6 +761,7 @@ export type AiEditStreamEventPayloadMap = {
   'ai-edit.tool.start': { toolName: string }
   'ai-edit.tool.complete': { toolName: string; toolDescription?: string }
   'ai-edit.text_delta': { delta: string }
+  'ai-edit.review.draft': { draftMarkdown: string }
   'ai-edit.completed': { finalMarkdown: string }
   'ai-edit.error': { error: string }
   'ai-edit.clarify': { clarifyRequest: AiEditClarifyRequest }

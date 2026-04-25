@@ -1,17 +1,25 @@
 import { create } from 'zustand'
-import { diff_match_patch } from 'diff-match-patch'
 import type { AiEditStreamEvent, AiEditClarifyRequest, PlanStep } from '@/shared/ipc'
 import { pmJsonToMarkdown, plainTextOrMarkdownToPmJson } from '@/shared/editor/config'
+import { areAiSuggestionsEqual } from '../components/notes/editor/aiSuggestions'
 import { getLogger } from '../lib/logger'
 
 const logger = getLogger('ai-edit.store')
 
-export interface DiffHunk {
+function parseMarkdownToDocJson(markdown: string): Record<string, unknown> {
+  const docJsonString = plainTextOrMarkdownToPmJson(markdown)
+  return JSON.parse(docJsonString) as Record<string, unknown>
+}
+
+export interface AiSuggestion {
   id: string
-  type: 'insert' | 'delete'
+  kind: 'insert' | 'delete' | 'replace'
   from: number
   to: number
-  text: string
+  originalFrom: number
+  originalTo: number
+  insertedText: string
+  deletedText: string
 }
 
 interface AgentStep {
@@ -34,9 +42,8 @@ interface AiEditState {
   originalMarkdown: string | null
   mode: 'selection' | 'document'
   selectionRange: { from: number; to: number } | null
-  finalMarkdown: string | null
   modifiedDocJson: Record<string, unknown> | null
-  diffHunks: DiffHunk[]
+  suggestions: AiSuggestion[]
   showBar: boolean
   pendingClarify: AiEditClarifyRequest | null
 }
@@ -46,47 +53,12 @@ interface AiEditActions {
   closeBar: () => void
   startAiEdit: (docJson: Record<string, unknown>, command: string, selectionMarkdown?: string, selectionRange?: { from: number; to: number }) => Promise<void>
   handleStreamEvent: (event: AiEditStreamEvent) => void
+  setSuggestions: (suggestions: AiSuggestion[]) => void
   respondClarify: (selectedOptionId: string, customInput?: string) => Promise<void>
   acceptAll: () => void
   rejectAll: () => void
   cancel: () => void
   reset: () => void
-}
-
-function computeDiffHunks(originalMarkdown: string, finalMarkdown: string): DiffHunk[] {
-  const dmp = new diff_match_patch()
-  const diffs = dmp.diff_main(originalMarkdown, finalMarkdown)
-  dmp.diff_cleanupSemantic(diffs)
-
-  const hunks: DiffHunk[] = []
-
-  let modifiedOffset = 0
-  let hunkIdx = 0
-
-  for (const [op, text] of diffs) {
-    if (op === 0) {
-      modifiedOffset += text.length
-    } else if (op === 1) {
-      hunks.push({
-        id: `hunk-${hunkIdx++}`,
-        type: 'insert',
-        from: modifiedOffset,
-        to: modifiedOffset + text.length,
-        text,
-      })
-      modifiedOffset += text.length
-    } else if (op === -1) {
-      hunks.push({
-        id: `hunk-${hunkIdx++}`,
-        type: 'delete',
-        from: modifiedOffset,
-        to: modifiedOffset,
-        text,
-      })
-    }
-  }
-
-  return hunks
 }
 
 const INITIAL_STATE: AiEditState = {
@@ -100,9 +72,8 @@ const INITIAL_STATE: AiEditState = {
   originalMarkdown: null,
   mode: 'document',
   selectionRange: null,
-  finalMarkdown: null,
   modifiedDocJson: null,
-  diffHunks: [],
+  suggestions: [],
   showBar: false,
   pendingClarify: null,
 }
@@ -250,24 +221,32 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
 
         if (finalMarkdown === originalMarkdown) {
           logger.info({}, 'AI made no changes')
-          set({ ...INITIAL_STATE, showBar: get().showBar })
+          const { originalDocJson, modifiedDocJson } = get()
+          set({
+            ...INITIAL_STATE,
+            resolution: modifiedDocJson && originalDocJson ? 'rejected' : 'none',
+            originalDocJson,
+            showBar: get().showBar,
+          })
           return
         }
 
         try {
-          const modifiedJsonStr = plainTextOrMarkdownToPmJson(finalMarkdown)
-          const modifiedDocJson = JSON.parse(modifiedJsonStr) as Record<string, unknown>
-          const hunks = computeDiffHunks(originalMarkdown, finalMarkdown)
+          const { modifiedDocJson: currentModifiedDocJson } = get()
+          const modifiedDocJson = parseMarkdownToDocJson(finalMarkdown)
+          const nextModifiedDocJsonString = JSON.stringify(modifiedDocJson)
+          const currentModifiedDocJsonString = currentModifiedDocJson ? JSON.stringify(currentModifiedDocJson) : null
 
-          set({
+          set((state) => ({
             status: 'reviewing',
-            finalMarkdown,
-            modifiedDocJson,
-            diffHunks: hunks,
+            modifiedDocJson: nextModifiedDocJsonString === currentModifiedDocJsonString
+              ? state.modifiedDocJson
+              : modifiedDocJson,
+            suggestions: state.suggestions.length > 0 ? [] : state.suggestions,
             pendingClarify: null,
-          })
+          }))
 
-          logger.info({ hunkCount: hunks.length }, 'ai-edit review mode')
+          logger.info({}, 'ai-edit review mode')
         } catch (e) {
           logger.error({ err: e instanceof Error ? e.message : String(e) }, 'failed to parse AI result')
           set({ status: 'error', error: 'Failed to parse AI result' })
@@ -276,12 +255,44 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
       }
       case 'ai-edit.text_delta':
         break
+      case 'ai-edit.review.draft': {
+        const { originalMarkdown, modifiedDocJson: currentModifiedDocJson } = get()
+        const draftMarkdown = event.payload.draftMarkdown
+        if (draftMarkdown === originalMarkdown) {
+          set((state) => {
+            if (state.modifiedDocJson == null && state.suggestions.length === 0) return state
+            return { modifiedDocJson: null, suggestions: [] }
+          })
+          break
+        }
+
+        try {
+          const modifiedDocJson = parseMarkdownToDocJson(draftMarkdown)
+          const nextModifiedDocJsonString = JSON.stringify(modifiedDocJson)
+          const currentModifiedDocJsonString = currentModifiedDocJson ? JSON.stringify(currentModifiedDocJson) : null
+          if (nextModifiedDocJsonString === currentModifiedDocJsonString) break
+
+          set((state) => ({
+            modifiedDocJson,
+            suggestions: state.suggestions.length > 0 ? [] : state.suggestions,
+            pendingClarify: null,
+          }))
+        } catch (e) {
+          logger.warn({ err: e instanceof Error ? e.message : String(e) }, 'failed to parse AI draft result')
+        }
+        break
+      }
       case 'ai-edit.error': {
         logger.error({ error: event.payload.error }, 'stream: ai-edit error')
-        set({ status: 'error', error: event.payload.error, pendingClarify: null })
+        set({ status: 'error', error: event.payload.error, pendingClarify: null, suggestions: [] })
         break
       }
     }
+  },
+
+  setSuggestions: (suggestions) => {
+    if (areAiSuggestionsEqual(get().suggestions, suggestions)) return
+    set({ suggestions })
   },
 
   respondClarify: async (selectedOptionId, customInput) => {
@@ -303,21 +314,32 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
   },
 
   acceptAll: () => {
-    logger.info({}, 'ai-edit accepted')
+    const { streamId, status } = get()
+    logger.info({ streamId, status }, 'ai-edit accepted')
+    if (status === 'running' && streamId) {
+      window.workbench?.cancelAiEdit(streamId)
+    }
     set({ ...INITIAL_STATE, resolution: 'accepted', showBar: false })
   },
 
   rejectAll: () => {
-    const { originalDocJson } = get()
-    logger.info({}, 'ai-edit rejected')
+    const { streamId, status, originalDocJson } = get()
+    logger.info({ streamId, status }, 'ai-edit rejected')
+    if (status === 'running' && streamId) {
+      window.workbench?.cancelAiEdit(streamId)
+    }
     set({ ...INITIAL_STATE, resolution: 'rejected', originalDocJson, showBar: false })
   },
 
   cancel: () => {
-    const { streamId } = get()
+    const { streamId, originalDocJson, modifiedDocJson } = get()
     logger.info({ streamId }, 'ai-edit cancelled by user')
     if (streamId) {
       window.workbench?.cancelAiEdit(streamId)
+    }
+    if (originalDocJson && modifiedDocJson) {
+      set({ ...INITIAL_STATE, resolution: 'rejected', originalDocJson, showBar: get().showBar })
+      return
     }
     set({ ...INITIAL_STATE, showBar: get().showBar })
   },
@@ -326,12 +348,7 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
 }))
 
 export const selectAiEditStatus = (s: AiEditState) => s.status
-export const selectAiEditResolution = (s: AiEditState) => s.resolution
-export const selectAiEditShowBar = (s: AiEditState) => s.showBar
-export const selectAiEditError = (s: AiEditState) => s.error
 export const selectAiEditAgentSteps = (s: AiEditState) => s.agentSteps
-export const selectAiEditDiffHunks = (s: AiEditState) => s.diffHunks
-export const selectAiEditOriginalDocJson = (s: AiEditState) => s.originalDocJson
-export const selectAiEditModifiedDocJson = (s: AiEditState) => s.modifiedDocJson
+export const selectAiEditSuggestions = (s: AiEditState) => s.suggestions
 export const selectAiEditPendingClarify = (s: AiEditState) => s.pendingClarify
 export const selectAiEditPlanSteps = (s: AiEditState) => s.planSteps

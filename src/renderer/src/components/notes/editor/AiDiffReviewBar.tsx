@@ -4,17 +4,19 @@ import { Check, X } from 'lucide-react'
 import {
   useAiEditStore,
   selectAiEditStatus,
-  selectAiEditDiffHunks,
+  selectAiEditSuggestions,
 } from '../../../store'
 
 export function AiDiffReviewBar() {
   const status = useAiEditStore(selectAiEditStatus)
-  const diffHunks = useAiEditStore(selectAiEditDiffHunks)
+  const suggestions = useAiEditStore(selectAiEditSuggestions)
   const acceptAll = useAiEditStore((s) => s.acceptAll)
   const rejectAll = useAiEditStore((s) => s.rejectAll)
 
+  const canResolve = status === 'reviewing' || (status === 'running' && suggestions.length > 0)
+
   useEffect(() => {
-    if (status !== 'reviewing') return
+    if (!canResolve) return
 
     function handleKeyDown(e: KeyboardEvent) {
       if (e.key === 'Escape') {
@@ -28,16 +30,24 @@ export function AiDiffReviewBar() {
 
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [status, acceptAll, rejectAll])
+  }, [canResolve, acceptAll, rejectAll])
 
-  if (status !== 'reviewing') return null
+  if (!canResolve) return null
 
-  const insertCount = diffHunks.filter((h) => h.type === 'insert').length
-  const deleteCount = diffHunks.filter((h) => h.type === 'delete').length
+  let insertCount = 0
+  let deleteCount = 0
+  let replaceCount = 0
+
+  for (const suggestion of suggestions) {
+    if (suggestion.kind === 'insert') insertCount += 1
+    else if (suggestion.kind === 'delete') deleteCount += 1
+    else replaceCount += 1
+  }
 
   const parts: string[] = []
   if (insertCount > 0) parts.push(`${insertCount} 处新增`)
   if (deleteCount > 0) parts.push(`${deleteCount} 处删除`)
+  if (replaceCount > 0) parts.push(`${replaceCount} 处替换`)
   const summary = parts.length > 0 ? `AI 编辑了 ${parts.join('、')}` : 'AI 完成编辑'
 
   return (
