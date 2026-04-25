@@ -52,6 +52,7 @@ interface AiEditActions {
   openBar: () => void
   closeBar: () => void
   startAiEdit: (docJson: Record<string, unknown>, command: string, selectionMarkdown?: string, selectionRange?: { from: number; to: number }) => Promise<void>
+  subscribeStreamEvents: () => (() => void)
   handleStreamEvent: (event: AiEditStreamEvent) => void
   setSuggestions: (suggestions: AiSuggestion[]) => void
   respondClarify: (selectedOptionId: string, customInput?: string) => Promise<void>
@@ -137,6 +138,14 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
       logger.error({ err: msg }, 'startAiEdit error')
       set({ status: 'error', error: msg })
     }
+  },
+
+  subscribeStreamEvents: () => {
+    const api = window.workbench
+    if (!api?.onAiEditStreamEvent) return () => {}
+    return api.onAiEditStreamEvent((event) => {
+      get().handleStreamEvent(event)
+    })
   },
 
   handleStreamEvent: (event) => {

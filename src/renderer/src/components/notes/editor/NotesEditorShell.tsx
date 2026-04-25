@@ -234,6 +234,7 @@ export function NotesEditorShell({
   const aiEditOriginalDocJson = useAiEditStore((s) => s.originalDocJson)
   const aiEditModifiedDocJson = useAiEditStore((s) => s.modifiedDocJson)
   const openBar = useAiEditStore((s) => s.openBar)
+  const subscribeAiEditStreamEvents = useAiEditStore((s) => s.subscribeStreamEvents)
 
   const isAiSuggestionPreviewing = (aiEditStatus === 'running' || aiEditStatus === 'reviewing') && aiEditModifiedDocJson != null
   const suppressAutosaveRef = useRef(false)
@@ -428,11 +429,9 @@ export function NotesEditorShell({
 
   // Subscribe to AI edit stream events
   useEffect(() => {
-    const unsub = window.workbench?.onAiEditStreamEvent((event) => {
-      useAiEditStore.getState().handleStreamEvent(event)
-    })
-    return () => { unsub?.() }
-  }, [])
+    const unsub = subscribeAiEditStreamEvents()
+    return () => { unsub() }
+  }, [subscribeAiEditStreamEvents])
 
   const resolveAiSuggestion = useCallback((suggestionId: string, action: 'accept' | 'reject') => {
     if (!view) return

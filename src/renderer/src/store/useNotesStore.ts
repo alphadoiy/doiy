@@ -26,6 +26,7 @@ interface NotesActions {
   persistCurrentDraft: () => Promise<boolean>
   deleteNote: (id: string) => Promise<void>
   renameNote: (id: string, title: string) => Promise<boolean>
+  listLinkedDocumentNames: (noteId: string) => Promise<string[]>
   clearCurrentNote: () => void
 }
 
@@ -285,6 +286,20 @@ export const useNotesStore = create<NotesState & NotesActions>((set, get) => ({
     }))
 
     return true
+  },
+
+  listLinkedDocumentNames: async (noteId: string) => {
+    try {
+      const result = await window.workbench?.listDocumentsForNote(noteId)
+      if (!result?.ok) {
+        logger.warn({ noteId, error: getErrorMessage(result?.error, 'Failed to list linked documents') }, 'listLinkedDocumentNames failed')
+        return []
+      }
+      return result.data.documents.map((doc) => (doc.originalName?.trim() ? doc.originalName : '未命名'))
+    } catch (error) {
+      logger.error({ noteId, err: (error as Error).message }, 'listLinkedDocumentNames error')
+      return []
+    }
   },
 
   clearCurrentNote: () => {

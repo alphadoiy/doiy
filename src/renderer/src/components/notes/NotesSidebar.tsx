@@ -34,6 +34,7 @@ export default function NotesSidebar({ onSelectNote }: NotesSidebarProps) {
   const createNote = useNotesStore((s) => s.createNote)
   const deleteNote = useNotesStore((s) => s.deleteNote)
   const renameNote = useNotesStore((s) => s.renameNote)
+  const listLinkedDocumentNames = useNotesStore((s) => s.listLinkedDocumentNames)
 
   const folderTree = useKnowledgeDataStore((s) => s.folderTree)
   const loadFolders = useKnowledgeActionsStore((s) => s.loadFolders)
@@ -75,14 +76,7 @@ export default function NotesSidebar({ onSelectNote }: NotesSidebarProps) {
   }
 
   const handleDeleteNote = async (id: string) => {
-    const api = window.workbench
-    let linkedNames: string[] = []
-    if (api) {
-      const linkedRes = await api.listDocumentsForNote(id)
-      if (linkedRes.ok) {
-        linkedNames = linkedRes.data.documents.map((d) => (d.originalName?.trim() ? d.originalName : '未命名'))
-      }
-    }
+    const linkedNames = await listLinkedDocumentNames(id)
     const confirmed = window.confirm(buildDeleteNoteMessage(linkedNames))
     if (!confirmed) return
     await deleteNote(id)
