@@ -18,6 +18,8 @@ function normalizeRequest(request: RuntimeExecRequest): { file: string; args: st
       return { file: process.execPath, args: ['-e', request.content] }
     case 'module':
       return { file: process.execPath, args: ['-m', request.content] }
+    case 'file':
+      return { file: process.execPath, args: [request.content, ...(request.args ?? [])] }
     case 'command': {
       const parts = request.content.trim().split(/\s+/).filter(Boolean)
       if (parts.length === 0) throw new Error('Runtime command is empty')

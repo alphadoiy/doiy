@@ -2,6 +2,7 @@ import fs from 'node:fs/promises'
 import path from 'node:path'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { resolveVenvPython } from './paths'
 
 const execFileAsync = promisify(execFile)
 
@@ -25,18 +26,9 @@ export class BundledPythonManager {
     return path.join(this.userDataDir, 'runtime', 'venvs')
   }
 
+  /** Delegates to the shared {@link resolveVenvPython} utility. */
   getVenvPythonPath(venvPath: string): string {
-    if (process.platform === 'win32') {
-      return path.join(venvPath, 'Scripts', 'python.exe')
-    }
-    return path.join(venvPath, 'bin', 'python3')
-  }
-
-  private getVenvPipPath(venvPath: string): string {
-    if (process.platform === 'win32') {
-      return path.join(venvPath, 'Scripts', 'pip.exe')
-    }
-    return path.join(venvPath, 'bin', 'pip')
+    return resolveVenvPython(venvPath)
   }
 
   async hasBundledPython(): Promise<boolean> {
@@ -53,18 +45,22 @@ export class BundledPythonManager {
     const venvRoot = this.getDefaultVenvRoot()
     const venvPath = path.join(venvRoot, name)
     const bundledPython = this.getExecutablePath()
+    const venvPython = resolveVenvPython(venvPath)
 
     await fs.mkdir(venvRoot, { recursive: true })
 
     try {
-      await fs.access(this.getVenvPythonPath(venvPath))
+      await fs.access(venvPython)
     } catch {
       await execFileAsync(bundledPython, ['-m', 'venv', venvPath], { windowsHide: true })
     }
 
     if (packages && packages.length > 0) {
-      const pip = this.getVenvPipPath(venvPath)
-      await execFileAsync(pip, ['install', '--upgrade', ...packages], { windowsHide: true })
+      // Use `python -m pip` instead of calling the pip binary directly,
+      // consistent with PythonRuntimeProvider.provision().
+      await execFileAsync(venvPython, ['-m', 'pip', 'install', '--upgrade', ...packages], {
+        windowsHide: true,
+      })
     }
 
     return venvPath

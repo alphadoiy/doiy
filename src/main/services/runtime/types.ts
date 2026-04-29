@@ -21,8 +21,9 @@ export type {
 // ── Internal-only types (not exposed over IPC) ─────────────────────────────────
 
 export interface RuntimeExecRequest {
-  mode: 'script' | 'command' | 'module'
+  mode: 'script' | 'command' | 'module' | 'file'
   content: string
+  args?: string[]
   cwd?: string
   env?: Record<string, string>
   timeoutMs?: number

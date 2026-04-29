@@ -12,8 +12,11 @@ import type {
   RuntimeProvider,
 } from '../types'
 import type { BundledPythonManager } from '../BundledPythonManager'
+import { getLogger } from '../../logging/LoggerService'
+import { resolveVenvPython } from '../paths'
 
 const execFileAsync = promisify(execFile)
+const logger = getLogger('runtime.python')
 
 type PythonProviderOptions = {
   customPath?: string
@@ -30,8 +33,23 @@ type CachedDetect = {
 
 const DETECT_CACHE_TTL_MS = 10_000
 
+/**
+ * Name of the marker file written into a venv after packages are successfully
+ * installed.  The file contains the sorted, newline-joined list of package specs
+ * so we can detect when the required set changes.
+ */
+const PROVISION_MARKER = '.provisioned-packages'
+
 function splitCommand(input: string): string[] {
   return input.trim().split(/\s+/).filter(Boolean)
+}
+
+/**
+ * Build the canonical marker content for a list of package specs.
+ * Sorted + joined so the comparison is order-independent.
+ */
+function buildMarkerContent(packages: string[]): string {
+  return [...packages].sort().join('\n')
 }
 
 export class PythonRuntimeProvider implements RuntimeProvider {
@@ -52,11 +70,7 @@ export class PythonRuntimeProvider implements RuntimeProvider {
     }
 
     if (this.options.defaultVenvRoot) {
-      const defaultVenvPython = this.options.bundledManager
-        ? this.options.bundledManager.getVenvPythonPath(path.join(this.options.defaultVenvRoot, 'default'))
-        : (process.platform === 'win32'
-          ? path.join(this.options.defaultVenvRoot, 'default', 'Scripts', 'python.exe')
-          : path.join(this.options.defaultVenvRoot, 'default', 'bin', 'python3'))
+      const defaultVenvPython = resolveVenvPython(path.join(this.options.defaultVenvRoot, 'default'))
       candidates.push({ path: defaultVenvPython, source: 'venv' })
     }
 
@@ -83,21 +97,14 @@ export class PythonRuntimeProvider implements RuntimeProvider {
     return null
   }
 
-  private async resolvePipExecutable(pythonPath: string): Promise<CommandSpec> {
-    try {
-      await execFileAsync(pythonPath, ['-m', 'pip', '--version'], { windowsHide: true })
-      return { file: pythonPath, args: ['-m', 'pip'] }
-    } catch {
-      return { file: pythonPath, args: ['-m', 'ensurepip'] }
-    }
-  }
-
   private buildExecSpec(pythonPath: string, request: RuntimeExecRequest): CommandSpec {
     switch (request.mode) {
       case 'script':
         return { file: pythonPath, args: ['-c', request.content] }
       case 'module':
         return { file: pythonPath, args: ['-m', request.content] }
+      case 'file':
+        return { file: pythonPath, args: [request.content, ...(request.args ?? [])] }
       case 'command': {
         const parts = splitCommand(request.content)
         if (parts.length === 0) throw new Error('Runtime command is empty')
@@ -177,21 +184,51 @@ export class PythonRuntimeProvider implements RuntimeProvider {
       return { success: true, runtimePath: detected.executablePath }
     }
 
-    const defaultRoot = this.options.defaultVenvRoot || path.join(process.cwd(), '.runtime', 'venvs')
-    const venvPath = options?.venvPath || path.join(defaultRoot, 'default')
+    // ── venv strategy ───────────────────────────────────────────────────────
+
+    if (!this.options.defaultVenvRoot && !options?.venvPath) {
+      return { success: false, error: 'Venv strategy requires defaultVenvRoot or explicit venvPath.' }
+    }
+
+    const venvPath = options?.venvPath || path.join(this.options.defaultVenvRoot!, 'default')
+    const venvPython = resolveVenvPython(venvPath)
 
     try {
-      await fs.mkdir(path.dirname(venvPath), { recursive: true })
-      await execFileAsync(detected.executablePath, ['-m', 'venv', venvPath], { windowsHide: true })
+      // Create venv only if it doesn't exist yet (idempotent)
+      let venvExists = false
+      try {
+        await fs.access(venvPython)
+        venvExists = true
+      } catch { /* venv does not exist */ }
 
-      const pipCommand = await this.resolvePipExecutable(detected.executablePath)
-      if (pipCommand.args[0] === '-m' && pipCommand.args[1] === 'ensurepip') {
-        await execFileAsync(pipCommand.file, pipCommand.args, { windowsHide: true })
+      if (!venvExists) {
+        logger.info({ venvPath }, 'creating python venv')
+        await fs.mkdir(path.dirname(venvPath), { recursive: true })
+        await execFileAsync(detected.executablePath, ['-m', 'venv', venvPath], { windowsHide: true })
       }
 
+      // Install packages — skip if already provisioned with the same set
       if (options?.packages?.length) {
-        const pipArgs = ['-m', 'pip', 'install', '--upgrade', ...options.packages]
-        await execFileAsync(detected.executablePath, pipArgs, { windowsHide: true })
+        const markerPath = path.join(venvPath, PROVISION_MARKER)
+        const expectedMarker = buildMarkerContent(options.packages)
+
+        let alreadyProvisioned = false
+        try {
+          const existing = await fs.readFile(markerPath, 'utf-8')
+          alreadyProvisioned = existing.trim() === expectedMarker
+        } catch { /* marker doesn't exist yet */ }
+
+        if (alreadyProvisioned) {
+          logger.info({ venvPath }, 'venv packages already provisioned, skipping pip install')
+        } else {
+          logger.info({ venvPath, packages: options.packages }, 'installing packages into venv')
+          const pipArgs = ['-m', 'pip', 'install', '--upgrade', ...options.packages]
+          await execFileAsync(venvPython, pipArgs, {
+            windowsHide: true,
+            timeout: 120_000,
+          })
+          await fs.writeFile(markerPath, expectedMarker, 'utf-8')
+        }
       }
 
       // Invalidate detect cache after provision
@@ -199,6 +236,7 @@ export class PythonRuntimeProvider implements RuntimeProvider {
       return { success: true, runtimePath: venvPath }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
+      logger.warn({ venvPath, message }, 'python venv provision failed')
       return { success: false, error: message }
     }
   }
