@@ -7,8 +7,10 @@ import { initDatabase, closeDatabase } from './services/database'
 import { initFileStorage } from './services/files'
 import { ensureDefaultFolders } from './services/knowledge'
 import { enqueuePendingThumbnails, initThumbnailService } from './services/thumbnail'
+import { initWikiStorage } from './services/wiki'
 import { initAgentServices, stopAgentServices } from './services/agent'
 import { stopChatServices } from './services/chat'
+import { initRuntimeServices, stopRuntimeServices } from './services/runtime'
 import { initWorkers, markWorkersStopping, stopWorkers } from './workers/WorkerManager'
 let isQuitting = false
 
@@ -34,7 +36,9 @@ app.whenReady().then(() => {
   // Initialize database and file storage
   initDatabase(app)
   initFileStorage(app)
+  initWikiStorage(app)
   initThumbnailService(app)
+  initRuntimeServices(app)
   initAgentServices(app)
   initWorkers(app)
   ensureDefaultFolders()
@@ -71,5 +75,6 @@ app.on('will-quit', () => {
   stopWorkers()
   stopAgentServices()
   stopChatServices()
+  void stopRuntimeServices()
   closeDatabase()
 })

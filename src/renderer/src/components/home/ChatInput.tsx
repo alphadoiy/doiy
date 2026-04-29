@@ -5,7 +5,6 @@ import {
   ChevronDown,
 } from "lucide-react";
 import RichInput from "../ui/RichInput";
-import ModeSelector from "../chat/ModeSelector";
 
 // ── Style constants ──────────────────────────────────────────────────────────
 
@@ -40,7 +39,6 @@ export default function ChatInput({ onSubmit }: ChatInputProps) {
       className="w-full max-w-[740px] bg-white/55 dark:bg-white/[0.06] backdrop-blur-[20px] backdrop-saturate-[130%] border border-black/[0.08] dark:border-white/10 rounded-[22px] shadow-[0_2px_8px_rgba(0,0,0,0.02),0_8px_32px_rgba(0,0,0,0.04)] dark:shadow-[0_2px_8px_rgba(0,0,0,0.1),0_8px_32px_rgba(0,0,0,0.12)] transition-[border-color,box-shadow] duration-200 focus-within:border-black/[0.14] dark:focus-within:border-white/[0.18] focus-within:shadow-[0_2px_8px_rgba(0,0,0,0.03),0_12px_40px_rgba(0,0,0,0.05)] dark:focus-within:shadow-[0_2px_8px_rgba(0,0,0,0.12),0_12px_40px_rgba(0,0,0,0.16)]"
       toolbarLeft={
         <>
-          <ModeSelector size="md" />
           <button type="button" className={CHIP_CLS}>
             <Globe size={14} strokeWidth={1.8} />
             <span>DS 快速</span>

@@ -292,6 +292,8 @@ export class ChatStreamService {
       streamId,
       sessionId: session.id,
       model: requestedModel,
+      mode: input.mode ?? 'default',
+      wikiWriteback: input.wikiWriteback !== false,
       messageLength: message.length,
       clientViewId: input.clientViewId,
     }, 'stream started')
@@ -303,7 +305,8 @@ export class ChatStreamService {
     })
 
     const mode: ChatPipelineMode = input.mode ?? 'default'
-    void this.runModelStream(active, session.id, contextMessages, requestedModel, mode)
+    const wikiWriteback = input.wikiWriteback !== false
+    void this.runModelStream(active, session.id, contextMessages, requestedModel, mode, wikiWriteback)
 
     return {
       streamId,
@@ -343,6 +346,7 @@ export class ChatStreamService {
     contextMessages: ChatModelMessage[],
     requestedModel: string,
     mode: ChatPipelineMode,
+    wikiWriteback: boolean,
   ): Promise<void> {
     try {
       const modelId = requestedModel
@@ -352,6 +356,7 @@ export class ChatStreamService {
         sessionId,
         model: modelId,
         mode,
+        wikiWriteback,
         messageCount: contextMessages.length,
         messages: toLoggableModelMessages(contextMessages),
       }, 'model request')
@@ -363,6 +368,7 @@ export class ChatStreamService {
         contextMessages,
         modelId,
         runId,
+        wikiWriteback,
         abortSignal: active.controller.signal,
         onEvent: (event) => {
           if (active.cancelled) return

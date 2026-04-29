@@ -9,6 +9,7 @@ import { registerSettingsHandlers } from './handlers/settings'
 import { registerAgentHandlers } from './handlers/agent'
 import { registerChatHandlers } from './handlers/chat'
 import { registerAiEditHandlers } from './handlers/aiEdit'
+import { registerRuntimeHandlers } from './handlers/runtime'
 
 export function registerIpc(ipcMain: IpcMain, app: App): void {
   registerWindowHandlers(ipcMain, app)
@@ -20,5 +21,6 @@ export function registerIpc(ipcMain: IpcMain, app: App): void {
   registerSettingsHandlers(ipcMain, app)
   registerAgentHandlers(ipcMain)
   registerChatHandlers(ipcMain, app)
+  registerRuntimeHandlers(ipcMain)
   registerAiEditHandlers(ipcMain, app)
 }

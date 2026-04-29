@@ -1,7 +1,7 @@
 # IPC Contract（当前实现）
 
-版本：v0.12  
-更新时间：2026-04-19
+版本：v0.13  
+更新时间：2026-04-29
 
 ## 通用约定
 
@@ -961,6 +961,202 @@ const res = await window.workbench.saveProviderSettings({
 
 ---
 
+## Runtime 相关（v0.13 新增）
+
+面向多运行时（Node / Python / 后续扩展）的状态探测、健康检查、provision 与状态推送能力。
+
+### 数据类型
+
+```ts
+type RuntimeCapability =
+  | 'node.core'
+  | 'python.core'
+  | 'python.ml'
+  | 'python.ocr'
+  | 'python.science'
+  | 'java.core'
+  | 'java.tika'
+  | string
+
+type RuntimeSource = 'system' | 'bundled' | 'conda' | 'venv' | 'custom'
+
+type RuntimeDetectResult = {
+  available: boolean
+  version?: string
+  executablePath?: string
+  source?: RuntimeSource
+  error?: string
+}
+
+type RuntimeHealthCheckResult = {
+  healthy: boolean
+  latencyMs: number
+  version?: string
+  capabilities: RuntimeCapability[]
+  error?: string
+}
+
+type RuntimeProvisionOptions = {
+  strategy: 'bundled' | 'system' | 'venv'
+  packages?: string[]
+  venvPath?: string
+}
+
+type RuntimeProvisionResult = {
+  success: boolean
+  runtimePath?: string
+  error?: string
+}
+
+type RuntimeStatusSnapshot = {
+  id: string
+  displayName: string
+  capabilities: RuntimeCapability[]
+  detect: RuntimeDetectResult
+  health?: RuntimeHealthCheckResult
+}
+
+type RuntimeStatusChangedPayload = {
+  runtimes: RuntimeStatusSnapshot[]
+  updatedAt: number
+}
+```
+
+### runtime:get-status
+
+- 请求：无
+- 示例调用：
+```ts
+const res = await window.workbench.getRuntimeStatus()
+```
+- 成功返回：
+```ts
+IpcResponse<{
+  runtimes: RuntimeStatusSnapshot[]
+}>
+```
+- 行为：
+  - 返回当前已注册 runtime provider 的状态快照
+  - handler 内会自动注册当前 renderer 对 `runtime:status-changed` 的订阅
+- 失败错误码：
+  - `RUNTIME_GET_STATUS_FAILED`
+- 处理位置：`src/main/ipc/handlers/runtime.ts`
+
+### runtime:detect
+
+- 请求：
+```ts
+{ runtimeId: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.detectRuntime('python')
+```
+- 成功返回：
+```ts
+IpcResponse<{
+  runtime: RuntimeStatusSnapshot
+}>
+```
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `RUNTIME_DETECT_FAILED`
+- 处理位置：`src/main/ipc/handlers/runtime.ts`
+
+### runtime:health-check
+
+- 请求：
+```ts
+{ runtimeId: string }
+```
+- 示例调用：
+```ts
+const res = await window.workbench.healthCheckRuntime('python')
+```
+- 成功返回：
+```ts
+IpcResponse<{
+  health: RuntimeHealthCheckResult
+}>
+```
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `RUNTIME_HEALTH_CHECK_FAILED`
+- 处理位置：`src/main/ipc/handlers/runtime.ts`
+
+### runtime:provision
+
+- 请求：
+```ts
+{
+  runtimeId: string
+  options: {
+    strategy: 'bundled' | 'system' | 'venv'
+    packages?: string[]
+    venvPath?: string
+  }
+}
+```
+- 示例调用：
+```ts
+const res = await window.workbench.provisionRuntime({
+  runtimeId: 'python',
+  options: {
+    strategy: 'bundled',
+    packages: ['numpy', 'pandas'],
+    venvPath: '/path/to/venv',
+  },
+})
+```
+- 成功返回：
+```ts
+IpcResponse<{
+  result: RuntimeProvisionResult
+}>
+```
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `RUNTIME_PROVISION_FAILED`
+- 处理位置：`src/main/ipc/handlers/runtime.ts`
+
+### runtime:status-changed（主进程推送事件）
+
+- 类型：事件推送
+- 方向：Main -> Renderer
+- 订阅方式：
+```ts
+const dispose = window.workbench.onRuntimeStatusChanged((payload) => {
+  console.log(payload.updatedAt, payload.runtimes)
+})
+```
+- payload：
+```ts
+{
+  runtimes: RuntimeStatusSnapshot[]
+  updatedAt: number
+}
+```
+- 行为：
+  - 主进程 `HealthCheckScheduler` 周期执行后发布状态更新
+  - 无显式订阅者时广播到全部窗口；有订阅者时定向推送到订阅 renderer
+- 用途：
+  - Renderer 通过事件驱动同步 runtime 状态，避免轮询
+
+### Preload 暴露 API
+
+```ts
+window.workbench.getRuntimeStatus(): Promise<IpcResponse<{ runtimes: RuntimeStatusSnapshot[] }>>
+window.workbench.detectRuntime(runtimeId: string): Promise<IpcResponse<{ runtime: RuntimeStatusSnapshot }>>
+window.workbench.healthCheckRuntime(runtimeId: string): Promise<IpcResponse<{ health: RuntimeHealthCheckResult }>>
+window.workbench.provisionRuntime(input: {
+  runtimeId: string
+  options: RuntimeProvisionOptions
+}): Promise<IpcResponse<{ result: RuntimeProvisionResult }>>
+window.workbench.onRuntimeStatusChanged(
+  listener: (payload: RuntimeStatusChangedPayload) => void,
+): () => void
+```
+
 ## 备注
 
 - Notes 功能于 v0.5 新增，提供独立笔记域能力
@@ -984,7 +1180,8 @@ const res = await window.workbench.saveProviderSettings({
   sessionId?: string
   message: string
   model?: string
-  mode?: ChatPipelineMode  // 'default' | 'knowledge'，缺省为 'default'
+  mode?: ChatPipelineMode  // 'default' | 'knowledge' | 'wiki'，缺省为 'default'
+  wikiWriteback?: boolean   // 仅 wiki 模式生效，缺省为 true
   clientViewId?: string
 }
 ```
@@ -995,6 +1192,10 @@ const res = await window.workbench.saveProviderSettings({
   - `mode` 字段控制前置检索行为（Pipeline Mode Routing）：
     - `'default'`：`skipKnowledgeRetrieval=true`，纯 Agent 对话，不注入知识上下文，保留完整上下文窗口
     - `'knowledge'`：`skipKnowledgeRetrieval=false`，运行 HybridSearch 预检索，将 top-K chunk 上下文注入 prompt
+    - `'wiki'`：进入 Wiki Pipeline，执行跨文档综合、结构化回答与可选写回
+  - `wikiWriteback` 仅在 `mode='wiki'` 时生效：
+    - `true`：查询完成后允许写回 wiki/insight 存储链路
+    - `false`：只回答不写回
   - Pipeline 通过 `PipelineRegistry` 注册/解析，新增模式只需扩展 `ChatPipelineMode` 联合类型并注册对应 pipeline
 
 ### chat:stream-event

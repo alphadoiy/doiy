@@ -17,7 +17,7 @@ export function initAgentServices(app: App): void {
   initRetrievalServices(app)
   const queue = new AgentJobQueue(2)
   queryEngine = new AgentQueryEngine(app, getHybridSearchService())
-  orchestrator = new AgentOrchestrator(queue, queryEngine, getIngestPipelineService())
+  orchestrator = new AgentOrchestrator(app, queue, queryEngine, getIngestPipelineService())
   orchestrator.recoverPersistedJobs()
   scheduler = new AgentScheduler(orchestrator)
   scheduler.start()

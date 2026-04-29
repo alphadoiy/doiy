@@ -9,10 +9,17 @@ import { createNoteReadTool } from './noteReadTool'
 import { createNoteWriteTool } from './noteWriteTool'
 import { createKnowledgeCreateTool } from './knowledgeCreateTool'
 import { createShellTool } from './shellTool'
+import { createWikiListTool } from './wikiListTool'
+import { createWikiReadTool } from './wikiReadTool'
+import { createWikiWriteTool } from './wikiWriteTool'
 
 export type BuildAgentToolsOptions = {
   enableWriteTools?: boolean
   getSearchService?: () => HybridSearchService
+}
+
+export interface BuildWikiToolsOptions {
+  allowWrite?: boolean
 }
 
 /**
@@ -45,6 +52,19 @@ export function buildAgentTools(roots: string[], options?: BuildAgentToolsOption
   return tools
 }
 
+export function buildWikiTools(options?: BuildWikiToolsOptions): AgentTool[] {
+  const tools: AgentTool[] = [
+    createWikiListTool(),
+    createWikiReadTool(),
+  ]
+
+  if (options?.allowWrite) {
+    tools.push(createWikiWriteTool())
+  }
+
+  return tools
+}
+
 export { createReadTool } from './readTool'
 export { createGlobTool } from './globTool'
 export { createRgTool } from './rgTool'
@@ -54,3 +74,6 @@ export { createNoteReadTool } from './noteReadTool'
 export { createNoteWriteTool } from './noteWriteTool'
 export { createKnowledgeCreateTool } from './knowledgeCreateTool'
 export { createShellTool } from './shellTool'
+export { createWikiListTool } from './wikiListTool'
+export { createWikiReadTool } from './wikiReadTool'
+export { createWikiWriteTool } from './wikiWriteTool'

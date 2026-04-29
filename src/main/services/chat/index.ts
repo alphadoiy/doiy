@@ -3,7 +3,7 @@ import type { ChatStreamEvent } from '@/shared/ipc'
 import { ChatMessageService } from './ChatMessageService'
 import { ChatSessionService } from './ChatSessionService'
 import { ChatStreamService } from './ChatStreamService'
-import { getAgentQueryEngine } from '../agent'
+import { getAgentQueryEngine, getAgentOrchestrator } from '../agent'
 import { initPipelines } from './pipelines'
 
 let sessionService: ChatSessionService | null = null
@@ -36,7 +36,7 @@ export function initChatServices(app: App, emitEvent: (event: ChatStreamEvent) =
   if (streamService) return
   ensureSessionService()
   ensureMessageService()
-  initPipelines(getAgentQueryEngine())
+  initPipelines(app, getAgentQueryEngine(), getAgentOrchestrator())
   streamService = new ChatStreamService(app, emitEvent)
 }
 

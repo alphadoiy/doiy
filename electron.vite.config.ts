@@ -21,7 +21,6 @@ export default defineConfig({
         input: {
           index: path.resolve(__dirname, "src/main/index.ts"),
           "workers/agent-worker": path.resolve(__dirname, "src/main/workers/agent-worker.ts"),
-          "workers/ingest-worker": path.resolve(__dirname, "src/main/workers/ingest-worker.ts"),
         },
         output: {
           entryFileNames: "[name].js",

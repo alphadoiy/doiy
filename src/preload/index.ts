@@ -27,7 +27,6 @@ import type {
   CancelAiEditResult,
   CancelChatStreamInput,
   CancelChatStreamResult,
-  ChatModelSettings,
   ChatModelSettingsResult,
   ChatStreamEvent,
   CreateAnnotationFromSelectionInput,
@@ -61,6 +60,12 @@ import type {
   RenameChatSessionInput,
   RenameChatSessionResult,
   ReanchorNoteInput,
+  RuntimeDetectSingleResult,
+  RuntimeHealthSingleResult,
+  RuntimeProvisionInput,
+  RuntimeProvisionSingleResult,
+  RuntimeStatusChangedPayload,
+  RuntimeStatusListResult,
   SaveChatModelSettingsResult,
   SaveEmbeddingSettingsResult,
   SaveProviderSettingsResult,
@@ -301,6 +306,25 @@ const api: WorkbenchApi = {
     const handler = (_event: Electron.IpcRendererEvent, payload: AgentStreamEvent) => listener(payload)
     ipcRenderer.on(IPC_CHANNELS.agentQueryStreamEvent, handler)
     return () => ipcRenderer.removeListener(IPC_CHANNELS.agentQueryStreamEvent, handler)
+  },
+
+  // Runtime API
+  getRuntimeStatus: (): Promise<IpcResponse<RuntimeStatusListResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.runtimeGetStatus),
+  detectRuntime: (runtimeId: string): Promise<IpcResponse<RuntimeDetectSingleResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.runtimeDetect, { runtimeId }),
+  healthCheckRuntime: (runtimeId: string): Promise<IpcResponse<RuntimeHealthSingleResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.runtimeHealthCheck, { runtimeId }),
+  provisionRuntime: (input: RuntimeProvisionInput): Promise<IpcResponse<RuntimeProvisionSingleResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.runtimeProvision, input),
+  onRuntimeStatusChanged: (listener: (payload: RuntimeStatusChangedPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: RuntimeStatusChangedPayload) => {
+      listener(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.runtimeStatusChanged, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.runtimeStatusChanged, handler)
+    }
   },
 
   // AI Edit API

@@ -1,5 +1,6 @@
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
+import type { App } from 'electron'
 import { AgentJobQueue } from './AgentJobQueue'
 import { AgentQueryEngine } from './AgentQueryEngine'
 import type { IngestPipelineService } from '../retrieval/IngestPipelineService'
@@ -7,6 +8,7 @@ import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/
 import { appendLogLine, finishRun, markRunningRunsInterrupted, startRun } from './AgentRunLogger'
 import { AgentIdempotencyRepository } from './repository/AgentIdempotencyRepository'
 import { AgentJobRepository } from './repository/AgentJobRepository'
+import { WikiCompilerService } from '../wiki'
 import { getLogger } from '../logging/LoggerService'
 import type {
   AgentJob,
@@ -17,6 +19,8 @@ import type {
   AgentTaskType,
   ListAgentJobsInput,
   StartAgentJobInput,
+  WikiCompileJobPayload,
+  WikiPersistInsightJobPayload,
 } from './types'
 
 type AgentEngineEvent = {
@@ -39,6 +43,76 @@ type OrchestratorEvents = {
   queryStreamUpdate: (payload: AgentQueryStreamUpdate) => void
 }
 
+function getStringField(payload: Record<string, unknown>, key: string): string | undefined {
+  const value = payload[key]
+  return typeof value === 'string' ? value : undefined
+}
+
+function resolveSourceId(payload: WikiCompileJobPayload): string | undefined {
+  if (typeof payload.sourceId === 'string' && payload.sourceId.trim()) return payload.sourceId
+  if (typeof payload.documentId === 'string' && payload.documentId.trim()) return payload.documentId
+  return undefined
+}
+
+function normalizeWikiSourceSnapshot(payload: WikiCompileJobPayload): WikiCompileJobPayload['sourceSnapshot'] | undefined {
+  const snapshot = payload.sourceSnapshot
+  if (!snapshot || typeof snapshot !== 'object') return undefined
+  if (typeof snapshot.sourceId !== 'string') return undefined
+  if (typeof snapshot.sourceName !== 'string') return undefined
+  if (typeof snapshot.fileType !== 'string') return undefined
+  if (typeof snapshot.text !== 'string') return undefined
+  if (typeof snapshot.contentHash !== 'string') return undefined
+  if (typeof snapshot.skipped !== 'boolean') return undefined
+  if (snapshot.skipReason !== undefined && typeof snapshot.skipReason !== 'string') return undefined
+  return {
+    sourceId: snapshot.sourceId,
+    sourceName: snapshot.sourceName,
+    fileType: snapshot.fileType,
+    text: snapshot.text,
+    contentHash: snapshot.contentHash,
+    skipped: snapshot.skipped,
+    skipReason: snapshot.skipReason,
+  }
+}
+
+function normalizeWikiCompilePayload(payload: Record<string, unknown>): {
+  sourceId?: string
+  contentHash?: string
+  trigger?: string
+  sourceRunId?: string
+  modelId?: string
+  sourceSnapshot?: WikiCompileJobPayload['sourceSnapshot']
+} {
+  const wikiPayload = payload as WikiCompileJobPayload
+  return {
+    sourceId: resolveSourceId(wikiPayload),
+    contentHash: getStringField(payload, 'contentHash'),
+    trigger: getStringField(payload, 'trigger'),
+    sourceRunId: getStringField(payload, 'sourceRunId'),
+    modelId: getStringField(payload, 'modelId'),
+    sourceSnapshot: normalizeWikiSourceSnapshot(wikiPayload),
+  }
+}
+
+function normalizeWikiPersistInsightPayload(payload: Record<string, unknown>): {
+  question: string
+  answer: string
+  trigger?: string
+  sourceRunId?: string
+  modelId?: string
+} {
+  const wikiPayload = payload as WikiPersistInsightJobPayload
+  const question = String(wikiPayload.question ?? wikiPayload.topic ?? '').trim()
+  const answer = String(wikiPayload.answer ?? wikiPayload.answerSummary ?? '').trim()
+  return {
+    question,
+    answer,
+    trigger: getStringField(payload, 'trigger'),
+    sourceRunId: getStringField(payload, 'sourceRunId'),
+    modelId: getStringField(payload, 'modelId'),
+  }
+}
+
 export class AgentOrchestrator {
   private readonly queue: AgentJobQueue
   private readonly queryEngine: AgentQueryEngine
@@ -48,11 +122,13 @@ export class AgentOrchestrator {
   private readonly idempotencyRepo = new AgentIdempotencyRepository()
   private readonly runAbortControllers = new Map<string, AbortController>()
   private readonly logger = getLogger('agent.orchestrator')
+  private readonly wikiCompiler: WikiCompilerService
 
-  constructor(queue: AgentJobQueue, queryEngine: AgentQueryEngine, ingestPipeline: IngestPipelineService) {
+  constructor(app: App, queue: AgentJobQueue, queryEngine: AgentQueryEngine, ingestPipeline: IngestPipelineService) {
     this.queue = queue
     this.queryEngine = queryEngine
     this.ingestPipeline = ingestPipeline
+    this.wikiCompiler = new WikiCompilerService(app)
 
     this.queue.setWorker((job) => this.handleJob(job))
     this.queue.onStatusChanged((job) => {
@@ -208,7 +284,7 @@ export class AgentOrchestrator {
     this.jobRepo.upsert(job)
 
     try {
-      const result = await this.executeByTaskType(job.id, job.taskType, job.payload, run.runId, abortController.signal, (update) => {
+      const result = await this.executeByTaskType(job.id, job.taskType, job.payload, run.runId, job.traceId, abortController.signal, (update) => {
         this.emitQueryStreamUpdate({
           jobId: job.id,
           runId: run.runId,
@@ -270,6 +346,7 @@ export class AgentOrchestrator {
     taskType: AgentTaskType,
     payload: Record<string, unknown>,
     runId: string,
+    traceId: string,
     abortSignal?: AbortSignal,
     onEvent?: (event: AgentEngineEvent) => void,
   ): Promise<Record<string, unknown>> {
@@ -304,6 +381,56 @@ export class AgentOrchestrator {
         return { message: 'Write assistant placeholder executed.' }
       case 'verification':
         return { verdict: 'PARTIAL', message: 'Verification agent placeholder executed.' }
+      case 'wiki_compile': {
+        const normalized = normalizeWikiCompilePayload(payload)
+        if (!normalized.sourceId) {
+          return {
+            status: 'skipped',
+            message: 'Missing sourceId',
+            indexUpdated: false,
+            errorCode: 'WIKI_SOURCE_ID_REQUIRED',
+          }
+        }
+
+        const result = await this.wikiCompiler.compileSource({
+          sourceId: normalized.sourceId,
+          jobId,
+          traceId,
+          contentHash: normalized.contentHash,
+          trigger: normalized.trigger,
+          sourceRunId: normalized.sourceRunId,
+          modelId: normalized.modelId,
+          sourceSnapshot: normalized.sourceSnapshot,
+          runId,
+          abortSignal,
+          onEvent,
+        })
+        return result as unknown as Record<string, unknown>
+      }
+      case 'wiki_persist_insight': {
+        const normalized = normalizeWikiPersistInsightPayload(payload)
+        if (!normalized.question || !normalized.answer) {
+          return {
+            status: 'skipped',
+            message: 'Missing question or answer',
+            indexUpdated: false,
+            errorCode: 'WIKI_WRITEBACK_INPUT_REQUIRED',
+          }
+        }
+        const result = await this.wikiCompiler.persistInsight({
+          question: normalized.question,
+          answer: normalized.answer,
+          jobId,
+          traceId,
+          trigger: normalized.trigger,
+          sourceRunId: normalized.sourceRunId,
+          modelId: normalized.modelId,
+          runId,
+          abortSignal,
+          onEvent,
+        })
+        return result as unknown as Record<string, unknown>
+      }
       case 'rebuild_index':
         {
           const { getAllDocuments } = await import('../knowledge')

@@ -6,6 +6,8 @@ export type AgentTaskType =
   | 'write'
   | 'verification'
   | 'rebuild_index'
+  | 'wiki_compile'
+  | 'wiki_persist_insight'
 
 export type AgentTaskStatus =
   | 'queued'
@@ -95,6 +97,34 @@ export interface ListAgentJobsInput {
   status?: AgentTaskStatus
   taskType?: AgentTaskType
   limit?: number
+}
+
+export interface WikiCompileJobPayload {
+  sourceId?: string
+  documentId?: string
+  contentHash?: string
+  trigger?: string
+  sourceRunId?: string
+  modelId?: string
+  sourceSnapshot?: {
+    sourceId: string
+    sourceName: string
+    fileType: string
+    text: string
+    contentHash: string
+    skipped: boolean
+    skipReason?: string
+  }
+}
+
+export interface WikiPersistInsightJobPayload {
+  question?: string
+  topic?: string
+  answer?: string
+  answerSummary?: string
+  trigger?: string
+  sourceRunId?: string
+  modelId?: string
 }
 
 export interface AgentJobResult {

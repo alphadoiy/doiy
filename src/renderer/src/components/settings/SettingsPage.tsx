@@ -17,6 +17,7 @@ import {
   useSettingsStore,
 } from '../../store/useSettingsStore'
 
+
 function formatSavedAt(timestamp: number | null): string {
   if (!timestamp) return ''
   return new Intl.DateTimeFormat('zh-CN', {
@@ -33,6 +34,8 @@ function tokenStatus(tokenInput: string, hasToken: boolean, label: string): stri
       ? `已保存 ${label}，留空则保持不变`
       : `尚未保存 ${label}`
 }
+
+
 
 export default function SettingsPage() {
   const [showToken, setShowToken] = useState(false)
@@ -60,7 +63,6 @@ export default function SettingsPage() {
   const setEmbeddingTokenInput = useSettingsStore((s) => s.setEmbeddingTokenInput)
   const setEmbeddingDimensions = useSettingsStore((s) => s.setEmbeddingDimensions)
   const save = useSettingsStore((s) => s.save)
-
   useEffect(() => {
     void load()
   }, [load])
@@ -76,6 +78,7 @@ export default function SettingsPage() {
         </div>
 
         <div className="grid gap-6 lg:grid-cols-2">
+
           <section className="rounded-2xl border border-[var(--outline-variant)] bg-[var(--surface-container)] p-6 shadow-[0_10px_30px_rgba(0,0,0,0.04)]">
             <div className="mb-5">
               <h2 className="text-base font-semibold text-[var(--on-surface)]">生成模型</h2>

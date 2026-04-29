@@ -1,5 +1,67 @@
 export type SupportedFileType = 'pdf' | 'md' | 'note' | 'web'
 
+export type RuntimeCapability =
+  | 'node.core'
+  | 'python.core'
+  | 'python.ml'
+  | 'python.ocr'
+  | 'python.science'
+  | 'java.core'
+  | 'java.tika'
+  | string
+
+export type RuntimeSource = 'system' | 'bundled' | 'conda' | 'venv' | 'custom'
+
+export interface RuntimeDetectResult {
+  available: boolean
+  version?: string
+  executablePath?: string
+  source?: RuntimeSource
+  error?: string
+}
+
+export interface RuntimeProvisionOptions {
+  strategy: 'bundled' | 'system' | 'venv'
+  packages?: string[]
+  venvPath?: string
+}
+
+export interface RuntimeProvisionResult {
+  success: boolean
+  runtimePath?: string
+  error?: string
+}
+
+export interface RuntimeHealthCheckResult {
+  healthy: boolean
+  latencyMs: number
+  version?: string
+  capabilities: RuntimeCapability[]
+  error?: string
+}
+
+export interface RuntimeStatusSnapshot {
+  id: string
+  displayName: string
+  capabilities: RuntimeCapability[]
+  detect: RuntimeDetectResult
+  health?: RuntimeHealthCheckResult
+}
+
+export interface RuntimeProvisionInput {
+  runtimeId: string
+  options: RuntimeProvisionOptions
+}
+
+export type RuntimeStatusListResult = { runtimes: RuntimeStatusSnapshot[] }
+export type RuntimeDetectSingleResult = { runtime: RuntimeStatusSnapshot }
+export type RuntimeHealthSingleResult = { health: RuntimeHealthCheckResult }
+export type RuntimeProvisionSingleResult = { result: RuntimeProvisionResult }
+export type RuntimeStatusChangedPayload = {
+  runtimes: RuntimeStatusSnapshot[]
+  updatedAt: number
+}
+
 export type IpcError = {
   code: string
   message: string
@@ -313,6 +375,8 @@ export type AgentTaskType =
   | 'write'
   | 'verification'
   | 'rebuild_index'
+  | 'wiki_compile'
+  | 'wiki_persist_insight'
 
 export type AgentTaskStatus =
   | 'queued'
@@ -612,7 +676,7 @@ export type ListChatMessagesResult = {
   messages: ChatMessage[]
 }
 
-export type ChatPipelineMode = 'default' | 'knowledge'
+export type ChatPipelineMode = 'default' | 'knowledge' | 'wiki'
 
 export type ChatPipelineModeConfig = {
   id: ChatPipelineMode
@@ -626,6 +690,7 @@ export type StartChatStreamInput = {
   message: string
   model?: string
   mode?: ChatPipelineMode
+  wikiWriteback?: boolean
   clientViewId?: string
 }
 
@@ -865,6 +930,12 @@ export interface WorkbenchApi {
   onAgentTaskLogAppended: (listener: (payload: AgentTaskLogAppendedPayload) => void) => (() => void)
   onAgentScheduledTaskFired: (listener: (payload: AgentScheduledTaskFiredPayload) => void) => (() => void)
   onAgentQueryStreamEvent: (listener: (payload: AgentStreamEvent) => void) => (() => void)
+
+  getRuntimeStatus: () => Promise<IpcResponse<RuntimeStatusListResult>>
+  detectRuntime: (runtimeId: string) => Promise<IpcResponse<RuntimeDetectSingleResult>>
+  healthCheckRuntime: (runtimeId: string) => Promise<IpcResponse<RuntimeHealthSingleResult>>
+  provisionRuntime: (input: RuntimeProvisionInput) => Promise<IpcResponse<RuntimeProvisionSingleResult>>
+  onRuntimeStatusChanged: (listener: (payload: RuntimeStatusChangedPayload) => void) => (() => void)
 
   // AI Edit API
   startAiEdit: (input: AiEditRequest) => Promise<IpcResponse<StartAiEditResult>>

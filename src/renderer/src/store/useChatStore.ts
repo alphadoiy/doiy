@@ -44,6 +44,7 @@ interface ChatState {
   error: string | null
   model: string
   pipelineMode: ChatPipelineMode
+  wikiWritebackEnabled: boolean
 }
 
 interface ChatActions {
@@ -59,6 +60,7 @@ interface ChatActions {
   cancelActiveStream: () => Promise<void>
   setModel: (model: string) => Promise<boolean>
   setPipelineMode: (mode: ChatPipelineMode) => void
+  setWikiWritebackEnabled: (enabled: boolean) => void
   applyChatStreamEvent: (event: ChatStreamEvent) => void
   subscribeChatStream: (handler?: (event: ChatStreamEvent) => void) => () => void
 }
@@ -324,6 +326,7 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
     error: null,
     model: '',
     pipelineMode: 'default',
+    wikiWritebackEnabled: true,
 
     applyChatStreamEvent: (event) => {
       applyStreamEvent(event)
@@ -556,6 +559,7 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         message: content,
         model: activeModel,
         mode: get().pipelineMode,
+        wikiWriteback: get().pipelineMode === 'wiki' ? get().wikiWritebackEnabled : undefined,
       })
 
       if (existingSessionId === null) {
@@ -665,6 +669,10 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       set({ pipelineMode: mode })
     },
 
+    setWikiWritebackEnabled: (enabled) => {
+      set({ wikiWritebackEnabled: enabled })
+    },
+
     subscribeChatStream: (handler) => {
       const api = window.workbench
       if (!api?.onChatStreamEvent) return () => {}
@@ -683,3 +691,4 @@ export const selectChatIsSending = (s: ChatState & ChatActions) => s.isSending
 export const selectChatError = (s: ChatState & ChatActions) => s.error
 export const selectChatModel = (s: ChatState & ChatActions) => s.model
 export const selectChatPipelineMode = (s: ChatState & ChatActions) => s.pipelineMode
+export const selectWikiWritebackEnabled = (s: ChatState & ChatActions) => s.wikiWritebackEnabled

@@ -1,6 +1,6 @@
 # Doiy 目标架构与模块设计（MVP -> v0.3）
 
-更新时间：2026-04-19
+更新时间：2026-04-29
 
 ## 1. 架构目标
 
@@ -103,15 +103,27 @@ doiy/
 - Agent 统一模型执行面，负责上下文归并、工具调用、流式事件与回答组装；`agent:query*` 与 `chat:start-stream` 共享该执行链路。
 - 所有 Pipeline 模式（default / knowledge / 未来扩展）共享同一 QueryEngine 实例与同一 tools 集合。
 
-12. `ChatPipelineRegistry`
+12. `RuntimeRegistry`
+- 多运行时注册中心，统一管理 Node/Python 等 provider 的 detect / health / provision / execute。
+- 负责 capability 到 provider 的解析与运行时状态快照汇总。
+
+13. `HealthCheckScheduler`
+- 周期巡检运行时健康状态，驱动 `runtime:status-changed` 事件推送。
+- 与 `RuntimeRegistry` 解耦，避免业务域自行维护分散定时器。
+
+14. `BundledPythonManager`
+- 统一管理 bundled Python 路径解析、默认 venv 根目录、venv 创建与包安装。
+- 提供跨平台（darwin/win/linux, arch）可执行路径与 venv python/pip 解析。
+
+15. `ChatPipelineRegistry`
 - Chat 请求前置路由层，根据 `mode` 字段将请求分派到不同 Pipeline 策略。
 - 每个 Pipeline 仅控制 `skipKnowledgeRetrieval`、`systemPrompt`、`modelMessages` 等 `ExecuteOptions`，不干预工具集或执行引擎。
 - 位于 `src/main/services/chat/pipelines/`，通过 `registerPipeline` / `resolvePipeline` 管理。
 
-12. `AgentRunLogger`
+16. `AgentRunLogger`
 - 运行日志写入 SQLite 与本地 `wiki/log.md`。
 
-13. `AiEditService`
+17. `AiEditService`
 - 笔记编辑器 AI 辅助编辑会话管理（基于 `pi-agent-core` 的 Tool Call Agent）。
 - 将文档 Markdown 交给 Agent，通过结构化工具集（doc_read / doc_plan / clarify / doc_edit / doc_insert / doc_append / doc_rewrite）编辑文档。
 - 管理 session 生命周期、进度推送、用户交互式澄清（clarify）、abort 处理。
@@ -119,7 +131,7 @@ doiy/
 
 ## 3.2 Preload 层
 
-- 暴露统一 API 对象 `window.workbench`，按功能域分组方法（Window / Tabs / Knowledge / Notes / Annotations / Settings / Chat / Agent）
+- 暴露统一 API 对象 `window.workbench`，按功能域分组方法（Window / Tabs / Knowledge / Notes / Annotations / Settings / Chat / Agent / Runtime）
 - 入参与返回值保持稳定类型定义
 - 所有异常返回结构化错误对象
 
@@ -131,13 +143,14 @@ doiy/
 2. `chat` 域
 - 消息流、消息块、重试/追问/改写。
 - 渲染层仍消费 `chat.stream.*` 协议；主进程执行链路统一复用 `AgentQueryEngine`（不再维护独立 LLM pipeline）。
-- 输入框支持 Pipeline Mode 选择器（默认模式 / 知识库模式），通过 `useChatStore.pipelineMode` 管理，经 IPC `mode` 字段传递至后端 `PipelineRegistry` 路由。
+- 输入框支持 Pipeline Mode 选择器（默认模式 / 知识库模式 / Wiki 模式），通过 `useChatStore.pipelineMode` 管理，经 IPC `mode` 字段传递至后端 `PipelineRegistry` 路由。
 
 3. `knowledge` 域
 - 文档导入、索引状态、引用预览与跳转。
 
 4. `settings` 域
 - 模型配置、路由策略、MCP 工具授权。
+- 对用户默认展示“可用性优先”的 Runtime 摘要；运行时细节与调试动作下沉到诊断区，避免暴露环境细节给普通用户。
 
 5. `agent` 域（待补齐）
 - 对话输入、Agent 任务状态、后台日志、引用与任务结果展示。
@@ -175,10 +188,21 @@ doiy/
 4. 任务状态与日志通过 IPC 事件推送给 Renderer
 5. `AgentScheduler` 可定时触发后台任务（当前内置 lint 占位任务）
 
+
+## 4.4 Runtime 管理流（v0.13 新增）
+
+1. Renderer 通过 `window.workbench.getRuntimeStatus()` 拉取运行时快照。
+2. Main `runtime:get-status` handler 注册 sender 订阅并返回当前状态。
+3. `HealthCheckScheduler` 周期触发 `RuntimeRegistry.healthCheck(...)`，更新缓存。
+4. Main 发布 `runtime:status-changed` 推送（有订阅者定向推送，无订阅者广播）。
+5. Renderer `useRuntimeStore` 消费推送并更新 settings 页 runtime 状态。
+
+补充策略：
+
+- 普通用户路径：优先展示“是否可用”与“是否需要修复”。
+- 诊断路径：按需查看 runtime 来源、版本、执行路径与错误细节。
+
 ## 5. 与当前代码映射
-
-当前：
-
 - `src/main/index.ts`：入口组装（窗口创建 + IPC 注册）
 - `src/main/ipc/handlers/*`：IPC 处理
 - `src/main/services/*`：窗口、偏好、tabs、knowledge、notes 等领域服务
@@ -201,6 +225,20 @@ doiy/
 9. `src/main/services/chat/ChatStreamService.ts` 已改为委托 `AgentQueryEngine` 执行模型与工具调用
 10. `src/main/services/chat/pipelines/` Pipeline Mode 路由层（DefaultPipeline / KnowledgePipeline / PipelineRegistry）
 11. `src/renderer/src/components/chat/ModeSelector.tsx` 前端 Pipeline 模式选择器组件
+
+当前新增映射（Runtime）：
+
+1. `src/main/services/runtime/RuntimeRegistry.ts` — 运行时注册、能力路由、状态汇总
+2. `src/main/services/runtime/providers/NodeRuntimeProvider.ts` — Node runtime provider
+3. `src/main/services/runtime/providers/PythonRuntimeProvider.ts` — Python runtime provider（bundled/venv/custom/system 探测）
+4. `src/main/services/runtime/BundledPythonManager.ts` — bundled Python 与 venv 管理
+5. `src/main/services/runtime/HealthCheckScheduler.ts` — 周期巡检
+6. `src/main/services/runtime/index.ts` — lifecycle/init/shutdown + status push
+7. `src/main/ipc/handlers/runtime.ts` — runtime:get-status/detect/health-check/provision
+8. `src/preload/index.ts` 已新增 Runtime API 桥接与 status-changed 订阅
+9. `src/shared/ipc.ts` 已新增 Runtime 类型与 WorkbenchApi 合同
+10. `src/renderer/src/store/useRuntimeStore.ts` — runtime 状态管理与事件消费
+11. `src/renderer/src/components/settings/SettingsPage.tsx` — runtime 可用性摘要 + 诊断入口
 
 当前新增映射（AI Edit）：
 

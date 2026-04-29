@@ -28,6 +28,7 @@ import {
   type Document
 } from '../../services/knowledge'
 import { getRetrievalRepository, scheduleDocumentIngest } from '../../services/retrieval'
+import { scheduleWikiCompileForSource } from '../../services/wiki'
 import { getLogger } from '../../services/logging/LoggerService'
 
 // ── Payload Types ─────────────────────────────────────────────────────────────
@@ -118,6 +119,13 @@ interface GetDocumentIndexStatusPayload {
 
 export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
   const logger = getLogger('ipc.knowledge')
+
+  const scheduleWikiCompileAsync = (documentId: string, trigger: string): void => {
+    void scheduleWikiCompileForSource(documentId, trigger).catch((error) => {
+      const message = error instanceof Error ? error.message : String(error)
+      logger.warn({ documentId, trigger, message }, 'failed to schedule wiki compile')
+    })
+  }
   // ── Folder Handlers ──
 
   ipcMain.handle(IPC_CHANNELS.knowledgeListFolders, () => {
@@ -249,6 +257,9 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
           documentCount: documents.length,
           documentIds: documents.map((document) => document.id),
         }, 'documents uploaded, scheduling ingest')
+        for (const document of documents) {
+          scheduleWikiCompileAsync(document.id, 'upload')
+        }
         await Promise.all(documents.map((document) => scheduleDocumentIngest(document.id, 'upload')))
         return ok({ documents })
       } catch (error) {
@@ -277,6 +288,9 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
           documentCount: documents.length,
           documentIds: documents.map((document) => document.id),
         }, 'documents uploaded from paths, scheduling ingest')
+        for (const document of documents) {
+          scheduleWikiCompileAsync(document.id, 'upload')
+        }
         await Promise.all(documents.map((document) => scheduleDocumentIngest(document.id, 'upload')))
         return ok({ documents })
       } catch (error) {
@@ -378,6 +392,7 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
 
       try {
         const document = createDocumentFromText(payload.folderId, payload.originalName, payload.content)
+        scheduleWikiCompileAsync(document.id, 'create')
         await scheduleDocumentIngest(document.id, 'create')
         return ok({ document })
       } catch (error) {
@@ -399,6 +414,7 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
 
       try {
         const document = createDocumentFromNote(payload.noteId, payload.folderId)
+        scheduleWikiCompileAsync(document.id, 'create')
         await scheduleDocumentIngest(document.id, 'create')
         return ok({ document })
       } catch (error) {
@@ -421,6 +437,7 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
       try {
         const parsed = new URL(payload.url)
         const document = createDocumentFromWebLink(payload.folderId, parsed.toString())
+        scheduleWikiCompileAsync(document.id, 'create')
 
         // Web ingestion can involve live network fetches; do not block
         // the create-link IPC response on indexing completion.

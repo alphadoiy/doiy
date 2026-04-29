@@ -2,7 +2,7 @@
  * WorkerManager — main process singleton that manages utilityProcess workers.
  *
  * Handles lifecycle (fork, restart, shutdown) and message routing for
- * agent and ingest workers.
+ * the agent worker.
  */
 
 import path from 'node:path'
@@ -14,8 +14,6 @@ import { loadProviderToken } from '../services/preferences/PreferenceService'
 import type {
   AgentWorkerRequest,
   AgentWorkerResponse,
-  IngestWorkerRequest,
-  IngestWorkerResponse,
 } from '@/shared/worker-protocol'
 import { getLogger } from '../services/logging/LoggerService'
 
@@ -28,7 +26,6 @@ type WorkerState = {
 }
 
 let agentWorker: WorkerState | null = null
-let ingestWorker: WorkerState | null = null
 let appRef: App | null = null
 let isStopping = false
 const SUPPRESSED_EXIT_CODES = new Set([2, 15])
@@ -128,27 +125,6 @@ export async function sendToAgentWorker(request: AgentWorkerRequest): Promise<vo
   agentWorker.process.postMessage(request)
 }
 
-// ── Ingest Worker ──────────────────────────────────────────────────────────────
-
-type IngestWorkerListener = (msg: IngestWorkerResponse) => void
-const ingestListeners: IngestWorkerListener[] = []
-
-export function onIngestWorkerMessage(listener: IngestWorkerListener): () => void {
-  ingestListeners.push(listener)
-  return () => {
-    const idx = ingestListeners.indexOf(listener)
-    if (idx >= 0) ingestListeners.splice(idx, 1)
-  }
-}
-
-export async function sendToIngestWorker(request: IngestWorkerRequest): Promise<void> {
-  if (!ingestWorker || !appRef) {
-    throw new Error('Ingest worker not initialized')
-  }
-  await waitForReady(ingestWorker)
-  ingestWorker.process.postMessage(request)
-}
-
 // ── Lifecycle ──────────────────────────────────────────────────────────────────
 
 export function initWorkers(app: App): void {
@@ -178,19 +154,6 @@ export function initWorkers(app: App): void {
     providerToken,
   } satisfies AgentWorkerRequest)
 
-  const ingestScript = resolveWorkerScriptPath('ingest-worker.js')
-  ingestWorker = forkWorker(ingestScript, app, (msg) => {
-    for (const listener of ingestListeners) {
-      listener(msg as IngestWorkerResponse)
-    }
-  }, 'doiy-ingest-worker')
-
-  ingestWorker.process.postMessage({
-    type: 'init',
-    dbPath,
-    userDataPath,
-  } satisfies IngestWorkerRequest)
-
   logger.info({}, 'workers initialized')
 }
 
@@ -203,9 +166,5 @@ export function stopWorkers(): void {
   if (agentWorker) {
     agentWorker.process.kill()
     agentWorker = null
-  }
-  if (ingestWorker) {
-    ingestWorker.process.kill()
-    ingestWorker = null
   }
 }

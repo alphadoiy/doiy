@@ -1,0 +1,34 @@
+export {
+  initWikiStorage,
+  getWikiDir,
+  listWikiPages,
+  listWikiContentPages,
+  readWikiPage,
+  writeWikiPage,
+  deleteWikiPage,
+  sanitizeWikiSlug,
+  rebuildWikiIndex,
+  appendWikiLog,
+} from './WikiStorageService'
+
+export { scheduleWikiCompileForSource } from './WikiSchedulerService'
+export {
+  WIKI_SOURCE_CONTEXT_MAX_CHARS,
+  clipWikiSourceText,
+  createWikiError,
+  toWikiSourceSnapshot,
+  WikiSourceService,
+} from './WikiSourceService'
+export { WikiCompilerService } from './WikiCompilerService'
+export { WikiQueryService } from './WikiQueryService'
+
+export type { WikiPage, WikiLogRecord } from './WikiStorageService'
+export type {
+  CodedWikiError,
+  LoadWikiSourceOptions,
+  WikiErrorCode,
+  WikiSourceContent,
+  WikiSourceSnapshot,
+} from './WikiSourceService'
+export type { WikiCompileInput, WikiPersistInsightInput, WikiTaskResult } from './WikiCompilerService'
+export type { WikiQueryInput } from './WikiQueryService'

@@ -1,4 +1,4 @@
-import { Folder as FolderIcon, FileText, Files, RefreshCw } from "lucide-react";
+import { Folder as FolderIcon, FileText, Files, RefreshCw, CheckCircle2, Clock3, AlertTriangle, CircleOff } from "lucide-react";
 import HypotrochoidLoader from "../ui/HypotrochoidLoader";
 import { useMemo, useState, useEffect } from "react";
 import type { Folder, Document } from "../../store";
@@ -60,23 +60,24 @@ function formatTimestamp(timestamp: number): string {
   return '刚刚';
 }
 
-function getIndexStatusLabel(status?: string | null): { text: string; color: string } | null {
+function getIndexStatusIcon(status?: string | null): { icon: typeof CheckCircle2; color: string; title: string } | null {
   switch (status) {
     case "ready":
-      return { text: "已索引", color: "text-emerald-300" };
+      return { icon: CheckCircle2, color: "text-emerald-300", title: "已索引" };
     case "indexing":
-      return { text: "索引中", color: "text-sky-300" };
+      return { icon: Clock3, color: "text-sky-300", title: "索引中" };
     case "pending":
     case "stale":
-      return { text: "待更新", color: "text-amber-300" };
+      return { icon: Clock3, color: "text-amber-300", title: "待更新" };
     case "failed":
-      return { text: "索引失败", color: "text-rose-300" };
+      return { icon: AlertTriangle, color: "text-rose-300", title: "索引失败" };
     case "skipped":
-      return { text: "未索引", color: "text-[var(--on-surface-variant)]" };
+      return { icon: CircleOff, color: "text-[var(--on-surface-variant)]", title: "未索引" };
     default:
       return null;
   }
 }
+
 
 // ── Component ─────────────────────────────────────────────────────────────────
 
@@ -158,7 +159,7 @@ export default function KnowledgeCard({
 
   const displayName = isFolder ? folder!.name : doc!.originalName;
   const indexStatus = doc ? indexStatusMap[doc.id] : null;
-  const indexStatusLabel = getIndexStatusLabel(indexStatus?.status);
+  const indexStatusIcon = getIndexStatusIcon(indexStatus?.status);
   const meta = doc
     ? doc.fileType === "web"
       ? formatTimestamp(doc.createdAt)
@@ -214,6 +215,15 @@ export default function KnowledgeCard({
             className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden"
             style={{ background: thumbnailBg }}
           >
+            {indexStatusIcon && (
+              <span
+                className={`absolute left-2 top-2 z-10 inline-flex items-center justify-center rounded-md bg-black/35 p-1 backdrop-blur-[2px] ${indexStatusIcon.color}`}
+                title={indexStatusIcon.title}
+                aria-label={indexStatusIcon.title}
+              >
+                <indexStatusIcon.icon size={12} strokeWidth={2} />
+              </span>
+            )}
             {showRealThumbnail ? (
               <img
                 src={thumbnailUrl}
@@ -283,9 +293,6 @@ export default function KnowledgeCard({
                   >
                     <FileText size={10} /> {tagStyle.label}
                   </span>
-                  {indexStatusLabel && (
-                    <span className={`text-[11px] ${indexStatusLabel.color}`}>{indexStatusLabel.text}</span>
-                  )}
                 </div>
               )}
               <span className="text-[11px] whitespace-nowrap text-[var(--on-surface-variant)] opacity-70">
