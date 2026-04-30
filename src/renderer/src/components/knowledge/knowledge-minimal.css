@@ -32,15 +32,21 @@
 
 /* ── Animations (no Tailwind utility for @keyframes) ── */
 
-@keyframes tree-expand {
-  from {
-    opacity: 0;
-    max-height: 0;
-  }
-  to {
-    opacity: 1;
-    max-height: 600px;
-  }
+/* Tree expand using CSS Grid for smooth height transitions */
+.kb-tree-children {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 200ms ease-out, opacity 200ms ease-out;
+  opacity: 0;
+}
+
+.kb-tree-children.expanded {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+
+.kb-tree-children > div {
+  overflow: hidden;
 }
 
 @keyframes menu-in {

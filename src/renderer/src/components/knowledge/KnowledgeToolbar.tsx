@@ -11,6 +11,7 @@ import {
 } from "lucide-react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID } from "@/shared/ipc";
 import {
   useKnowledgeActionsStore,
   useKnowledgeDataStore,
@@ -29,6 +30,7 @@ interface ImportFailure {
 export default function KnowledgeToolbar() {
   const currentFolderId = useKnowledgeNavigationStore((s) => s.currentFolderId);
   const folderMap = useKnowledgeDataStore((s) => s.folderMap);
+  const isWikiFolder = currentFolderId === KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID;
 
   const breadcrumb = useMemo(
     () => buildBreadcrumb(currentFolderId, folderMap),
@@ -103,12 +105,15 @@ export default function KnowledgeToolbar() {
       setError("请先创建并选择一个文件夹，然后再导入笔记。");
       return;
     }
-
+    if (isWikiFolder) {
+      setError("Wiki 特殊目录不支持导入笔记。");
+      return;
+    }
     setImportSummary(null);
     setSelectedNoteIds(new Set());
     setImportNotesModalOpen(true);
     await loadNotes();
-  }, [currentFolderId, loadNotes, setError]);
+  }, [currentFolderId, isWikiFolder, loadNotes, setError]);
 
   const importSelectedNotes = useCallback(async () => {
     if (!currentFolderId || isImportingNotes) return;
@@ -329,73 +334,75 @@ export default function KnowledgeToolbar() {
 
         <div className="mx-1 h-5 w-px shrink-0 bg-[var(--kb-border)]" />
 
-        {/* View mode toggle */}
-        <button
-          className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-transparent text-[var(--on-surface-variant)] transition-[background,color,transform] duration-[120ms] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)] active:scale-95 disabled:cursor-default disabled:opacity-30"
-          onClick={() => setViewMode(viewMode === "grid" ? "list" : "grid")}
-          aria-label={viewMode === "grid" ? "列表视图" : "网格视图"}
-        >
-          {viewMode === "grid" ? <List size={16} /> : <Grid3x3 size={16} />}
-        </button>
+        {!isWikiFolder && (
+          <>
+            <button
+              className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-transparent text-[var(--on-surface-variant)] transition-[background,color,transform] duration-[120ms] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)] active:scale-95 disabled:cursor-default disabled:opacity-30"
+              onClick={() => setViewMode(viewMode === "grid" ? "list" : "grid")}
+              aria-label={viewMode === "grid" ? "列表视图" : "网格视图"}
+            >
+              {viewMode === "grid" ? <List size={16} /> : <Grid3x3 size={16} />}
+            </button>
 
-        {/* Import */}
-        <div className="relative" ref={importMenuRef}>
-          <button
-            className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-md bg-transparent px-2.5 text-[13px] text-[var(--on-surface-variant)] transition-[background,color,transform] duration-[120ms] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)] active:scale-95"
-            onClick={() => setImportMenuOpen((prev) => !prev)}
-            aria-label="导入"
-          >
-            <Upload size={15} />
-            <span>导入</span>
-            <ChevronDown size={14} className={importMenuOpen ? "rotate-180 transition-transform" : "transition-transform"} />
-          </button>
+            <div className="relative" ref={importMenuRef}>
+              <button
+                className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-md bg-transparent px-2.5 text-[13px] text-[var(--on-surface-variant)] transition-[background,color,transform] duration-[120ms] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)] active:scale-95"
+                onClick={() => setImportMenuOpen((prev) => !prev)}
+                aria-label="导入"
+              >
+                <Upload size={15} />
+                <span>导入</span>
+                <ChevronDown size={14} className={importMenuOpen ? "rotate-180 transition-transform" : "transition-transform"} />
+              </button>
 
-          {importMenuOpen && (
-            <div className="absolute right-0 top-full z-[1100] mt-1.5 w-36 rounded-lg border border-[var(--kb-menu-border)] bg-[var(--kb-menu-bg)] p-1 shadow-[0_8px_24px_rgba(0,0,0,0.2)] backdrop-blur-[20px] backdrop-saturate-[1.3]">
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] text-[var(--on-surface)] transition-colors hover:bg-[var(--kb-hover)]"
-                onClick={() => {
-                  setImportMenuOpen(false);
-                  if (!currentFolderId) {
-                    setError("请先创建并选择一个文件夹，然后再上传文件。");
-                    return;
-                  }
-                  uploadDocuments();
-                }}
-              >
-                <Upload size={14} />
-                <span>导入文件</span>
-              </button>
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] text-[var(--on-surface)] transition-colors hover:bg-[var(--kb-hover)]"
-                onClick={() => {
-                  setImportMenuOpen(false);
-                  if (!currentFolderId) {
-                    setError("请先创建并选择一个文件夹，然后再导入网页链接。");
-                    return;
-                  }
-                  setWebLinkInput("");
-                  setImportLinkModalOpen(true);
-                }}
-              >
-                <Link2 size={14} />
-                <span>导入网页链接</span>
-              </button>
-              <button
-                type="button"
-                className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] text-[var(--on-surface)] transition-colors hover:bg-[var(--kb-hover)]"
-                onClick={() => {
-                  void openImportNotesModal();
-                }}
-              >
-                <FileText size={14} />
-                <span>导入笔记</span>
-              </button>
+              {importMenuOpen && (
+                <div className="absolute right-0 top-full z-[1100] mt-1.5 w-36 rounded-lg border border-[var(--kb-menu-border)] bg-[var(--kb-menu-bg)] p-1 shadow-[0_8px_24px_rgba(0,0,0,0.2)] backdrop-blur-[20px] backdrop-saturate-[1.3]">
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] text-[var(--on-surface)] transition-colors hover:bg-[var(--kb-hover)]"
+                    onClick={() => {
+                      setImportMenuOpen(false);
+                      if (!currentFolderId) {
+                        setError("请先创建并选择一个文件夹，然后再上传文件。");
+                        return;
+                      }
+                      uploadDocuments();
+                    }}
+                  >
+                    <Upload size={14} />
+                    <span>导入文件</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] text-[var(--on-surface)] transition-colors hover:bg-[var(--kb-hover)]"
+                    onClick={() => {
+                      setImportMenuOpen(false);
+                      if (!currentFolderId) {
+                        setError("请先创建并选择一个文件夹，然后再导入网页链接。");
+                        return;
+                      }
+                      setWebLinkInput("");
+                      setImportLinkModalOpen(true);
+                    }}
+                  >
+                    <Link2 size={14} />
+                    <span>导入网页链接</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="flex w-full items-center gap-2 rounded-md px-2.5 py-2 text-left text-[13px] text-[var(--on-surface)] transition-colors hover:bg-[var(--kb-hover)]"
+                    onClick={() => {
+                      void openImportNotesModal();
+                    }}
+                  >
+                    <FileText size={14} />
+                    <span>导入笔记</span>
+                  </button>
+                </div>
+              )}
             </div>
-          )}
-        </div>
+          </>
+        )}
       </div>
 
       <KnowledgeModal

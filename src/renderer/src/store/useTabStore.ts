@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { SidebarItemId, Tab } from "@/shared/ipc";
+import type { MarkdownDocRef, SidebarItemId, Tab } from "@/shared/ipc";
 import { getLogger } from "../lib/logger";
 
 const logger = getLogger("tabs.store");
@@ -16,13 +16,11 @@ interface TabActions {
   activateTab: (id: string) => Promise<void>;
   addTab: () => Promise<void>;
   closeTab: (id: string) => Promise<void>;
-  /** Click a sidebar item: reuse existing tab of this type, or create one */
   handleSidebarClick: (sidebarId: SidebarItemId) => Promise<void>;
   handleTabContextMenu: (tabId: string) => Promise<void>;
-  /** Open a document in a new viewer tab */
   openDocumentInTab: (documentId: string, documentName: string) => Promise<void>;
-  /** Open a web link in a new in-app tab */
   openWebLinkInTab: (url: string, title: string) => Promise<void>;
+  openWikiFileEditorTab: (slug: string, title: string) => Promise<void>;
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -53,15 +51,15 @@ export const selectActiveViewerDocId = (s: TabState): string | undefined =>
 export const selectActiveViewerUrl = (s: TabState): string | undefined =>
   selectActiveTab(s)?.viewerUrl;
 
+export const selectActiveMarkdownDoc = (s: TabState): MarkdownDocRef | undefined =>
+  selectActiveTab(s)?.markdownDoc;
+
 export const selectTabs = (s: TabState): Tab[] => s.tabs;
 
 // ── Store ─────────────────────────────────────────────────────────────────────
 
 export const useTabStore = create<TabState & TabActions>((set, get) => ({
-  // ── initial state ──
   tabs: initialTabs,
-
-  // ── actions ──
 
   activateTab: async (id) => {
     const { tabs } = get();
@@ -110,9 +108,7 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
       const activeTabId = selectActiveTabId(state);
       const next = state.tabs.filter((t) => t.id !== id);
       if (!next.length) return {};
-      // If the closed tab was not active, just remove it
       if (id !== activeTabId) return { tabs: next };
-      // Otherwise activate the last remaining tab
       return {
         tabs: next.map((t, idx) => ({ ...t, active: idx === next.length - 1 })),
       };
@@ -123,15 +119,11 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
     const { tabs } = get();
     const activeTab = selectActiveTab({ tabs });
 
-    // Already on this sidebar item — do nothing
     if (activeTab?.sidebarId === sidebarId) return;
 
-    // Reuse existing tab for this sidebar item
     const existing = tabs.find((t) => t.sidebarId === sidebarId);
     if (existing) {
-      set({
-        tabs: tabs.map((t) => ({ ...t, active: t.id === existing.id })),
-      });
+      set({ tabs: tabs.map((t) => ({ ...t, active: t.id === existing.id })) });
       return;
     }
 
@@ -143,9 +135,7 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
         active: true,
         sidebarId,
       };
-      set({
-        tabs: [...tabs.map((t) => ({ ...t, active: false })), newTab],
-      });
+      set({ tabs: [...tabs.map((t) => ({ ...t, active: false })), newTab] });
       return;
     }
 
@@ -173,7 +163,7 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
     if (action === "reload") {
       set((state) => ({
         tabs: state.tabs.map((t) =>
-          t.id === tabId ? { ...t, reloadToken: (t.reloadToken ?? 0) + 1 } : t
+          t.id === tabId ? { ...t, reloadToken: (t.reloadToken ?? 0) + 1 } : t,
         ),
       }));
     } else if (action === "close") {
@@ -194,12 +184,9 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
   openDocumentInTab: async (documentId: string, documentName: string) => {
     const { tabs } = get();
 
-    // Check if this document is already open in a tab
     const existingTab = tabs.find((t) => t.viewerDocId === documentId);
     if (existingTab) {
-      set({
-        tabs: tabs.map((t) => ({ ...t, active: t.id === existingTab.id })),
-      });
+      set({ tabs: tabs.map((t) => ({ ...t, active: t.id === existingTab.id })) });
       return;
     }
 
@@ -211,9 +198,7 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
         viewerDocId: documentId,
       };
 
-      set({
-        tabs: [...tabs.map((t) => ({ ...t, active: false })), newTab],
-      });
+      set({ tabs: [...tabs.map((t) => ({ ...t, active: false })), newTab] });
       return;
     }
 
@@ -226,9 +211,7 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
       return;
     }
 
-    set({
-      tabs: [...tabs.map((t) => ({ ...t, active: false })), { ...result.data.tab, active: true }],
-    });
+    set({ tabs: [...tabs.map((t) => ({ ...t, active: false })), { ...result.data.tab, active: true }] });
   },
 
   openWebLinkInTab: async (url: string, title: string) => {
@@ -236,9 +219,7 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
 
     const existingTab = tabs.find((t) => t.viewerUrl === url);
     if (existingTab) {
-      set({
-        tabs: tabs.map((t) => ({ ...t, active: t.id === existingTab.id })),
-      });
+      set({ tabs: tabs.map((t) => ({ ...t, active: t.id === existingTab.id })) });
       return;
     }
 
@@ -250,23 +231,53 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
         viewerUrl: url,
       };
 
-      set({
-        tabs: [...tabs.map((t) => ({ ...t, active: false })), newTab],
-      });
+      set({ tabs: [...tabs.map((t) => ({ ...t, active: false })), newTab] });
       return;
     }
 
-    const result = await window.workbench.newTab({
-      title,
-      viewerUrl: url,
-    });
+    const result = await window.workbench.newTab({ title, viewerUrl: url });
     if (!result.ok) {
       logger.error({ url, error: result.error }, "newTab(web) failed");
       return;
     }
 
-    set({
-      tabs: [...tabs.map((t) => ({ ...t, active: false })), { ...result.data.tab, active: true }],
-    });
+    set({ tabs: [...tabs.map((t) => ({ ...t, active: false })), { ...result.data.tab, active: true }] });
+  },
+
+  openWikiFileEditorTab: async (slug: string, title: string) => {
+    const { tabs } = get();
+
+    const existingTab = tabs.find(
+      (t) => t.markdownDoc?.provider === "wiki" && t.markdownDoc.slug === slug,
+    );
+    if (existingTab) {
+      set({ tabs: tabs.map((t) => ({ ...t, active: t.id === existingTab.id })) });
+      return;
+    }
+
+    const markdownDoc: MarkdownDocRef = {
+      provider: "wiki",
+      slug,
+      title,
+    };
+
+    if (!window.workbench) {
+      const newTab: Tab = {
+        id: `tab-wiki-${slug}-${Date.now()}`,
+        title,
+        active: true,
+        markdownDoc,
+      };
+      set({ tabs: [...tabs.map((t) => ({ ...t, active: false })), newTab] });
+      return;
+    }
+
+    const result = await window.workbench.newTab({ title, markdownDoc });
+    if (!result.ok) {
+      logger.error({ slug, error: result.error }, "newTab(wiki) failed");
+      return;
+    }
+
+    set({ tabs: [...tabs.map((t) => ({ ...t, active: false })), { ...result.data.tab, active: true }] });
   },
 }));

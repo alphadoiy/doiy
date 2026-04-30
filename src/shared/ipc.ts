@@ -97,6 +97,12 @@ export type WindowControlResult = { action: WindowControlAction }
 
 export type SidebarItemId = 'knowledge' | 'notes' | 'chat' | 'settings'
 
+export type MarkdownDocRef = {
+  provider: 'wiki'
+  slug: string
+  title: string
+}
+
 export type Tab = {
   id: string
   title: string
@@ -104,6 +110,7 @@ export type Tab = {
   sidebarId?: SidebarItemId
   viewerDocId?: string
   viewerUrl?: string
+  markdownDoc?: MarkdownDocRef
   reloadToken?: number
 }
 
@@ -112,10 +119,15 @@ export type TabCreateInput = {
   sidebarId?: SidebarItemId
   viewerDocId?: string
   viewerUrl?: string
+  markdownDoc?: MarkdownDocRef
 }
 
 export type TabCreateResult = { tab: Tab }
 export type TabResult = { tabId: string }
+
+export const KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID = '__wiki_special__'
+
+export type FolderKind = 'normal' | 'wiki-special'
 
 export type Folder = {
   id: string
@@ -124,6 +136,8 @@ export type Folder = {
   createdAt: number
   updatedAt: number
   itemCount?: number
+  kind?: FolderKind
+  isProtected?: boolean
 }
 
 export type FolderWithChildren = Folder & {
@@ -148,6 +162,14 @@ export type FolderResult = { folder: Folder }
 export type FolderDeleteResult = { success: boolean; folderId: string }
 
 export type DocumentListResult = { documents: Document[] }
+export type WikiFileEntry = {
+  slug: string
+  title: string
+  updatedAt: number
+}
+export type WikiFileListResult = { files: WikiFileEntry[] }
+export type WikiFileReadResult = { file: WikiFileEntry; content: string }
+export type WikiFileSaveResult = { file: WikiFileEntry }
 export type DocumentResult = { document: Document }
 export type DocumentsResult = { documents: Document[] }
 export type DocumentDeleteResult = { success: boolean; documentId: string }
@@ -856,6 +878,10 @@ export interface WorkbenchApi {
   renameFolder: (folderId: string, newName: string) => Promise<IpcResponse<FolderResult>>
   deleteFolder: (folderId: string) => Promise<IpcResponse<FolderDeleteResult>>
   moveFolder: (folderId: string, newParentId: string | null) => Promise<IpcResponse<FolderResult>>
+
+  listWikiFiles: () => Promise<IpcResponse<WikiFileListResult>>
+  readWikiFile: (slug: string) => Promise<IpcResponse<WikiFileReadResult>>
+  saveWikiFile: (slug: string, content: string) => Promise<IpcResponse<WikiFileSaveResult>>
 
   listDocuments: (folderId: string) => Promise<IpcResponse<DocumentListResult>>
   listDocumentsForNote: (noteId: string) => Promise<IpcResponse<DocumentListResult>>

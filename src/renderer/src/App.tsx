@@ -8,6 +8,7 @@ import KnowledgePage from "./components/knowledge/KnowledgePage";
 import NotesPage from "./components/notes/NotesPage";
 import SettingsPage from './components/settings/SettingsPage'
 import ChatPage from './components/chat/ChatPage'
+import MarkdownEditorPage from './components/wiki/MarkdownEditorPage'
 import { DocumentViewer, WebViewer } from "./components/document-viewer";
 import ErrorBoundary from "./components/ui/ErrorBoundary";
 import "./components/document-viewer/document-viewer.css";
@@ -24,20 +25,17 @@ import {
   selectActiveSidebarItem,
   selectActiveViewerDocId,
   selectActiveViewerUrl,
+  selectActiveMarkdownDoc,
   selectTabs,
 } from "./store/useTabStore";
 import type { SidebarItemId } from "./store/useTabStore";
 import { useAgentStore } from "./store/useAgentStore";
-
-// ── Types ─────────────────────────────────────────────────────────────────────
 
 type SidebarItem = {
   id: SidebarItemId;
   label: string;
   icon: typeof Library;
 };
-
-// ── Constants ─────────────────────────────────────────────────────────────────
 
 const SIDEBAR_WIDTH = 52;
 
@@ -54,10 +52,7 @@ const secondarySidebarItems: SidebarItem[] = [
   { id: "settings", label: "设置", icon: Settings2 },
 ];
 
-// ── App ───────────────────────────────────────────────────────────────────────
-
 export default function App() {
-  // Window store — precise subscriptions via selectors
   const isPinned = useWindowStore(selectIsPinned);
   const isMac = useWindowStore(selectIsMac);
   const isElectronEnv = useWindowStore(selectIsElectronEnv);
@@ -67,12 +62,12 @@ export default function App() {
   const controlWindow = useWindowStore((s) => s.controlWindow);
   const setIsDark = useWindowStore((s) => s.setIsDark);
 
-  // Tab store — precise subscriptions via selectors
   const tabs = useTabStore(selectTabs);
   const activeTab = useTabStore(selectActiveTab);
   const activeSidebarItem = useTabStore(selectActiveSidebarItem);
   const activeViewerDocId = useTabStore(selectActiveViewerDocId);
   const activeViewerUrl = useTabStore(selectActiveViewerUrl);
+  const activeMarkdownDoc = useTabStore(selectActiveMarkdownDoc);
   const activateTab = useTabStore((s) => s.activateTab);
   const addTab = useTabStore((s) => s.addTab);
   const closeTab = useTabStore((s) => s.closeTab);
@@ -91,14 +86,10 @@ export default function App() {
     return () => dispose();
   }, [subscribeAgentEvents, syncAgentJobs]);
 
-  // ── Effects ──────────────────────────────────────────────────────────────────
-
-  // Boot: fetch window state from main process
   useEffect(() => {
     void initWindow();
   }, [initWindow]);
 
-  // Sync system dark-mode changes into the store
   useEffect(() => {
     const mq = window.matchMedia("(prefers-color-scheme: dark)");
     const handler = (e: MediaQueryListEvent) => setIsDark(e.matches);
@@ -106,9 +97,6 @@ export default function App() {
     return () => mq.removeEventListener("change", handler);
   }, [setIsDark]);
 
-  // ── Derived UI values ─────────────────────────────────────────────────────────
-
-  // sidebarColors is a pure UI concern derived from isDark — lives here, not in store
   const sidebarColors = useMemo(
     () => ({
       hoverBg: isDark ? "rgba(255, 255, 255, 0.12)" : "rgba(0, 0, 0, 0.05)",
@@ -122,8 +110,6 @@ export default function App() {
     }),
     [isDark],
   );
-
-  // ── Render helpers ────────────────────────────────────────────────────────────
 
   const renderSidebarItem = useCallback(
     (item: SidebarItem) => {
@@ -175,8 +161,6 @@ export default function App() {
     [activeSidebarItem, sidebarColors, handleSidebarClick],
   );
 
-  // ── Non-Electron fallback ─────────────────────────────────────────────────────
-
   if (!isElectronEnv) {
     return (
       <div className="w-full h-full grid place-content-center gap-2 text-center">
@@ -189,18 +173,14 @@ export default function App() {
     );
   }
 
-  // ── Layout ────────────────────────────────────────────────────────────────────
-
   return (
     <Tooltip.Provider>
       <div className="w-full h-full flex flex-col">
-        {/* ── Top Workspace Bar ── */}
         <header
           className={`h-11 min-h-11 flex items-center gap-2.5 pr-3 drag ${isMac ? "pl-22" : "pl-4"}`}
           role="banner"
           aria-label="Top Workspace Bar"
         >
-          {/* Traffic lights (non-Mac only) */}
           {!isMac && (
             <div
               className="mr-1 flex items-center gap-2 no-drag group/lights"
@@ -224,7 +204,6 @@ export default function App() {
             </div>
           )}
 
-          {/* Tabs */}
           <div className="flex items-center h-full gap-1 no-drag">
             {tabs.map((tab) => (
               <motion.div
@@ -278,7 +257,6 @@ export default function App() {
               </motion.div>
             ))}
 
-            {/* New tab button */}
             <motion.button
               className="border-0 rounded-md h-9 px-2 bg-transparent text-(--on-surface-variant) cursor-pointer hover:bg-(--hover-bg) no-drag inline-flex items-center justify-center transition-colors duration-140"
               onClick={() => void addTab()}
@@ -289,15 +267,12 @@ export default function App() {
             </motion.button>
           </div>
 
-          {/* Drag spacer */}
           <div className="flex-1 min-w-10 h-full" />
 
 
         </header>
 
-        {/* ── Main Area ── */}
         <main className="flex-1 grid min-h-0 grid-cols-[auto_minmax(0,1fr)]">
-          {/* Sidebar */}
           <aside
             className="flex flex-col overflow-hidden shrink-0 py-2 px-1.5 items-center"
             style={{ width: SIDEBAR_WIDTH }}
@@ -315,11 +290,15 @@ export default function App() {
             </nav>
           </aside>
 
-          {/* Content area */}
           <section className="overflow-hidden min-w-0 flex flex-col">
             <ErrorBoundary key={activePageKey}>
               {activeTabId === "tab-home" ? (
                 <HomePage />
+              ) : activeMarkdownDoc?.provider === 'wiki' ? (
+                <MarkdownEditorPage
+                  slug={activeMarkdownDoc.slug}
+                  fallbackTitle={activeMarkdownDoc.title}
+                />
               ) : activeViewerDocId ? (
                 <DocumentViewer documentId={activeViewerDocId} />
               ) : activeViewerUrl ? (

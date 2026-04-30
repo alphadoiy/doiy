@@ -14,6 +14,7 @@ import type {
   UpdateEmbeddingSettingsInput,
   UpdateProviderSettingsInput,
 } from '@/shared/ipc'
+import { syncAgentWorkerProviderToken } from '../../workers/WorkerManager'
 
 export function registerSettingsHandlers(ipcMain: IpcMain, app: App): void {
   ipcMain.handle(IPC_CHANNELS.settingsGetProvider, async () => {
@@ -33,6 +34,7 @@ export function registerSettingsHandlers(ipcMain: IpcMain, app: App): void {
 
     try {
       const settings = saveProviderSettings(app, input)
+      await syncAgentWorkerProviderToken(app)
       return ok({ settings })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error'

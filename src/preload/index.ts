@@ -87,6 +87,9 @@ import type {
   UpdateEmbeddingSettingsInput,
   UpdateNoteInput,
   UpdateProviderSettingsInput,
+  WikiFileListResult,
+  WikiFileReadResult,
+  WikiFileSaveResult,
   WindowControlAction,
   WindowControlResult,
   WindowPinState,
@@ -123,6 +126,14 @@ const api: WorkbenchApi = {
     ipcRenderer.invoke(IPC_CHANNELS.knowledgeDeleteFolder, { folderId }),
   moveFolder: (folderId: string, newParentId: string | null): Promise<IpcResponse<FolderResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.knowledgeMoveFolder, { folderId, newParentId }),
+
+  // Knowledge - Wiki Files API
+  listWikiFiles: (): Promise<IpcResponse<WikiFileListResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeListWikiFiles),
+  readWikiFile: (slug: string): Promise<IpcResponse<WikiFileReadResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeReadWikiFile, { slug }),
+  saveWikiFile: (slug: string, content: string): Promise<IpcResponse<WikiFileSaveResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeSaveWikiFile, { slug, content }),
 
   // Knowledge - Documents API
   listDocuments: (folderId: string): Promise<IpcResponse<DocumentListResult>> =>

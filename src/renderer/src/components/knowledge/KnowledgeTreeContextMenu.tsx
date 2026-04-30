@@ -5,7 +5,7 @@ interface KnowledgeTreeContextMenuProps {
   x: number;
   y: number;
   context:
-    | { type: "folder"; folderId: string; folderName: string }
+    | { type: "folder"; folderId: string; folderName: string; isProtected?: boolean }
     | { type: "blank" };
   onClose: () => void;
   onCreateSubFolder?: (parentId: string) => void;
@@ -53,6 +53,8 @@ export default function KnowledgeTreeContextMenu({
     onClose();
   };
 
+  const isProtected = context.type === "folder" && context.isProtected;
+
   return (
     <div
       ref={menuRef}
@@ -64,38 +66,44 @@ export default function KnowledgeTreeContextMenu({
     >
       {context.type === "folder" ? (
         <>
-          <button
-            className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
-            onClick={() =>
-              handleAction(() => onCreateSubFolder?.(context.folderId))
-            }
-          >
-            <Plus size={14} />
-            <span>新建子文件夹</span>
-          </button>
-          <button
-            className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
-            onClick={() =>
-              handleAction(() =>
-                onRename?.(context.folderId, context.folderName)
-              )
-            }
-          >
-            <Edit2 size={14} />
-            <span>重命名</span>
-          </button>
-          <div className="mx-1.5 my-[3px] h-px bg-[var(--kb-border)]" />
-          <button
-            className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[#ef4444] transition-[background,color] duration-75 hover:bg-[rgba(239,68,68,0.1)]"
-            onClick={() =>
-              handleAction(() =>
-                onDelete?.(context.folderId, context.folderName)
-              )
-            }
-          >
-            <Trash2 size={14} />
-            <span>删除</span>
-          </button>
+          {!isProtected && (
+            <button
+              className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
+              onClick={() =>
+                handleAction(() => onCreateSubFolder?.(context.folderId))
+              }
+            >
+              <Plus size={14} />
+              <span>新建子文件夹</span>
+            </button>
+          )}
+          {!isProtected && (
+            <button
+              className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
+              onClick={() =>
+                handleAction(() =>
+                  onRename?.(context.folderId, context.folderName)
+                )
+              }
+            >
+              <Edit2 size={14} />
+              <span>重命名</span>
+            </button>
+          )}
+          {!isProtected && <div className="mx-1.5 my-[3px] h-px bg-[var(--kb-border)]" />}
+          {!isProtected && (
+            <button
+              className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[#ef4444] transition-[background,color] duration-75 hover:bg-[rgba(239,68,68,0.1)]"
+              onClick={() =>
+                handleAction(() =>
+                  onDelete?.(context.folderId, context.folderName)
+                )
+              }
+            >
+              <Trash2 size={14} />
+              <span>删除</span>
+            </button>
+          )}
         </>
       ) : (
         <button

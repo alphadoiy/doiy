@@ -17,6 +17,11 @@ export const IPC_CHANNELS = {
   knowledgeDeleteFolder: 'knowledge:delete-folder',
   knowledgeMoveFolder: 'knowledge:move-folder',
 
+  // Knowledge - Wiki files
+  knowledgeListWikiFiles: 'knowledge:list-wiki-files',
+  knowledgeReadWikiFile: 'knowledge:read-wiki-file',
+  knowledgeSaveWikiFile: 'knowledge:save-wiki-file',
+
   // Knowledge - Documents
   knowledgeListDocuments: 'knowledge:list-documents',
   knowledgeListDocumentsForNote: 'knowledge:list-documents-for-note',

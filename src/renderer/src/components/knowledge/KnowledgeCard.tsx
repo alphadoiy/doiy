@@ -1,14 +1,13 @@
 import { Folder as FolderIcon, FileText, Files, RefreshCw, CheckCircle2, Clock3, AlertTriangle, CircleOff } from "lucide-react";
 import HypotrochoidLoader from "../ui/HypotrochoidLoader";
 import { useMemo, useState, useEffect } from "react";
-import type { Folder, Document } from "../../store";
+import type { Folder, Document, WikiFileEntry } from "../../store";
 import { useKnowledgeActionsStore, useKnowledgeDataStore } from "../../store";
-
-// ── Types ─────────────────────────────────────────────────────────────────────
 
 export type CardItem =
   | { type: "folder"; data: Folder }
-  | { type: "document"; data: Document };
+  | { type: "document"; data: Document }
+  | { type: "wiki-file"; data: WikiFileEntry };
 
 interface KnowledgeCardProps {
   item: CardItem;
@@ -16,9 +15,7 @@ interface KnowledgeCardProps {
   onContextMenu: (e: React.MouseEvent, item: CardItem) => void;
 }
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
-
-function getTagStyle(fileType: "pdf" | "md" | "note" | "web"): { bg: string; text: string; label: string } {
+function getTagStyle(fileType: "pdf" | "md" | "note" | "web" | "wiki"): { bg: string; text: string; label: string } {
   switch (fileType) {
     case "pdf":
       return { bg: "rgba(239, 68, 68, 0.15)", text: "#f87171", label: "PDF" };
@@ -28,6 +25,8 @@ function getTagStyle(fileType: "pdf" | "md" | "note" | "web"): { bg: string; tex
       return { bg: "rgba(99, 102, 241, 0.15)", text: "#818cf8", label: "笔记" };
     case "web":
       return { bg: "rgba(16, 185, 129, 0.16)", text: "#34d399", label: "网页" };
+    case "wiki":
+      return { bg: "rgba(59,130,246,0.16)", text: "#93c5fd", label: "Wiki" };
     default:
       return { bg: "rgba(255,255,255,0.08)", text: "#a8a29e", label: "文件" };
   }
@@ -78,17 +77,16 @@ function getIndexStatusIcon(status?: string | null): { icon: typeof CheckCircle2
   }
 }
 
-
-// ── Component ─────────────────────────────────────────────────────────────────
-
 export default function KnowledgeCard({
   item,
   onClick,
   onContextMenu,
 }: KnowledgeCardProps) {
   const isFolder = item.type === "folder";
+  const isWikiFile = item.type === "wiki-file";
   const folder = isFolder ? item.data : null;
-  const doc = !isFolder ? item.data : null;
+  const doc = item.type === "document" ? item.data : null;
+  const wikiFile = isWikiFile ? item.data : null;
 
   const [thumbnailUrl, setThumbnailUrl] = useState<string | null>(null);
   const [thumbnailError, setThumbnailError] = useState(false);
@@ -97,17 +95,16 @@ export default function KnowledgeCard({
   const indexStatusMap = useKnowledgeDataStore((s) => s.documentIndexStatusMap);
   const [isRetryingThumbnail, setIsRetryingThumbnail] = useState(false);
 
-  // Handle click - both folders and documents use single click
   const handleClick = () => {
     onClick(item);
   };
 
   const tagStyle = useMemo(() => {
+    if (wikiFile) return getTagStyle("wiki");
     if (!doc) return null;
     return getTagStyle(doc.fileType);
-  }, [doc]);
+  }, [doc, wikiFile]);
 
-  // Load thumbnail for document
   useEffect(() => {
     if (!doc || !doc.thumbnailPath || doc.thumbnailStatus !== "ready") {
       setThumbnailUrl(null);
@@ -136,7 +133,6 @@ export default function KnowledgeCard({
     }
   }, [doc]);
 
-  // Generate pseudo-random thumbnail lines for document cards (fallback)
   const thumbnailLines = useMemo(() => {
     if (isFolder || !doc) return [];
     const seed = doc.createdAt % 360;
@@ -153,24 +149,27 @@ export default function KnowledgeCard({
     if (isFolder) {
       return "linear-gradient(135deg, rgba(255,255,255,0.03) 0%, rgba(255,255,255,0.06) 100%)";
     }
+    if (wikiFile) {
+      return "linear-gradient(135deg, rgba(59,130,246,0.2) 0%, rgba(37,99,235,0.1) 100%)";
+    }
     const hue = doc ? (doc.createdAt % 360) : 200;
     return `linear-gradient(135deg, hsl(${hue}, 15%, 18%) 0%, hsl(${(hue + 30) % 360}, 12%, 14%) 100%)`;
-  }, [isFolder, doc]);
+  }, [isFolder, doc, wikiFile]);
 
-  const displayName = isFolder ? folder!.name : doc!.originalName;
+  const displayName = isFolder ? folder!.name : (doc ? doc.originalName : (wikiFile?.title ?? ""));
   const indexStatus = doc ? indexStatusMap[doc.id] : null;
   const indexStatusIcon = getIndexStatusIcon(indexStatus?.status);
   const meta = doc
     ? doc.fileType === "web"
       ? formatTimestamp(doc.createdAt)
       : formatFileSize(doc.fileSize)
-    : null;
+    : wikiFile
+      ? formatTimestamp(wikiFile.updatedAt)
+      : null;
 
-  // Determine thumbnail content
   const showRealThumbnail = thumbnailUrl && !thumbnailError;
   const showGenerating = doc?.thumbnailStatus === "pending" || doc?.thumbnailStatus === "generating" || isRetryingThumbnail;
   const showFailed = doc?.thumbnailStatus === "failed";
-  // Thumbnail display strategy: object-cover + object-top to fill container, align to top
   const thumbnailImageClassName = "absolute inset-0 h-full w-full object-cover object-top";
 
   return (
@@ -181,9 +180,7 @@ export default function KnowledgeCard({
       onContextMenu={(e) => onContextMenu(e, item)}
     >
       {isFolder ? (
-        // 文件夹卡片：上下两部分结构
         <>
-          {/* 上半部分：图标 + 名称 - 锁定 4:3 比例 */}
           <div className="flex aspect-[4/3] w-full flex-col items-center justify-center gap-3.5 px-4 pb-4 pt-6">
             <div
               className="flex h-[72px] w-[72px] flex-shrink-0 items-center justify-center rounded-[14px] transition-transform duration-[180ms] ease-out group-hover:scale-105 [&>svg]:opacity-45"
@@ -196,7 +193,6 @@ export default function KnowledgeCard({
             </div>
           </div>
 
-          {/* 下半部分：内容数量 + 更新时间 - 固定高度 58px */}
           <div className="flex h-[58px] shrink-0 flex-col gap-[7px] border-t border-[var(--kb-border)] bg-[rgba(0,0,0,0.12)] px-3.5 py-3 backdrop-brightness-95">
             <div className="flex items-center gap-1.5 text-xs font-medium text-[var(--on-surface)] [&>svg]:shrink-0 [&>svg]:opacity-65">
               <Files size={12} />
@@ -208,75 +204,80 @@ export default function KnowledgeCard({
           </div>
         </>
       ) : (
-        // 文档卡片：保持原有布局
         <>
-          {/* 缩略图区域 - 锁定 4:3 比例 */}
           <div
             className="relative flex aspect-[4/3] w-full items-center justify-center overflow-hidden"
             style={{ background: thumbnailBg }}
           >
-            {indexStatusIcon && (
-              <span
-                className={`absolute left-2 top-2 z-10 inline-flex items-center justify-center rounded-md bg-black/35 p-1 backdrop-blur-[2px] ${indexStatusIcon.color}`}
-                title={indexStatusIcon.title}
-                aria-label={indexStatusIcon.title}
-              >
-                <indexStatusIcon.icon size={12} strokeWidth={2} />
-              </span>
-            )}
-            {showRealThumbnail ? (
-              <img
-                src={thumbnailUrl}
-                alt={displayName}
-                className={thumbnailImageClassName}
-                onError={() => setThumbnailError(true)}
-              />
-            ) : showGenerating ? (
-              <div
-                className="absolute inset-0 flex flex-col items-center justify-center text-[var(--on-surface-variant)]"
-                style={{
-                  background:
-                    "radial-gradient(circle at 30% 22%, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.02) 36%), linear-gradient(155deg, rgba(20,24,34,0.92) 0%, rgba(14,18,28,0.95) 100%)",
-                }}
-              >
-                <HypotrochoidLoader size={24} className="gap-1 text-[var(--on-surface)] opacity-80" />
-                <span className="mt-1 text-[10px] opacity-75">
-                  生成中...
-                </span>
-              </div>
-            ) : showFailed ? (
-              <div className="absolute inset-0 flex items-center justify-center px-4">
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--kb-border)] bg-[rgba(0,0,0,0.32)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--on-surface)] transition-colors hover:bg-[rgba(0,0,0,0.42)]"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    if (!doc || isRetryingThumbnail) return;
-                    setIsRetryingThumbnail(true);
-                    void regenerateThumbnail(doc.id);
-                  }}
-                  onContextMenu={(e) => e.stopPropagation()}
-                  aria-label="刷新缩略图"
-                  disabled={isRetryingThumbnail}
-                >
-                  <RefreshCw size={12} className={isRetryingThumbnail ? "animate-spin" : ""} />
-                  刷新缩略图
-                </button>
+            {wikiFile ? (
+              <div className="absolute inset-0 flex items-center justify-center text-[var(--on-surface)]/70">
+                <FileText size={54} strokeWidth={1.35} />
               </div>
             ) : (
-              <div className="absolute inset-3 flex flex-col gap-[5px] opacity-35">
-                {thumbnailLines.map((line, i) => (
-                  <div
-                    key={i}
-                    className="h-[3px] rounded-[2px] bg-current"
-                    style={{ width: line.width }}
+              <>
+                {indexStatusIcon && (
+                  <span
+                    className={`absolute left-2 top-2 z-10 inline-flex items-center justify-center rounded-md bg-black/35 p-1 backdrop-blur-[2px] ${indexStatusIcon.color}`}
+                    title={indexStatusIcon.title}
+                    aria-label={indexStatusIcon.title}
+                  >
+                    <indexStatusIcon.icon size={12} strokeWidth={2} />
+                  </span>
+                )}
+                {showRealThumbnail ? (
+                  <img
+                    src={thumbnailUrl}
+                    alt={displayName}
+                    className={thumbnailImageClassName}
+                    onError={() => setThumbnailError(true)}
                   />
-                ))}
-              </div>
+                ) : showGenerating ? (
+                  <div
+                    className="absolute inset-0 flex flex-col items-center justify-center text-[var(--on-surface-variant)]"
+                    style={{
+                      background:
+                        "radial-gradient(circle at 30% 22%, rgba(255,255,255,0.16) 0%, rgba(255,255,255,0.02) 36%), linear-gradient(155deg, rgba(20,24,34,0.92) 0%, rgba(14,18,28,0.95) 100%)",
+                    }}
+                  >
+                    <HypotrochoidLoader size={24} className="gap-1 text-[var(--on-surface)] opacity-80" />
+                    <span className="mt-1 text-[10px] opacity-75">
+                      生成中...
+                    </span>
+                  </div>
+                ) : showFailed ? (
+                  <div className="absolute inset-0 flex items-center justify-center px-4">
+                    <button
+                      type="button"
+                      className="inline-flex items-center gap-1.5 rounded-md border border-[var(--kb-border)] bg-[rgba(0,0,0,0.32)] px-2.5 py-1.5 text-[11px] font-medium text-[var(--on-surface)] transition-colors hover:bg-[rgba(0,0,0,0.42)]"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        if (!doc || isRetryingThumbnail) return;
+                        setIsRetryingThumbnail(true);
+                        void regenerateThumbnail(doc.id);
+                      }}
+                      onContextMenu={(e) => e.stopPropagation()}
+                      aria-label="刷新缩略图"
+                      disabled={isRetryingThumbnail}
+                    >
+                      <RefreshCw size={12} className={isRetryingThumbnail ? "animate-spin" : ""} />
+                      刷新缩略图
+                    </button>
+                  </div>
+                ) : (
+                  <div className="absolute inset-3 flex flex-col gap-[5px] opacity-35">
+                    {thumbnailLines.map((line, i) => (
+                      <div
+                        key={i}
+                        className="h-[3px] rounded-[2px] bg-current"
+                        style={{ width: line.width }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </>
             )}
           </div>
 
-          {/* 底部信息区域 - 固定高度 58px */}
           <div className="flex h-[58px] shrink-0 flex-col gap-1.5 border-t border-[var(--kb-border)] bg-[rgba(0,0,0,0.12)] px-3 py-2 backdrop-brightness-95">
             <div
               className="truncate text-[12.5px] leading-[1.45] font-medium text-[var(--on-surface)]"

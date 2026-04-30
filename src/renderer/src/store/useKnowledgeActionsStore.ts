@@ -1,5 +1,6 @@
 import { create } from "zustand";
-import type { Document, ThumbnailStatusChangedPayload } from "@/shared/ipc";
+import { KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID } from "@/shared/ipc";
+import type { Document, ThumbnailStatusChangedPayload, WikiFileEntry } from "@/shared/ipc";
 import { useKnowledgeDataStore } from "./useKnowledgeDataStore";
 import { useKnowledgeNavigationStore } from "./useKnowledgeNavigationStore";
 import { useKnowledgeUIStore, type ViewMode } from "./useKnowledgeUIStore";
@@ -9,6 +10,10 @@ import { createDocumentFromNoteAndRefresh } from "./knowledgeDocumentActions";
 import { getLogger } from "../lib/logger";
 
 const logger = getLogger("knowledge.actions");
+
+function isWikiSpecialFolder(folderId: string): boolean {
+  return folderId === KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID;
+}
 
 async function loadDocumentIndexStatuses(documents: Document[]): Promise<void> {
   const api = window.workbench;
@@ -31,6 +36,9 @@ async function loadDocumentIndexStatuses(documents: Document[]): Promise<void> {
 interface KnowledgeActions {
   loadFolders: () => Promise<void>;
   loadDocuments: (folderId: string) => Promise<void>;
+  loadWikiFiles: () => Promise<void>;
+  readWikiFile: (slug: string) => Promise<{ file: WikiFileEntry; content: string } | null>;
+  saveWikiFile: (slug: string, content: string) => Promise<WikiFileEntry | null>;
 
   navigateTo: (folderId: string, pushHistory?: boolean) => void;
   goBack: () => void;
@@ -54,6 +62,7 @@ interface KnowledgeActions {
   createDocumentFromNote: (noteId: string, folderId: string) => Promise<Document | null>;
   createDocumentFromWebLink: (folderId: string, url: string) => Promise<Document | null>;
   openWebDocument: (documentId: string) => Promise<void>;
+  openWikiFileInEditor: (file: WikiFileEntry) => Promise<void>;
 
   getThumbnailDataUrl: (documentId: string) => Promise<string | null>;
   regenerateThumbnail: (documentId: string) => Promise<void>;
@@ -94,8 +103,9 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
       let newHistory = history;
       let newHistoryIndex = historyIndex;
 
-      if (!newCurrentId && tree.length > 0) {
-        newCurrentId = tree[0].id;
+      const defaultFolder = tree.find((folder) => !isWikiSpecialFolder(folder.id));
+      if (!newCurrentId && defaultFolder) {
+        newCurrentId = defaultFolder.id;
         newHistory = [{ folderId: newCurrentId }];
         newHistoryIndex = 0;
       }
@@ -113,7 +123,11 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
       });
 
       if (newCurrentId) {
-        await get().loadDocuments(newCurrentId);
+        if (isWikiSpecialFolder(newCurrentId)) {
+          await get().loadWikiFiles();
+        } else {
+          await get().loadDocuments(newCurrentId);
+        }
       }
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Unknown error";
@@ -128,11 +142,77 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
     try {
       const res = await api.listDocuments(folderId);
       if (res.ok) {
-        useKnowledgeDataStore.setState({ documents: res.data.documents });
+        useKnowledgeDataStore.setState({
+          documents: res.data.documents,
+          wikiFiles: [],
+        });
         await loadDocumentIndexStatuses(res.data.documents);
       }
     } catch (e) {
       logger.error({ err: e instanceof Error ? e.message : String(e), folderId }, "loadDocuments error");
+    }
+  },
+
+  loadWikiFiles: async () => {
+    const api = window.workbench;
+    if (!api) return;
+
+    try {
+      const res = await api.listWikiFiles();
+      if (res.ok) {
+        useKnowledgeDataStore.setState({
+          wikiFiles: res.data.files,
+          documents: [],
+          documentIndexStatusMap: {},
+        });
+      } else {
+        useKnowledgeDataStore.setState({ error: res.error.message });
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Unknown error";
+      useKnowledgeDataStore.setState({ error: msg });
+    }
+  },
+
+  readWikiFile: async (slug) => {
+    const api = window.workbench;
+    if (!api) {
+      useKnowledgeDataStore.setState({ error: "Workbench API not available" });
+      return null;
+    }
+
+    try {
+      const res = await api.readWikiFile(slug);
+      if (!res.ok) {
+        useKnowledgeDataStore.setState({ error: res.error.message });
+        return null;
+      }
+      return res.data;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Unknown error";
+      useKnowledgeDataStore.setState({ error: msg });
+      return null;
+    }
+  },
+
+  saveWikiFile: async (slug, content) => {
+    const api = window.workbench;
+    if (!api) {
+      useKnowledgeDataStore.setState({ error: "Workbench API not available" });
+      return null;
+    }
+
+    try {
+      const res = await api.saveWikiFile(slug, content);
+      if (!res.ok) {
+        useKnowledgeDataStore.setState({ error: res.error.message });
+        return null;
+      }
+      return res.data.file;
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Unknown error";
+      useKnowledgeDataStore.setState({ error: msg });
+      return null;
     }
   },
 
@@ -141,12 +221,17 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
 
     useKnowledgeNavigationStore.setState({ currentFolderId: folderId });
     useKnowledgeUIStore.setState({ searchQuery: "" });
-    useKnowledgeDataStore.setState({ documents: [], documentIndexStatusMap: {} });
+    useKnowledgeDataStore.setState({ documents: [], wikiFiles: [], documentIndexStatusMap: {} });
 
     if (pushHistory) {
       const newHistory = history.slice(0, historyIndex + 1);
       newHistory.push({ folderId });
       useKnowledgeNavigationStore.setState({ history: newHistory, historyIndex: historyIndex + 1 });
+    }
+
+    if (isWikiSpecialFolder(folderId)) {
+      void get().loadWikiFiles();
+      return;
     }
 
     void get().loadDocuments(folderId);
@@ -161,7 +246,12 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
 
     useKnowledgeNavigationStore.setState({ historyIndex: newIndex, currentFolderId: folderId });
     useKnowledgeUIStore.setState({ searchQuery: "" });
-    useKnowledgeDataStore.setState({ documents: [], documentIndexStatusMap: {} });
+    useKnowledgeDataStore.setState({ documents: [], wikiFiles: [], documentIndexStatusMap: {} });
+
+    if (isWikiSpecialFolder(folderId)) {
+      void get().loadWikiFiles();
+      return;
+    }
 
     void get().loadDocuments(folderId);
   },
@@ -175,7 +265,12 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
 
     useKnowledgeNavigationStore.setState({ historyIndex: newIndex, currentFolderId: folderId });
     useKnowledgeUIStore.setState({ searchQuery: "" });
-    useKnowledgeDataStore.setState({ documents: [], documentIndexStatusMap: {} });
+    useKnowledgeDataStore.setState({ documents: [], wikiFiles: [], documentIndexStatusMap: {} });
+
+    if (isWikiSpecialFolder(folderId)) {
+      void get().loadWikiFiles();
+      return;
+    }
 
     void get().loadDocuments(folderId);
   },
@@ -190,7 +285,7 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
 
     return api.onThumbnailStatusChanged((payload: ThumbnailStatusChangedPayload) => {
       const { currentFolderId } = useKnowledgeNavigationStore.getState();
-      if (payload.folderId === currentFolderId) {
+      if (payload.folderId === currentFolderId && currentFolderId && !isWikiSpecialFolder(currentFolderId)) {
         void get().loadDocuments(payload.folderId);
       }
     });
@@ -328,7 +423,7 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
       const res = await api.deleteDocument(documentId);
       if (res.ok) {
         const { currentFolderId } = useKnowledgeNavigationStore.getState();
-        if (currentFolderId) {
+        if (currentFolderId && !isWikiSpecialFolder(currentFolderId)) {
           await get().loadDocuments(currentFolderId);
         }
       } else {
@@ -348,7 +443,7 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
       const res = await api.renameDocument(documentId, newName);
       if (res.ok) {
         const { currentFolderId } = useKnowledgeNavigationStore.getState();
-        if (currentFolderId) {
+        if (currentFolderId && !isWikiSpecialFolder(currentFolderId)) {
           await get().loadDocuments(currentFolderId);
         }
       } else {
@@ -373,7 +468,7 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
 
       const document = res.data.document;
       const { currentFolderId } = useKnowledgeNavigationStore.getState();
-      if (currentFolderId === folderId) {
+      if (currentFolderId === folderId && !isWikiSpecialFolder(folderId)) {
         await get().loadDocuments(folderId);
       }
 
@@ -422,7 +517,7 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
 
       const document = res.data.document;
       const { currentFolderId } = useKnowledgeNavigationStore.getState();
-      if (currentFolderId === folderId) {
+      if (currentFolderId === folderId && !isWikiSpecialFolder(folderId)) {
         await get().loadDocuments(folderId);
       }
 
@@ -456,6 +551,10 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
     }
   },
 
+  openWikiFileInEditor: async (file) => {
+    await useTabStore.getState().openWikiFileEditorTab(file.slug, file.title);
+  },
+
   getThumbnailDataUrl: async (documentId: string): Promise<string | null> => {
     const api = window.workbench;
     if (!api) return null;
@@ -482,7 +581,7 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
       }
 
       const { currentFolderId } = useKnowledgeNavigationStore.getState();
-      if (currentFolderId) {
+      if (currentFolderId && !isWikiSpecialFolder(currentFolderId)) {
         await get().loadDocuments(currentFolderId);
       }
     } catch (e) {
@@ -498,7 +597,7 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
     const { currentFolderId } = useKnowledgeNavigationStore.getState();
     const { documents } = useKnowledgeDataStore.getState();
 
-    const contextDocumentIds = currentFolderId
+    const contextDocumentIds = currentFolderId && !isWikiSpecialFolder(currentFolderId)
       ? documents.map((document) => document.id)
       : undefined;
 

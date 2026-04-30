@@ -274,6 +274,11 @@ function handleMessage(message: unknown): void {
       if (controller) controller.abort('cancelled')
       break
     }
+    case 'update-provider-token':
+      if (workerConfig) {
+        workerConfig.providerToken = request.providerToken ?? undefined
+      }
+      break
   }
 }
 

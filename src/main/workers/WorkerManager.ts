@@ -125,7 +125,29 @@ export async function sendToAgentWorker(request: AgentWorkerRequest): Promise<vo
   agentWorker.process.postMessage(request)
 }
 
-// ── Lifecycle ──────────────────────────────────────────────────────────────────
+export async function syncAgentWorkerProviderToken(app: App): Promise<void> {
+  if (!agentWorker || !appRef) {
+    return
+  }
+
+  let providerToken: string | null = null
+  try {
+    providerToken = loadProviderToken(app)
+  } catch {
+    providerToken = null
+  }
+
+  try {
+    await sendToAgentWorker({
+      type: 'update-provider-token',
+      providerToken,
+    })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : String(error)
+    logger.warn({ message }, 'failed to sync provider token to agent worker')
+  }
+}
+
 
 export function initWorkers(app: App): void {
   isStopping = false

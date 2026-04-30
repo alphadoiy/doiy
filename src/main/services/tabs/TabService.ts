@@ -27,7 +27,8 @@ export function createTab(input?: TabCreateInput): TabCreateResult {
     active: true,
     sidebarId: input?.sidebarId,
     viewerDocId: input?.viewerDocId,
-    viewerUrl: input?.viewerUrl
+    viewerUrl: input?.viewerUrl,
+    markdownDoc: input?.markdownDoc,
   }
 
   tabs.set(tabId, tab)

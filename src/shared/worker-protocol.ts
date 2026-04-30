@@ -44,6 +44,7 @@ export type AgentWorkerRequest =
   | { type: 'execute-query'; id: WorkerRequestId; params: AgentWorkerQueryParams }
   | { type: 'cancel-query'; id: WorkerRequestId }
   | { type: 'init'; dbPath: string; userDataPath: string; cwd: string; providerToken?: string | null }
+  | { type: 'update-provider-token'; providerToken?: string | null }
 
 export type AgentWorkerResponse =
   | { type: 'stream-event'; id: WorkerRequestId; event: AgentWorkerStreamEvent }

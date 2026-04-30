@@ -1,5 +1,6 @@
 import { ChevronRight, Folder, FolderOpen, Plus } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
+import { KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID } from "@/shared/ipc";
 import {
   useKnowledgeActionsStore,
   useKnowledgeDataStore,
@@ -13,19 +14,19 @@ interface ContextMenuState {
   x: number;
   y: number;
   context:
-    | { type: "folder"; folderId: string; folderName: string }
+    | { type: "folder"; folderId: string; folderName: string; isProtected?: boolean }
     | { type: "blank" };
 }
 
 export default function KnowledgeTree() {
   const currentFolderId = useKnowledgeNavigationStore((s) => s.currentFolderId);
   const folderTree = useKnowledgeDataStore((s) => s.folderTree);
+  const isWikiFolder = currentFolderId === KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID;
   const navigateTo = useKnowledgeActionsStore((s) => s.navigateTo);
   const createFolder = useKnowledgeActionsStore((s) => s.createFolder);
   const renameFolder = useKnowledgeActionsStore((s) => s.renameFolder);
   const deleteFolder = useKnowledgeActionsStore((s) => s.deleteFolder);
 
-  // Local UI state: which folder nodes are expanded in the tree
   const [expandedIds, setExpandedIds] = useState<Set<string>>(() => new Set());
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(
     null,
@@ -44,7 +45,6 @@ export default function KnowledgeTree() {
     folderName: string;
   } | null>(null);
 
-  // Expand all root folders by default when data loads
   useEffect(() => {
     if (folderTree.length > 0 && expandedIds.size === 0) {
       const ids = new Set<string>();
@@ -118,6 +118,7 @@ export default function KnowledgeTree() {
           type: "folder",
           folderId: node.id,
           folderName: node.name,
+          isProtected: node.id === KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID || node.isProtected,
         },
       });
     },
@@ -125,21 +126,21 @@ export default function KnowledgeTree() {
   );
 
   const handleBlankContextMenu = useCallback((e: React.MouseEvent) => {
-    // Only trigger if the click is on the container itself, not on child nodes
-    if (e.target === e.currentTarget) {
-      e.preventDefault();
-      setContextMenu({
-        x: e.clientX,
-        y: e.clientY,
-        context: { type: "blank" },
-      });
-    }
-  }, []);
+    if (e.target !== e.currentTarget) return;
+    e.preventDefault();
+    if (isWikiFolder) return;
+    setContextMenu({
+      x: e.clientX,
+      y: e.clientY,
+      context: { type: "blank" },
+    });
+  }, [isWikiFolder]);
 
   const renderNode = (node: FolderWithChildren, depth: number) => {
     const isExpanded = expandedIds.has(node.id);
     const isActive = currentFolderId === node.id;
     const hasChildren = node.children && node.children.length > 0;
+    const isProtected = node.id === KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID || node.isProtected;
 
     return (
       <div key={node.id}>
@@ -178,21 +179,25 @@ export default function KnowledgeTree() {
             {node.name}
           </span>
 
-          <button
-            className="kb-tree-add-btn inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded bg-transparent text-[var(--on-surface-variant)] opacity-0 transition-[opacity,background] duration-[120ms] hover:bg-[var(--kb-hover)]"
-            onClick={(e) => {
-              e.stopPropagation();
-              handleCreateFolderClick(node.id);
-            }}
-            aria-label="创建子文件夹"
-          >
-            <Plus size={14} />
-          </button>
+          {!isProtected && (
+            <button
+              className="kb-tree-add-btn inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded bg-transparent text-[var(--on-surface-variant)] opacity-0 transition-[opacity,background] duration-[120ms] hover:bg-[var(--kb-hover)]"
+              onClick={(e) => {
+                e.stopPropagation();
+                handleCreateFolderClick(node.id);
+              }}
+              aria-label="创建子文件夹"
+            >
+              <Plus size={14} />
+            </button>
+          )}
         </div>
 
-        {isExpanded && hasChildren && (
-          <div className="overflow-hidden [animation:tree-expand_200ms_ease-out]">
-            {node.children.map((child) => renderNode(child, depth + 1))}
+        {hasChildren && (
+          <div className={`kb-tree-children ${isExpanded ? "expanded" : ""}`}>
+            <div>
+              {node.children.map((child) => renderNode(child, depth + 1))}
+            </div>
           </div>
         )}
       </div>
@@ -208,13 +213,6 @@ export default function KnowledgeTree() {
       <div className="mb-1">
         <div className="kb-tree-section flex items-center justify-between gap-1 px-4 py-1.5 text-[11px] font-semibold tracking-[0.5px] text-[var(--on-surface-variant)] uppercase select-none">
           <span>知识库</span>
-          <button
-            className="kb-tree-add-btn inline-flex h-[18px] w-[18px] cursor-pointer items-center justify-center rounded bg-transparent text-[var(--on-surface-variant)] opacity-0 transition-[opacity,background] duration-[120ms] hover:bg-[var(--kb-hover)]"
-            onClick={() => handleCreateFolderClick(null)}
-            aria-label="新建根文件夹"
-          >
-            <Plus size={14} />
-          </button>
         </div>
         {folderTree.length === 0 ? (
           <div className="px-4 py-3 text-xs text-[var(--on-surface-variant)] opacity-50">

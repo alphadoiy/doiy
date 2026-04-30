@@ -28,8 +28,9 @@ import {
   type Document
 } from '../../services/knowledge'
 import { getRetrievalRepository, scheduleDocumentIngest } from '../../services/retrieval'
-import { scheduleWikiCompileForSource } from '../../services/wiki'
+import { listWikiPages, readWikiPage, scheduleWikiCompileForSource, writeWikiPage } from '../../services/wiki'
 import { getLogger } from '../../services/logging/LoggerService'
+import { KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID, type WikiFileEntry } from '@/shared/ipc'
 
 // ── Payload Types ─────────────────────────────────────────────────────────────
 
@@ -115,6 +116,49 @@ interface GetDocumentIndexStatusPayload {
   documentId: string
 }
 
+interface ReadWikiFilePayload {
+  slug: string
+}
+
+interface SaveWikiFilePayload {
+  slug: string
+  content: string
+}
+
+const SPECIAL_WIKI_FOLDER: Folder = {
+  id: KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID,
+  name: 'Wiki 关键文件',
+  parentId: null,
+  createdAt: 0,
+  updatedAt: 0,
+  itemCount: 0,
+  kind: 'wiki-special',
+  isProtected: true,
+}
+
+function isProtectedFolder(folderId: string): boolean {
+  return folderId === KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID
+}
+
+function toWikiFileEntryList(): WikiFileEntry[] {
+  return listWikiPages()
+    .filter((page) => page.slug !== 'log')
+    .map((page) => ({
+      slug: page.slug,
+      title: page.title,
+      updatedAt: page.updatedAt,
+    }))
+    .sort((a, b) => {
+      if (a.slug === 'index') return -1
+      if (b.slug === 'index') return 1
+      return b.updatedAt - a.updatedAt
+    })
+}
+
+function failProtectedFolderMutation() {
+  return fail('FOLDER_PROTECTED', 'Wiki 特殊目录受保护，不能修改或删除。')
+}
+
 // ── Handler Registration ──────────────────────────────────────────────────────
 
 export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
@@ -130,8 +174,20 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
 
   ipcMain.handle(IPC_CHANNELS.knowledgeListFolders, () => {
     try {
-      const tree = getFolderTree()
-      const flat = getAllFoldersWithStats() // 使用带统计的版本
+      const tree: FolderWithChildren[] = [
+        {
+          ...SPECIAL_WIKI_FOLDER,
+          children: [],
+        },
+        ...getFolderTree(),
+      ]
+      const flat = [
+        {
+          ...SPECIAL_WIKI_FOLDER,
+          itemCount: toWikiFileEntryList().length,
+        },
+        ...getAllFoldersWithStats(),
+      ]
       return ok({ tree, flat })
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Unknown error'
@@ -144,6 +200,10 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
     (_event, payload?: CreateFolderPayload) => {
       if (!payload?.name || typeof payload.name !== 'string') {
         return fail('INVALID_PAYLOAD', 'Folder name is required.')
+      }
+
+      if (payload.parentId && isProtectedFolder(payload.parentId)) {
+        return failProtectedFolderMutation()
       }
 
       try {
@@ -163,6 +223,10 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
         return fail('INVALID_PAYLOAD', 'Folder ID and new name are required.')
       }
 
+      if (isProtectedFolder(payload.folderId)) {
+        return failProtectedFolderMutation()
+      }
+
       try {
         const folder = renameFolder(payload.folderId, payload.newName)
         return ok({ folder })
@@ -178,6 +242,10 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
     (_event, payload?: DeleteFolderPayload) => {
       if (!payload?.folderId) {
         return fail('INVALID_PAYLOAD', 'Folder ID is required.')
+      }
+
+      if (isProtectedFolder(payload.folderId)) {
+        return failProtectedFolderMutation()
       }
 
       try {
@@ -197,12 +265,82 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
         return fail('INVALID_PAYLOAD', 'Folder ID is required.')
       }
 
+      if (isProtectedFolder(payload.folderId) || (payload.newParentId && isProtectedFolder(payload.newParentId))) {
+        return failProtectedFolderMutation()
+      }
+
       try {
         const folder = moveFolder(payload.folderId, payload.newParentId)
         return ok({ folder })
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'
         return fail('MOVE_FOLDER_FAILED', msg)
+      }
+    }
+  )
+
+  // ── Wiki File Handlers ──
+
+  ipcMain.handle(IPC_CHANNELS.knowledgeListWikiFiles, () => {
+    try {
+      const files = toWikiFileEntryList()
+      return ok({ files })
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Unknown error'
+      return fail('LIST_WIKI_FILES_FAILED', msg)
+    }
+  })
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeReadWikiFile,
+    (_event, payload?: ReadWikiFilePayload) => {
+      if (!payload?.slug || typeof payload.slug !== 'string') {
+        return fail('INVALID_PAYLOAD', 'Wiki slug is required.')
+      }
+
+      try {
+        const page = readWikiPage(payload.slug)
+        if (!page) {
+          return fail('WIKI_FILE_NOT_FOUND', `Wiki file not found: ${payload.slug}`)
+        }
+
+        return ok({
+          file: {
+            slug: page.slug,
+            title: page.title,
+            updatedAt: page.updatedAt,
+          },
+          content: page.content,
+        })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('READ_WIKI_FILE_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeSaveWikiFile,
+    (_event, payload?: SaveWikiFilePayload) => {
+      if (!payload?.slug || typeof payload.slug !== 'string') {
+        return fail('INVALID_PAYLOAD', 'Wiki slug is required.')
+      }
+      if (typeof payload.content !== 'string') {
+        return fail('INVALID_PAYLOAD', 'Wiki content is required.')
+      }
+
+      try {
+        const page = writeWikiPage(payload.slug, payload.content)
+        return ok({
+          file: {
+            slug: page.slug,
+            title: page.title,
+            updatedAt: page.updatedAt,
+          },
+        })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('SAVE_WIKI_FILE_FAILED', msg)
       }
     }
   )
@@ -214,6 +352,10 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
     (_event, payload?: ListDocumentsPayload) => {
       if (!payload?.folderId) {
         return fail('INVALID_PAYLOAD', 'Folder ID is required.')
+      }
+
+      if (isProtectedFolder(payload.folderId)) {
+        return ok({ documents: [] })
       }
 
       try {
@@ -250,6 +392,10 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
         return fail('INVALID_PAYLOAD', 'Folder ID is required.')
       }
 
+      if (isProtectedFolder(payload.folderId)) {
+        return failProtectedFolderMutation()
+      }
+
       try {
         const documents = await openFileDialogAndUpload(payload.folderId)
         logger.info({
@@ -278,6 +424,10 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
       }
       if (!payload?.folderId) {
         return fail('INVALID_PAYLOAD', 'Folder ID is required.')
+      }
+
+      if (isProtectedFolder(payload.folderId)) {
+        return failProtectedFolderMutation()
       }
 
       try {
@@ -326,6 +476,10 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
     (_event, payload?: MoveDocumentPayload) => {
       if (!payload?.documentId || !payload?.newFolderId) {
         return fail('INVALID_PAYLOAD', 'Document ID and new folder ID are required.')
+      }
+
+      if (isProtectedFolder(payload.newFolderId)) {
+        return failProtectedFolderMutation()
       }
 
       try {
@@ -390,6 +544,10 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
         return fail('INVALID_PAYLOAD', 'Content is required.')
       }
 
+      if (isProtectedFolder(payload.folderId)) {
+        return failProtectedFolderMutation()
+      }
+
       try {
         const document = createDocumentFromText(payload.folderId, payload.originalName, payload.content)
         scheduleWikiCompileAsync(document.id, 'create')
@@ -412,6 +570,10 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
         return fail('INVALID_PAYLOAD', 'Folder ID is required.')
       }
 
+      if (isProtectedFolder(payload.folderId)) {
+        return failProtectedFolderMutation()
+      }
+
       try {
         const document = createDocumentFromNote(payload.noteId, payload.folderId)
         scheduleWikiCompileAsync(document.id, 'create')
@@ -432,6 +594,10 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
       }
       if (!payload?.url || typeof payload.url !== 'string') {
         return fail('INVALID_PAYLOAD', 'URL is required.')
+      }
+
+      if (isProtectedFolder(payload.folderId)) {
+        return failProtectedFolderMutation()
       }
 
       try {

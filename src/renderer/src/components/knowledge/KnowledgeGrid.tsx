@@ -4,9 +4,11 @@ import {
   Trash2,
   ExternalLink,
   FolderOpen,
+  Folder as FolderIcon,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMachine } from "@xstate/react";
+import { KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID } from "@/shared/ipc";
 import {
   useKnowledgeActionsStore,
   useKnowledgeDataStore,
@@ -15,6 +17,7 @@ import {
   findChildrenFolders,
   type Folder,
   type Document,
+  type WikiFileEntry,
 } from "../../store";
 import { useTabStore } from "../../store/useTabStore";
 import { knowledgeIndexWorkflowMachine } from "../../store/knowledgeIndexWorkflowMachine";
@@ -33,13 +36,23 @@ interface ContextMenuState {
 export default function KnowledgeGrid() {
   const folderTree = useKnowledgeDataStore((s) => s.folderTree);
   const documents = useKnowledgeDataStore((s) => s.documents);
+  const wikiFiles = useKnowledgeDataStore((s) => s.wikiFiles);
   const currentFolderId = useKnowledgeNavigationStore((s) => s.currentFolderId);
+  const isWikiFolder = currentFolderId === KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID;
 
   const openDocumentInTab = useTabStore((s) => s.openDocumentInTab);
   const openWebDocument = useKnowledgeActionsStore((s) => s.openWebDocument);
+  const openWikiFileInEditor = useKnowledgeActionsStore((s) => s.openWikiFileInEditor);
 
   const items = useMemo(() => {
-    const result: Array<{ type: "folder"; data: Folder } | { type: "document"; data: Document }> = [];
+    const result: Array<{ type: "folder"; data: Folder } | { type: "document"; data: Document } | { type: "wiki-file"; data: WikiFileEntry }> = [];
+
+    if (isWikiFolder) {
+      for (const file of wikiFiles) {
+        result.push({ type: "wiki-file", data: file });
+      }
+      return result;
+    }
 
     const subfolders = findChildrenFolders(folderTree, currentFolderId);
     for (const folder of subfolders) {
@@ -51,7 +64,7 @@ export default function KnowledgeGrid() {
     }
 
     return result;
-  }, [folderTree, documents, currentFolderId]);
+  }, [folderTree, documents, wikiFiles, currentFolderId, isWikiFolder]);
   const searchQuery = useKnowledgeUIStore((s) => s.searchQuery);
   const isLoading = useKnowledgeDataStore((s) => s.isLoading);
   const navigateTo = useKnowledgeActionsStore((s) => s.navigateTo);
@@ -64,7 +77,6 @@ export default function KnowledgeGrid() {
   const error = useKnowledgeDataStore((s) => s.error);
   const [, sendIndexEvent] = useMachine(knowledgeIndexWorkflowMachine);
 
-  // Local UI state
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [isDragging, setIsDragging] = useState(false);
   const [createDialogOpen, setCreateDialogOpen] = useState(false);
@@ -72,12 +84,10 @@ export default function KnowledgeGrid() {
   const [deleteDialogItem, setDeleteDialogItem] = useState<CardItem | null>(null);
   const gridRef = useRef<HTMLDivElement>(null);
 
-  // Load data on mount
   useEffect(() => {
     loadFolders();
   }, [loadFolders]);
 
-  // Subscribe thumbnail completion/failure events and refresh current folder docs.
   useEffect(() => {
     const unsubscribe = useKnowledgeActionsStore.getState().subscribeThumbnailUpdates();
     return () => {
@@ -85,7 +95,6 @@ export default function KnowledgeGrid() {
     };
   }, []);
 
-  // Keep XState context in sync with visible document scope.
   useEffect(() => {
     sendIndexEvent({
       type: "CONTEXT_CHANGED",
@@ -107,7 +116,6 @@ export default function KnowledgeGrid() {
     return () => unsubscribe();
   }, [sendIndexEvent, subscribeIndexStatusUpdates]);
 
-  // Filter items by search query
   const filteredItems = useMemo(() => {
     if (!searchQuery.trim()) return items;
     const q = searchQuery.toLowerCase();
@@ -115,11 +123,13 @@ export default function KnowledgeGrid() {
       if (item.type === "folder") {
         return item.data.name.toLowerCase().includes(q);
       }
-      return item.data.originalName.toLowerCase().includes(q);
+      if (item.type === "document") {
+        return item.data.originalName.toLowerCase().includes(q);
+      }
+      return item.data.title.toLowerCase().includes(q) || item.data.slug.toLowerCase().includes(q);
     });
   }, [items, searchQuery]);
 
-  // Close context menu on click outside, scroll, or resize
   useEffect(() => {
     if (!contextMenu) return;
     const close = () => setContextMenu(null);
@@ -133,14 +143,12 @@ export default function KnowledgeGrid() {
     };
   }, [contextMenu]);
 
-  // Right-click on grid background (not on a card)
   const handleGridContextMenu = useCallback((e: React.MouseEvent) => {
     if ((e.target as HTMLElement).closest("[data-kb-card='true']")) return;
     e.preventDefault();
     setContextMenu({ x: e.clientX, y: e.clientY, targetItem: null });
   }, []);
 
-  // Right-click on a specific card
   const handleCardContextMenu = useCallback(
     (e: React.MouseEvent, item: CardItem) => {
       e.preventDefault();
@@ -157,6 +165,11 @@ export default function KnowledgeGrid() {
         return;
       }
 
+      if (item.type === "wiki-file") {
+        void openWikiFileInEditor(item.data);
+        return;
+      }
+
       if (item.data.fileType === "web") {
         void openWebDocument(item.data.id);
         return;
@@ -164,20 +177,20 @@ export default function KnowledgeGrid() {
 
       openDocumentInTab(item.data.id, item.data.originalName);
     },
-    [navigateTo, openDocumentInTab, openWebDocument],
+    [navigateTo, openDocumentInTab, openWebDocument, openWikiFileInEditor],
   );
 
-  // Drag and drop handlers
   const handleDragOver = useCallback((e: React.DragEvent) => {
+    if (isWikiFolder) return;
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(true);
-  }, []);
+  }, [isWikiFolder]);
 
   const handleDragLeave = useCallback((e: React.DragEvent) => {
+    if (isWikiFolder) return;
     e.preventDefault();
     e.stopPropagation();
-    // Only set false if leaving the grid area entirely
     const rect = gridRef.current?.getBoundingClientRect();
     if (rect) {
       const { clientX, clientY } = e;
@@ -190,10 +203,16 @@ export default function KnowledgeGrid() {
         setIsDragging(false);
       }
     }
-  }, []);
+  }, [isWikiFolder]);
 
   const handleDrop = useCallback(
     async (e: React.DragEvent) => {
+      if (isWikiFolder) {
+        e.preventDefault();
+        setError("Wiki 特殊目录不支持上传文件。");
+        return;
+      }
+
       e.preventDefault();
       e.stopPropagation();
       setIsDragging(false);
@@ -209,7 +228,6 @@ export default function KnowledgeGrid() {
         return;
       }
 
-      // Get file paths - note: in Electron, we can access path
       const filePaths = supportedFiles.map((f) => (f as File & { path: string }).path);
       const uploadFromPaths = useKnowledgeActionsStore.getState().uploadFromPaths;
       if (!currentFolderId) {
@@ -218,7 +236,7 @@ export default function KnowledgeGrid() {
       }
       await uploadFromPaths(filePaths);
     },
-    [currentFolderId, setError],
+    [currentFolderId, setError, isWikiFolder],
   );
 
   const handleCreateFolderClick = useCallback(() => {
@@ -229,6 +247,10 @@ export default function KnowledgeGrid() {
 
   const handleDeleteClick = useCallback(() => {
     if (!contextMenu?.targetItem) return;
+    if (contextMenu.targetItem.type === "wiki-file") {
+      setContextMenu(null);
+      return;
+    }
     setDeleteDialogItem(contextMenu.targetItem);
     setContextMenu(null);
   }, [contextMenu]);
@@ -245,20 +267,19 @@ export default function KnowledgeGrid() {
     if (!deleteDialogItem) return;
     if (deleteDialogItem.type === "folder") {
       await deleteFolder(deleteDialogItem.data.id);
-    } else {
+    } else if (deleteDialogItem.type === "document") {
       await deleteDocument(deleteDialogItem.data.id);
     }
     setDeleteDialogItem(null);
   }, [deleteDialogItem, deleteDocument, deleteFolder]);
-
 
   const renderContextMenu = () => {
     if (!contextMenu) return null;
 
     const isOnItem = contextMenu.targetItem !== null;
     const isFolder = contextMenu.targetItem?.type === "folder";
+    const isWikiFileItem = contextMenu.targetItem?.type === "wiki-file";
 
-    // Keep menu within viewport bounds
     const x = Math.min(contextMenu.x, window.innerWidth - 200);
     const y = Math.min(contextMenu.y, window.innerHeight - 250);
 
@@ -274,7 +295,12 @@ export default function KnowledgeGrid() {
               <button
                 className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
                 onClick={() => {
-                  navigateTo(contextMenu.targetItem!.data.id);
+                  const targetItem = contextMenu.targetItem;
+                  if (!targetItem || targetItem.type !== "folder") {
+                    setContextMenu(null);
+                    return;
+                  }
+                  navigateTo(targetItem.data.id);
                   setContextMenu(null);
                 }}
               >
@@ -283,61 +309,69 @@ export default function KnowledgeGrid() {
               </button>
             )}
             {!isFolder && (
-              <>
-                <button
-                  className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
-                  onClick={() => {
-                    const targetItem = contextMenu.targetItem;
-                    if (!targetItem || targetItem.type !== "document") {
-                      setContextMenu(null);
-                      return;
-                    }
+              <button
+                className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
+                onClick={() => {
+                  const targetItem = contextMenu.targetItem;
+                  if (!targetItem) {
+                    setContextMenu(null);
+                    return;
+                  }
 
+                  if (targetItem.type === "wiki-file") {
+                    void openWikiFileInEditor(targetItem.data);
+                  } else if (targetItem.type === "document") {
                     if (targetItem.data.fileType === "web") {
                       void openWebDocument(targetItem.data.id);
                     } else {
                       void openDocumentInTab(targetItem.data.id, targetItem.data.originalName);
                     }
-                    setContextMenu(null);
-                  }}
-                >
-                  <ExternalLink size={15} />
-                  打开
-                </button>
-              </>
+                  }
+                  setContextMenu(null);
+                }}
+              >
+                <ExternalLink size={15} />
+                打开
+              </button>
             )}
-            <button
-              className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[#ef4444] transition-[background,color] duration-75 hover:bg-[rgba(239,68,68,0.1)]"
-              onClick={handleDeleteClick}
-            >
-              <Trash2 size={15} />
-              删除
-            </button>
+            {!isWikiFileItem && (
+              <button
+                className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[#ef4444] transition-[background,color] duration-75 hover:bg-[rgba(239,68,68,0.1)]"
+                onClick={handleDeleteClick}
+              >
+                <Trash2 size={15} />
+                删除
+              </button>
+            )}
           </>
         ) : (
           <>
-            <button
-              className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
-              onClick={handleCreateFolderClick}
-            >
-              <FolderPlus size={15} />
-              新建文件夹
-            </button>
-            <button
-              className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
-              onClick={() => {
-                if (!currentFolderId) {
-                  setError("请先创建并选择一个文件夹，然后再上传文件。");
+            {!isWikiFolder && (
+              <button
+                className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
+                onClick={handleCreateFolderClick}
+              >
+                <FolderPlus size={15} />
+                新建文件夹
+              </button>
+            )}
+            {!isWikiFolder && (
+              <button
+                className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
+                onClick={() => {
+                  if (!currentFolderId) {
+                    setError("请先创建并选择一个文件夹，然后再上传文件。");
+                    setContextMenu(null);
+                    return;
+                  }
+                  uploadDocuments();
                   setContextMenu(null);
-                  return;
-                }
-                uploadDocuments();
-                setContextMenu(null);
-              }}
-            >
-              <Upload size={15} />
-              上传文件
-            </button>
+                }}
+              >
+                <Upload size={15} />
+                上传文件
+              </button>
+            )}
           </>
         )}
       </div>
@@ -368,14 +402,16 @@ export default function KnowledgeGrid() {
         onDrop={handleDrop}
       >
         <div className="flex h-full select-none flex-col items-center justify-center gap-4 text-[var(--on-surface-variant)] opacity-60">
-          <FolderOpen size={48} className="opacity-40" />
+          <FolderIcon size={48} className="opacity-40" />
           <div className="text-[15px] font-medium">
-            {searchQuery ? "没有找到匹配的内容" : "此文件夹为空"}
+            {searchQuery ? "没有找到匹配的内容" : isWikiFolder ? "暂无 Wiki 文件" : "此文件夹为空"}
           </div>
           <div className="text-[13px] opacity-80">
-            {currentFolderId
-              ? "拖拽 PDF 或 Markdown 文件到此处上传"
-              : "请先在左侧创建并选择一个文件夹，然后上传文件"}
+            {isWikiFolder
+              ? "此目录展示 index 和业务 Wiki 文件"
+              : currentFolderId
+                ? "拖拽 PDF 或 Markdown 文件到此处上传"
+                : "请先在左侧创建并选择一个文件夹，然后上传文件"}
           </div>
           {!searchQuery && !currentFolderId && (
             <button
@@ -415,7 +451,9 @@ export default function KnowledgeGrid() {
           description={
             deleteDialogItem?.type === "folder"
               ? `确定要删除文件夹「${deleteDialogItem.data.name}」及其所有内容吗？`
-              : `确定要删除文件「${deleteDialogItem?.data.originalName ?? ""}」吗？`
+              : deleteDialogItem?.type === "document"
+                ? `确定要删除文件「${deleteDialogItem?.data.originalName ?? ""}」吗？`
+                : ""
           }
           confirmText="删除"
           confirmVariant="danger"
@@ -438,7 +476,7 @@ export default function KnowledgeGrid() {
       <div className="grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-4">
         {filteredItems.map((item) => (
           <KnowledgeCard
-            key={item.type === "folder" ? `f-${item.data.id}` : `d-${item.data.id}`}
+            key={item.type === "folder" ? `f-${item.data.id}` : item.type === "document" ? `d-${item.data.id}` : `w-${item.data.slug}`}
             item={item}
             onClick={handleClick}
             onContextMenu={handleCardContextMenu}
@@ -462,19 +500,6 @@ export default function KnowledgeGrid() {
         confirmText="创建"
         onConfirm={() => void submitCreateFolder()}
         onCancel={() => setCreateDialogOpen(false)}
-      />
-      <KnowledgeModal
-        open={!!deleteDialogItem}
-        title="删除确认"
-        description={
-          deleteDialogItem?.type === "folder"
-            ? `确定要删除文件夹「${deleteDialogItem.data.name}」及其所有内容吗？`
-            : `确定要删除文件「${deleteDialogItem?.data.originalName ?? ""}」吗？`
-        }
-        confirmText="删除"
-        confirmVariant="danger"
-        onConfirm={() => void submitDeleteItem()}
-        onCancel={() => setDeleteDialogItem(null)}
       />
     </div>
   );

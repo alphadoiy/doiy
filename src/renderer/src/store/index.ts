@@ -14,6 +14,7 @@ export {
   selectActiveSidebarItem,
   selectActiveViewerDocId,
   selectActiveViewerUrl,
+  selectActiveMarkdownDoc,
   selectTabs,
 } from "./useTabStore";
 export type { Tab, SidebarItemId } from "./useTabStore";
@@ -94,6 +95,7 @@ export type {
   Folder,
   FolderWithChildren,
   Document,
+  WikiFileEntry,
 } from "./useKnowledgeDataStore";
 
 export {
