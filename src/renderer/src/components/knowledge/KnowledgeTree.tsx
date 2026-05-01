@@ -3,8 +3,7 @@ import { useCallback, useEffect, useState } from "react";
 import { KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID } from "@/shared/ipc";
 import {
   useKnowledgeActionsStore,
-  useKnowledgeDataStore,
-  useKnowledgeNavigationStore,
+  useKnowledgeStore,
   type FolderWithChildren,
 } from "../../store";
 import KnowledgeTreeContextMenu from "./KnowledgeTreeContextMenu";
@@ -19,8 +18,8 @@ interface ContextMenuState {
 }
 
 export default function KnowledgeTree() {
-  const currentFolderId = useKnowledgeNavigationStore((s) => s.currentFolderId);
-  const folderTree = useKnowledgeDataStore((s) => s.folderTree);
+  const currentFolderId = useKnowledgeStore((s) => s.currentFolderId);
+  const folderTree = useKnowledgeStore((s) => s.folderTree);
   const isWikiFolder = currentFolderId === KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID;
   const navigateTo = useKnowledgeActionsStore((s) => s.navigateTo);
   const createFolder = useKnowledgeActionsStore((s) => s.createFolder);

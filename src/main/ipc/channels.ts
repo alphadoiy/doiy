@@ -37,16 +37,14 @@ export const IPC_CHANNELS = {
   knowledgePrepareTwitterImport: 'knowledge:prepare-twitter-import',
   knowledgeOpenWebDocument: 'knowledge:open-web-document',
   knowledgeGetDocumentIndexStatus: 'knowledge:get-document-index-status',
-  knowledgeDocumentIndexStatusChanged: 'knowledge:document-index-status-changed',
   knowledgeGetDocumentWikiStatus: 'knowledge:get-document-wiki-status',
-  knowledgeDocumentWikiStatusChanged: 'knowledge:document-wiki-status-changed',
+  knowledgeDocumentPipelineChanged: 'knowledge:document-pipeline-changed',
   knowledgeRetryWikiCompile: 'knowledge:retry-wiki-compile',
   knowledgeRetryDocumentIngest: 'knowledge:retry-document-ingest',
 
   // Thumbnails
   getThumbnailPath: 'thumbnail:get-path',
   regenerateThumbnail: 'thumbnail:regenerate',
-  thumbnailStatusChanged: 'thumbnail:status-changed',
 
   // Notes
   notesList: 'notes:list',

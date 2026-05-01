@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { IpcResponse, Note } from '@/shared/ipc'
 import { getLogger } from '../lib/logger'
-import { useKnowledgeDataStore } from './useKnowledgeDataStore'
+import { useKnowledgeStore } from './useKnowledgeStore'
 export type { Note } from '@/shared/ipc'
 
 const logger = getLogger('notes.store')
@@ -227,10 +227,10 @@ export const useNotesStore = create<NotesState & NotesActions>((set, get) => ({
         logger.info({ id: noteId, deletedKnowledgeCount: deletedKnowledgeDocumentIds.length }, 'deleteNote ok')
         if (deletedKnowledgeDocumentIds.length > 0) {
           const remove = new Set(deletedKnowledgeDocumentIds)
-          useKnowledgeDataStore.setState((s) => ({
+          useKnowledgeStore.setState((s) => ({
             documents: s.documents.filter((d) => !remove.has(d.id)),
-            documentIndexStatusMap: Object.fromEntries(
-              Object.entries(s.documentIndexStatusMap).filter(([key]) => !remove.has(key)),
+            pipelineStatusMap: Object.fromEntries(
+              Object.entries(s.pipelineStatusMap).filter(([key]) => !remove.has(key)),
             ),
           }))
         }

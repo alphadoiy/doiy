@@ -2,46 +2,70 @@ import { create } from "zustand";
 import type {
   Document,
   DocumentIndexStatus,
-  DocumentWikiStatus,
-  Folder,
-  FolderWithChildren,
-  WikiFileEntry,
-} from "@/shared/ipc";
-export type {
-  Document,
-  DocumentIndexStatus,
+  DocumentPipelineThumbnailStatus,
   DocumentWikiStatus,
   Folder,
   FolderWithChildren,
   WikiFileEntry,
 } from "@/shared/ipc";
 
-export interface KnowledgeDataState {
+export type {
+  Document,
+  DocumentIndexStatus,
+  DocumentPipelineThumbnailStatus,
+  DocumentWikiStatus,
+  Folder,
+  FolderWithChildren,
+  WikiFileEntry,
+} from "@/shared/ipc";
+
+export type ViewMode = "grid" | "list";
+
+export interface KnowledgeHistoryEntry {
+  folderId: string;
+}
+
+export interface DocumentPipelineSnapshot {
+  index: DocumentIndexStatus | null;
+  wiki: DocumentWikiStatus | null;
+  thumbnail: DocumentPipelineThumbnailStatus | null;
+}
+
+export interface KnowledgeState {
+  // navigation
+  currentFolderId: string | null;
+  history: KnowledgeHistoryEntry[];
+  historyIndex: number;
+  // data
   folderTree: FolderWithChildren[];
   folderMap: Map<string, Folder>;
   documents: Document[];
   wikiFiles: WikiFileEntry[];
-  documentIndexStatusMap: Record<string, DocumentIndexStatus | null>;
-  documentWikiStatusMap: Record<string, DocumentWikiStatus | null>;
-  /** Document ids from a recent upload until first index status push or list merge supplies index row */
-  uploadProcessingByDocumentId: Record<string, true>;
+  pipelineStatusMap: Record<string, DocumentPipelineSnapshot>;
+  pendingUploadByDocumentId: Record<string, true>;
+  // ui
+  viewMode: ViewMode;
+  searchQuery: string;
+  // async
   isLoading: boolean;
   error: string | null;
 }
 
-export const useKnowledgeDataStore = create<KnowledgeDataState>(() => ({
+export const useKnowledgeStore = create<KnowledgeState>(() => ({
+  currentFolderId: null,
+  history: [],
+  historyIndex: -1,
   folderTree: [],
   folderMap: new Map(),
   documents: [],
   wikiFiles: [],
-  documentIndexStatusMap: {},
-  documentWikiStatusMap: {},
-  uploadProcessingByDocumentId: {},
+  pipelineStatusMap: {},
+  pendingUploadByDocumentId: {},
+  viewMode: "grid",
+  searchQuery: "",
   isLoading: false,
   error: null,
 }));
-
-// ── Utility Functions ─────────────────────────────────────────────────────────
 
 /** Find children folders of a given parent in the folder tree */
 export function findChildrenFolders(

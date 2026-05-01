@@ -3,25 +3,12 @@ import {
   FileText,
   Files,
   RefreshCw,
-  CheckCircle2,
-  Clock3,
-  AlertTriangle,
-  CircleOff,
-  BookX,
-  Loader2,
-  BookOpenCheck,
-  type LucideIcon,
 } from "lucide-react";
 import HypotrochoidLoader from "../ui/HypotrochoidLoader";
 import { useMemo, useState, useEffect } from "react";
-import { useMachine } from "@xstate/react";
-import type { SnapshotFrom } from "xstate";
-import type { Document, DocumentIndexStatus, DocumentWikiStatus, Folder, WikiFileEntry } from "../../store";
-import { useKnowledgeActionsStore, useKnowledgeDataStore } from "../../store";
-import {
-  documentCardPipelineMachine,
-  selectDocumentPipelineIsBusy,
-} from "../../store/documentCardPipelineMachine";
+import type { Document, Folder, WikiFileEntry } from "../../store";
+import { useKnowledgeActionsStore, useKnowledgeStore } from "../../store";
+import { getEmbeddingBadge, getWikiBadge, isPipelineBusy } from "../../store/documentPipelineSelectors";
 
 export type CardItem =
   | { type: "folder"; data: Folder }
@@ -78,112 +65,6 @@ function formatTimestamp(timestamp: number): string {
   return '刚刚';
 }
 
-type DocumentCardPipelineSnapshot = SnapshotFrom<typeof documentCardPipelineMachine>;
-
-function wikiFailureTooltip(wiki: DocumentWikiStatus): string {
-  const parts: string[] = ["Wiki 生成失败"];
-  if (wiki.errorMessage?.trim()) {
-    parts.push(`：${wiki.errorMessage.trim()}`);
-  }
-  if (wiki.errorCode) {
-    parts.push(`（${wiki.errorCode}）`);
-  }
-  return `${parts.join("")}。右键可重新生成。`;
-}
-
-type EmbeddingBadge = {
-  icon: LucideIcon;
-  color: string;
-  title: string;
-  spin?: boolean;
-};
-
-function getEmbeddingBadgeFromSnapshot(
-  snapshot: DocumentCardPipelineSnapshot,
-  index: DocumentIndexStatus | null | undefined,
-): EmbeddingBadge | null {
-  if (snapshot.matches({ embedding: "unknown" })) return null;
-  if (snapshot.matches({ embedding: "uploadPending" })) {
-    return {
-      icon: RefreshCw,
-      color: "text-sky-300",
-      title: "已上传，正在等待索引进度…",
-      spin: true,
-    };
-  }
-  if (snapshot.matches({ embedding: "pending" })) {
-    return {
-      icon: RefreshCw,
-      color: "text-amber-300",
-      title: "待索引（embedding）",
-      spin: true,
-    };
-  }
-  if (snapshot.matches({ embedding: "indexing" })) {
-    return {
-      icon: RefreshCw,
-      color: "text-sky-300",
-      title: "索引与嵌入进行中…",
-      spin: true,
-    };
-  }
-  if (snapshot.matches({ embedding: "ready" })) {
-    return { icon: CheckCircle2, color: "text-emerald-300", title: "已索引" };
-  }
-  if (snapshot.matches({ embedding: "failed" })) {
-    const msg = index?.errorMessage?.trim();
-    return {
-      icon: AlertTriangle,
-      color: "text-rose-300",
-      title: msg ? `索引失败：${msg}。右键可重新索引。` : "索引失败",
-    };
-  }
-  if (snapshot.matches({ embedding: "stale" })) {
-    return { icon: Clock3, color: "text-amber-300", title: "索引待更新" };
-  }
-  if (snapshot.matches({ embedding: "skipped" })) {
-    return { icon: CircleOff, color: "text-[var(--on-surface-variant)]", title: "未索引" };
-  }
-  return null;
-}
-
-type WikiBadge = {
-  icon: LucideIcon;
-  color: string;
-  title: string;
-  spin?: boolean;
-};
-
-function getWikiBadgeFromSnapshot(
-  snapshot: DocumentCardPipelineSnapshot,
-  wiki: DocumentWikiStatus | null | undefined,
-): WikiBadge | null {
-  if (snapshot.matches({ wiki: "absent" })) return null;
-  if (snapshot.matches({ wiki: "compiling" })) {
-    return {
-      icon: Loader2,
-      color: "text-sky-300",
-      title: "Wiki 生成中…",
-      spin: true,
-    };
-  }
-  if (snapshot.matches({ wiki: "succeeded" })) {
-    return {
-      icon: BookOpenCheck,
-      color: "text-emerald-300",
-      title: "Wiki 已生成",
-    };
-  }
-  if (snapshot.matches({ wiki: "failed" }) && wiki) {
-    return {
-      icon: BookX,
-      color: "text-rose-300",
-      title: wikiFailureTooltip(wiki),
-    };
-  }
-  return null;
-}
-
 export default function KnowledgeCard({
   item,
   onClick,
@@ -199,12 +80,9 @@ export default function KnowledgeCard({
   const [thumbnailError, setThumbnailError] = useState(false);
   const getThumbnailDataUrl = useKnowledgeActionsStore((s) => s.getThumbnailDataUrl);
   const regenerateThumbnail = useKnowledgeActionsStore((s) => s.regenerateThumbnail);
-  const indexStatusMap = useKnowledgeDataStore((s) => s.documentIndexStatusMap);
-  const wikiStatusMap = useKnowledgeDataStore((s) => s.documentWikiStatusMap);
-  const uploadProcessingByDocumentId = useKnowledgeDataStore((s) => s.uploadProcessingByDocumentId);
+  const pipelineStatusMap = useKnowledgeStore((s) => s.pipelineStatusMap);
+  const pendingUploadByDocumentId = useKnowledgeStore((s) => s.pendingUploadByDocumentId);
   const [isRetryingThumbnail, setIsRetryingThumbnail] = useState(false);
-
-  const [pipelineState, sendPipeline] = useMachine(documentCardPipelineMachine);
 
   const handleClick = () => {
     onClick(item);
@@ -216,8 +94,12 @@ export default function KnowledgeCard({
     return getTagStyle(doc.fileType);
   }, [doc, wikiFile]);
 
+  const pipelineSnapshot = doc ? pipelineStatusMap[doc.id] : undefined;
+  const thumbStatus = pipelineSnapshot?.thumbnail?.status ?? doc?.thumbnailStatus;
+  const thumbPath = pipelineSnapshot?.thumbnail?.path ?? doc?.thumbnailPath;
+
   useEffect(() => {
-    if (!doc || !doc.thumbnailPath || doc.thumbnailStatus !== "ready") {
+    if (!doc || !thumbPath || thumbStatus !== "ready") {
       setThumbnailUrl(null);
       setThumbnailError(false);
       return;
@@ -235,14 +117,14 @@ export default function KnowledgeCard({
       .catch(() => {
         setThumbnailUrl(null);
       });
-  }, [doc, getThumbnailDataUrl]);
+  }, [doc, getThumbnailDataUrl, thumbPath, thumbStatus]);
 
   useEffect(() => {
     if (!doc) return;
-    if (doc.thumbnailStatus !== "failed") {
+    if (thumbStatus !== "failed") {
       setIsRetryingThumbnail(false);
     }
-  }, [doc]);
+  }, [doc, thumbStatus]);
 
   const thumbnailLines = useMemo(() => {
     if (isFolder || !doc) return [];
@@ -268,23 +150,10 @@ export default function KnowledgeCard({
   }, [isFolder, doc, wikiFile]);
 
   const displayName = isFolder ? folder!.name : (doc ? doc.originalName : (wikiFile?.title ?? ""));
-  const indexStatus = doc ? indexStatusMap[doc.id] : null;
-  const wikiStatus = doc ? wikiStatusMap[doc.id] : null;
-  const uploadProcessing = Boolean(doc && uploadProcessingByDocumentId[doc.id]);
-
-  useEffect(() => {
-    if (!doc) return;
-    sendPipeline({
-      type: "SYNC",
-      index: indexStatus ?? null,
-      wiki: wikiStatus ?? null,
-      uploadProcessing,
-    });
-  }, [doc, indexStatus, wikiStatus, uploadProcessing, sendPipeline]);
-
-  const embeddingBadge = doc ? getEmbeddingBadgeFromSnapshot(pipelineState, indexStatus) : null;
-  const wikiBadge = doc ? getWikiBadgeFromSnapshot(pipelineState, wikiStatus) : null;
-  const pipelineBusy = doc ? selectDocumentPipelineIsBusy(pipelineState) : false;
+  const uploadProcessing = Boolean(doc && pendingUploadByDocumentId[doc.id]);
+  const embeddingBadge = doc ? getEmbeddingBadge(pipelineSnapshot, uploadProcessing) : null;
+  const wikiBadge = doc ? getWikiBadge(pipelineSnapshot) : null;
+  const pipelineBusy = doc ? isPipelineBusy(pipelineSnapshot, uploadProcessing) : false;
 
   const meta = doc
     ? doc.fileType === "web"
@@ -295,8 +164,8 @@ export default function KnowledgeCard({
       : null;
 
   const showRealThumbnail = thumbnailUrl && !thumbnailError;
-  const showGenerating = doc?.thumbnailStatus === "pending" || doc?.thumbnailStatus === "generating" || isRetryingThumbnail;
-  const showFailed = doc?.thumbnailStatus === "failed";
+  const showGenerating = thumbStatus === "pending" || thumbStatus === "generating" || isRetryingThumbnail;
+  const showFailed = thumbStatus === "failed";
   const thumbnailImageClassName = "absolute inset-0 h-full w-full object-cover object-top";
 
   return (

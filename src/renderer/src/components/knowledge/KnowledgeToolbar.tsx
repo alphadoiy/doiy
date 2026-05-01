@@ -14,9 +14,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID } from "@/shared/ipc";
 import {
   useKnowledgeActionsStore,
-  useKnowledgeDataStore,
-  useKnowledgeNavigationStore,
-  useKnowledgeUIStore,
+  useKnowledgeStore,
   useNotesStore,
   buildBreadcrumb,
 } from "../../store";
@@ -28,8 +26,8 @@ interface ImportFailure {
 }
 
 export default function KnowledgeToolbar() {
-  const currentFolderId = useKnowledgeNavigationStore((s) => s.currentFolderId);
-  const folderMap = useKnowledgeDataStore((s) => s.folderMap);
+  const currentFolderId = useKnowledgeStore((s) => s.currentFolderId);
+  const folderMap = useKnowledgeStore((s) => s.folderMap);
   const isWikiFolder = currentFolderId === KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID;
 
   const breadcrumb = useMemo(
@@ -37,12 +35,10 @@ export default function KnowledgeToolbar() {
     [currentFolderId, folderMap],
   );
 
-  const canGoBack = useKnowledgeNavigationStore((s) => s.historyIndex > 0);
-  const canGoForward = useKnowledgeNavigationStore(
-    (s) => s.historyIndex < s.history.length - 1,
-  );
-  const viewMode = useKnowledgeUIStore((s) => s.viewMode);
-  const searchQuery = useKnowledgeUIStore((s) => s.searchQuery);
+  const canGoBack = useKnowledgeStore((s) => s.historyIndex > 0);
+  const canGoForward = useKnowledgeStore((s) => s.historyIndex < s.history.length - 1);
+  const viewMode = useKnowledgeStore((s) => s.viewMode);
+  const searchQuery = useKnowledgeStore((s) => s.searchQuery);
   const goBack = useKnowledgeActionsStore((s) => s.goBack);
   const goForward = useKnowledgeActionsStore((s) => s.goForward);
   const navigateTo = useKnowledgeActionsStore((s) => s.navigateTo);

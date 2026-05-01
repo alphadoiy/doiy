@@ -8,7 +8,7 @@ import type { App } from 'electron'
 import { pmJsonToMarkdown } from '@/shared/editor/config'
 import { getDatabase } from '../database'
 import { getFullFilePath, type SupportedFileType } from '../files'
-import { IPC_CHANNELS } from '../../ipc/channels'
+import { notifyDocumentPipelineChanged } from '../knowledge/DocumentPipelineService'
 import { getNote } from '../notes'
 
 import { THUMBNAIL_CONFIG } from '@/shared/config'
@@ -134,6 +134,7 @@ export async function generateThumbnail(documentId: string): Promise<void> {
     if (!doc) throw new Error(`Document not found: ${documentId}`)
 
     db.prepare('UPDATE documents SET thumbnail_status = ? WHERE id = ?').run('generating', documentId)
+    notifyThumbnailStatusChanged(documentId, doc.folder_id, 'generating', null)
 
     const thumbnailName = `${documentId}.png`
     const thumbnailFullPath = path.join(getThumbnailsPath(), thumbnailName)
@@ -148,7 +149,7 @@ export async function generateThumbnail(documentId: string): Promise<void> {
     }
 
     db.prepare('UPDATE documents SET thumbnail_path = ?, thumbnail_status = ? WHERE id = ?').run(thumbnailName, 'ready', documentId)
-    notifyThumbnailStatusChanged(documentId, doc.folder_id, 'ready')
+    notifyThumbnailStatusChanged(documentId, doc.folder_id, 'ready', thumbnailName)
     console.log(`[ThumbnailService] Generated thumbnail for ${documentId}`)
   } catch (error) {
     console.error(`[ThumbnailService] Failed to generate thumbnail for ${documentId}:`, error)
@@ -157,7 +158,7 @@ export async function generateThumbnail(documentId: string): Promise<void> {
       | { folder_id: string }
       | undefined
     if (doc?.folder_id) {
-      notifyThumbnailStatusChanged(documentId, doc.folder_id, 'failed')
+      notifyThumbnailStatusChanged(documentId, doc.folder_id, 'failed', null)
     }
   }
 }
@@ -165,15 +166,14 @@ export async function generateThumbnail(documentId: string): Promise<void> {
 function notifyThumbnailStatusChanged(
   documentId: string,
   folderId: string,
-  status: 'ready' | 'failed'
+  status: 'generating' | 'ready' | 'failed',
+  thumbnailPath: string | null,
 ): void {
-  for (const window of BrowserWindow.getAllWindows()) {
-    window.webContents.send(IPC_CHANNELS.thumbnailStatusChanged, {
-      documentId,
-      folderId,
-      status
-    })
-  }
+  notifyDocumentPipelineChanged({
+    documentId,
+    folderId,
+    thumbnail: { status, path: thumbnailPath },
+  })
 }
 
 async function generateThumbnailByType(sourcePath: string, fileType: SupportedFileType, outputPath: string): Promise<void> {

@@ -175,6 +175,17 @@ export type DocumentWikiStatusChangedPayload = {
   folderId: string | null
   status: DocumentWikiStatus
 }
+export type DocumentPipelineThumbnailStatus = {
+  status: 'pending' | 'generating' | 'ready' | 'failed'
+  path: string | null
+}
+export type DocumentPipelineChangedPayload = {
+  documentId: string
+  folderId: string | null
+  index?: DocumentIndexStatus
+  wiki?: DocumentWikiStatus
+  thumbnail?: DocumentPipelineThumbnailStatus
+}
 
 export type DocumentListResult = {
   documents: Document[]
@@ -198,11 +209,6 @@ export type OpenWebDocumentResult = { documentId: string; url: string }
 
 export type ThumbnailPathResult = { path: string; dataUrl?: string }
 export type ThumbnailRegenerateResult = { success: boolean; documentId: string }
-export type ThumbnailStatusChangedPayload = {
-  documentId: string
-  folderId: string
-  status: 'ready' | 'failed'
-}
 
 export type Note = {
   id: string
@@ -926,15 +932,13 @@ export interface WorkbenchApi {
   prepareTwitterImport: (url: string) => Promise<IpcResponse<TwitterImportPrepareResult>>
   openWebDocument: (documentId: string) => Promise<IpcResponse<OpenWebDocumentResult>>
   getDocumentIndexStatus: (documentId: string) => Promise<IpcResponse<DocumentIndexStatusResult>>
-  onDocumentIndexStatusChanged: (listener: (payload: DocumentIndexStatusChangedPayload) => void) => (() => void)
   getDocumentWikiStatus: (documentId: string) => Promise<IpcResponse<DocumentWikiStatusResult>>
-  onDocumentWikiStatusChanged: (listener: (payload: DocumentWikiStatusChangedPayload) => void) => (() => void)
+  onDocumentPipelineChanged: (listener: (payload: DocumentPipelineChangedPayload) => void) => (() => void)
   retryWikiCompile: (documentId: string) => Promise<IpcResponse<{ ok: true }>>
   retryDocumentIngest: (documentId: string) => Promise<IpcResponse<{ ok: true }>>
 
   getThumbnailPath: (documentId: string) => Promise<IpcResponse<ThumbnailPathResult>>
   regenerateThumbnail: (documentId: string) => Promise<IpcResponse<ThumbnailRegenerateResult>>
-  onThumbnailStatusChanged: (listener: (payload: ThumbnailStatusChangedPayload) => void) => (() => void)
 
   listNotes: () => Promise<IpcResponse<NotesResult>>
   getNote: (id: string) => Promise<IpcResponse<NoteResult>>

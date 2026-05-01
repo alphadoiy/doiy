@@ -35,3 +35,4 @@ export {
   openFileDialogAndUpload,
   type Document
 } from './DocumentService'
+export { notifyDocumentPipelineChanged } from './DocumentPipelineService'

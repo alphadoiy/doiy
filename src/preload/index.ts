@@ -38,10 +38,9 @@ import type {
   DeleteChatSessionResult,
   DocumentContentResult,
   DocumentDeleteResult,
-  DocumentIndexStatusChangedPayload,
   DocumentIndexStatusResult,
   DocumentListResult,
-  DocumentWikiStatusChangedPayload,
+  DocumentPipelineChangedPayload,
   DocumentWikiStatusResult,
   DocumentResult,
   DocumentsResult,
@@ -83,7 +82,6 @@ import type {
   TabResult,
   ThumbnailPathResult,
   ThumbnailRegenerateResult,
-  ThumbnailStatusChangedPayload,
   TwitterImportPrepareResult,
   UpdateAnnotationStatusInput,
   UpdateChatModelSettingsInput,
@@ -171,28 +169,17 @@ const api: WorkbenchApi = {
     ipcRenderer.invoke(IPC_CHANNELS.knowledgeOpenWebDocument, { documentId }),
   getDocumentIndexStatus: (documentId: string): Promise<IpcResponse<DocumentIndexStatusResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.knowledgeGetDocumentIndexStatus, { documentId }),
-  onDocumentIndexStatusChanged: (
-    listener: (payload: DocumentIndexStatusChangedPayload) => void
-  ): (() => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, payload: DocumentIndexStatusChangedPayload) => {
-      listener(payload)
-    }
-    ipcRenderer.on(IPC_CHANNELS.knowledgeDocumentIndexStatusChanged, handler)
-    return () => {
-      ipcRenderer.removeListener(IPC_CHANNELS.knowledgeDocumentIndexStatusChanged, handler)
-    }
-  },
   getDocumentWikiStatus: (documentId: string): Promise<IpcResponse<DocumentWikiStatusResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.knowledgeGetDocumentWikiStatus, { documentId }),
-  onDocumentWikiStatusChanged: (
-    listener: (payload: DocumentWikiStatusChangedPayload) => void
+  onDocumentPipelineChanged: (
+    listener: (payload: DocumentPipelineChangedPayload) => void
   ): (() => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, payload: DocumentWikiStatusChangedPayload) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: DocumentPipelineChangedPayload) => {
       listener(payload)
     }
-    ipcRenderer.on(IPC_CHANNELS.knowledgeDocumentWikiStatusChanged, handler)
+    ipcRenderer.on(IPC_CHANNELS.knowledgeDocumentPipelineChanged, handler)
     return () => {
-      ipcRenderer.removeListener(IPC_CHANNELS.knowledgeDocumentWikiStatusChanged, handler)
+      ipcRenderer.removeListener(IPC_CHANNELS.knowledgeDocumentPipelineChanged, handler)
     }
   },
   retryWikiCompile: (documentId: string): Promise<IpcResponse<{ ok: true }>> =>
@@ -205,17 +192,6 @@ const api: WorkbenchApi = {
     ipcRenderer.invoke(IPC_CHANNELS.getThumbnailPath, { documentId }),
   regenerateThumbnail: (documentId: string): Promise<IpcResponse<ThumbnailRegenerateResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.regenerateThumbnail, { documentId }),
-  onThumbnailStatusChanged: (
-    listener: (payload: ThumbnailStatusChangedPayload) => void
-  ): (() => void) => {
-    const handler = (_event: Electron.IpcRendererEvent, payload: ThumbnailStatusChangedPayload) => {
-      listener(payload)
-    }
-    ipcRenderer.on(IPC_CHANNELS.thumbnailStatusChanged, handler)
-    return () => {
-      ipcRenderer.removeListener(IPC_CHANNELS.thumbnailStatusChanged, handler)
-    }
-  },
 
   // Notes API
   listNotes: (): Promise<IpcResponse<NotesResult>> =>

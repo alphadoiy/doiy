@@ -1,7 +1,6 @@
 import type { DocumentIndexStatus } from '@/shared/ipc'
-import { IPC_CHANNELS } from '../../ipc/channels'
 import { getDatabase } from '../database'
-import { broadcastToRenderers } from '../ipc-broadcast'
+import { notifyDocumentPipelineChanged } from '../knowledge/DocumentPipelineService'
 import { getLogger } from '../logging/LoggerService'
 import type { ChunkRecord, RetrievalChunk } from './types'
 
@@ -65,15 +64,9 @@ function rowToStatus(row: DocumentIndexStatusRow): DocumentIndexStatus {
 }
 
 function notifyDocumentIndexStatusChanged(status: DocumentIndexStatus): void {
-  const db = getDatabase()
-  const row = db.prepare('SELECT folder_id FROM documents WHERE id = ? LIMIT 1').get(status.documentId) as
-    | { folder_id: string }
-    | undefined
-
-  broadcastToRenderers(IPC_CHANNELS.knowledgeDocumentIndexStatusChanged, {
+  notifyDocumentPipelineChanged({
     documentId: status.documentId,
-    folderId: row?.folder_id ?? null,
-    status,
+    index: status,
   })
 }
 

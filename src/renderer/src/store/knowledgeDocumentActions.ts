@@ -4,7 +4,7 @@ interface CreateDocumentFromNoteAndRefreshOptions {
   noteId: string;
   folderId: string;
   setError: (message: string) => void;
-  loadDocuments: (folderId: string) => Promise<void>;
+  loadDocuments: (folderId: string) => Promise<unknown>;
   getCurrentFolderId: () => string | null;
 }
 

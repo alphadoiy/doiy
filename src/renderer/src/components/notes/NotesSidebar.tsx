@@ -5,7 +5,7 @@ import { formatDistance } from 'date-fns'
 import { zhCN } from 'date-fns/locale'
 import {
   useKnowledgeActionsStore,
-  useKnowledgeDataStore,
+  useKnowledgeStore,
   useNotesStore,
   type FolderWithChildren,
 } from '../../store'
@@ -36,7 +36,7 @@ export default function NotesSidebar({ onSelectNote }: NotesSidebarProps) {
   const renameNote = useNotesStore((s) => s.renameNote)
   const listLinkedDocumentNames = useNotesStore((s) => s.listLinkedDocumentNames)
 
-  const folderTree = useKnowledgeDataStore((s) => s.folderTree)
+  const folderTree = useKnowledgeStore((s) => s.folderTree)
   const loadFolders = useKnowledgeActionsStore((s) => s.loadFolders)
   const createDocumentFromNote = useKnowledgeActionsStore((s) => s.createDocumentFromNote)
 

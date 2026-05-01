@@ -20,14 +20,8 @@ export {
 export type { Tab, SidebarItemId } from "./useTabStore";
 
 export {
-  useKnowledgeDataStore,
-} from "./useKnowledgeDataStore";
-export {
-  useKnowledgeNavigationStore,
-} from "./useKnowledgeNavigationStore";
-export {
-  useKnowledgeUIStore,
-} from "./useKnowledgeUIStore";
+  useKnowledgeStore,
+} from "./useKnowledgeStore";
 export {
   useKnowledgeActionsStore,
 } from "./useKnowledgeActionsStore";
@@ -87,18 +81,20 @@ export type {
 export {
   findChildrenFolders,
   buildBreadcrumb,
-} from "./useKnowledgeDataStore";
+} from "./useKnowledgeStore";
 export type {
   ViewMode,
-} from "./useKnowledgeUIStore";
+} from "./useKnowledgeStore";
 export type {
   Folder,
   FolderWithChildren,
   Document,
   DocumentIndexStatus,
+  DocumentPipelineSnapshot,
+  DocumentPipelineThumbnailStatus,
   DocumentWikiStatus,
   WikiFileEntry,
-} from "./useKnowledgeDataStore";
+} from "./useKnowledgeStore";
 
 export {
   hasCurrentNoteInStore,
