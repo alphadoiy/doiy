@@ -11,7 +11,7 @@ export {
   appendWikiLog,
 } from './WikiStorageService'
 
-export { scheduleWikiCompileForSource } from './WikiSchedulerService'
+export { scheduleWikiCleanupForSource, scheduleWikiCompileForSource } from './WikiSchedulerService'
 export {
   WIKI_SOURCE_CONTEXT_MAX_CHARS,
   clipWikiSourceText,
@@ -31,5 +31,5 @@ export type {
   WikiSourceContent,
   WikiSourceSnapshot,
 } from './WikiSourceService'
-export type { WikiCompileInput, WikiPersistInsightInput, WikiTaskResult } from './WikiCompilerService'
+export type { WikiCleanupInput, WikiCompileInput, WikiPersistInsightInput, WikiTaskResult } from './WikiCompilerService'
 export type { WikiQueryInput } from './WikiQueryService'

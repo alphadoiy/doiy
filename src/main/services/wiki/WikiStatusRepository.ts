@@ -1,7 +1,6 @@
 import type { DocumentWikiStatus } from '@/shared/ipc'
-import { IPC_CHANNELS } from '../../ipc/channels'
 import { getDatabase } from '../database'
-import { broadcastToRenderers } from '../ipc-broadcast'
+import { notifyDocumentPipelineChanged } from '../knowledge/DocumentPipelineService'
 
 interface WikiSourceStatusRow {
   source_id: string
@@ -30,10 +29,10 @@ function lookupFolderId(documentId: string): string | null {
 }
 
 function notifyDocumentWikiStatusChanged(status: DocumentWikiStatus, folderId: string | null): void {
-  broadcastToRenderers(IPC_CHANNELS.knowledgeDocumentWikiStatusChanged, {
+  notifyDocumentPipelineChanged({
     documentId: status.documentId,
     folderId,
-    status,
+    wiki: status,
   })
 }
 
@@ -113,6 +112,11 @@ export class WikiStatusRepository {
     const folderId = patch.folderId !== undefined ? patch.folderId : lookupFolderId(documentId)
     notifyDocumentWikiStatusChanged(next, folderId)
     return next
+  }
+
+  deleteStatus(documentId: string): void {
+    const db = getDatabase()
+    db.prepare('DELETE FROM wiki_source_status WHERE source_id = ?').run(documentId)
   }
 }
 

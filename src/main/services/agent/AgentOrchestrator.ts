@@ -19,6 +19,7 @@ import type {
   AgentTaskType,
   ListAgentJobsInput,
   StartAgentJobInput,
+  WikiCleanupJobPayload,
   WikiCompileJobPayload,
   WikiPersistInsightJobPayload,
 } from './types'
@@ -112,6 +113,25 @@ function normalizeWikiPersistInsightPayload(payload: Record<string, unknown>): {
   return {
     question,
     answer,
+    trigger: getStringField(payload, 'trigger'),
+    sourceRunId: getStringField(payload, 'sourceRunId'),
+    modelId: getStringField(payload, 'modelId'),
+  }
+}
+
+function normalizeWikiCleanupPayload(payload: Record<string, unknown>): {
+  sourceId: string
+  sourceName: string
+  trigger?: string
+  sourceRunId?: string
+  modelId?: string
+} {
+  const wikiPayload = payload as WikiCleanupJobPayload
+  const sourceId = String(wikiPayload.sourceId ?? '').trim()
+  const sourceName = String(wikiPayload.sourceName ?? sourceId).trim()
+  return {
+    sourceId,
+    sourceName,
     trigger: getStringField(payload, 'trigger'),
     sourceRunId: getStringField(payload, 'sourceRunId'),
     modelId: getStringField(payload, 'modelId'),
@@ -429,6 +449,30 @@ export class AgentOrchestrator {
         const result = await this.wikiCompiler.persistInsight({
           question: normalized.question,
           answer: normalized.answer,
+          jobId,
+          traceId,
+          trigger: normalized.trigger,
+          sourceRunId: normalized.sourceRunId,
+          modelId: normalized.modelId,
+          runId,
+          abortSignal,
+          onEvent,
+        })
+        return result as unknown as Record<string, unknown>
+      }
+      case 'wiki_cleanup': {
+        const normalized = normalizeWikiCleanupPayload(payload)
+        if (!normalized.sourceId) {
+          return {
+            status: 'skipped',
+            message: 'Missing sourceId',
+            indexUpdated: false,
+            errorCode: 'WIKI_SOURCE_ID_REQUIRED',
+          }
+        }
+        const result = await this.wikiCompiler.cleanupDeletedSource({
+          sourceId: normalized.sourceId,
+          sourceName: normalized.sourceName || normalized.sourceId,
           jobId,
           traceId,
           trigger: normalized.trigger,

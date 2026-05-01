@@ -7,6 +7,7 @@ export type AgentTaskType =
   | 'verification'
   | 'rebuild_index'
   | 'wiki_compile'
+  | 'wiki_cleanup'
   | 'wiki_persist_insight'
 
 export type AgentTaskStatus =
@@ -122,6 +123,14 @@ export interface WikiPersistInsightJobPayload {
   topic?: string
   answer?: string
   answerSummary?: string
+  trigger?: string
+  sourceRunId?: string
+  modelId?: string
+}
+
+export interface WikiCleanupJobPayload {
+  sourceId?: string
+  sourceName?: string
   trigger?: string
   sourceRunId?: string
   modelId?: string

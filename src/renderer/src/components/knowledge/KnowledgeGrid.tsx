@@ -12,16 +12,14 @@ import { useMachine } from "@xstate/react";
 import { KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID } from "@/shared/ipc";
 import {
   useKnowledgeActionsStore,
-  useKnowledgeDataStore,
-  useKnowledgeNavigationStore,
-  useKnowledgeUIStore,
+  useKnowledgeStore,
   findChildrenFolders,
   type Folder,
   type Document,
   type WikiFileEntry,
 } from "../../store";
 import { useTabStore } from "../../store/useTabStore";
-import { knowledgeIndexWorkflowMachine } from "../../store/knowledgeIndexWorkflowMachine";
+import { createFolderSessionMachine } from "../../store/folderSessionMachine";
 import KnowledgeCard, { type CardItem } from "./KnowledgeCard";
 import KnowledgeModal from "./KnowledgeModal";
 import { getLogger } from "../../lib/logger";
@@ -35,10 +33,10 @@ interface ContextMenuState {
 }
 
 export default function KnowledgeGrid() {
-  const folderTree = useKnowledgeDataStore((s) => s.folderTree);
-  const documents = useKnowledgeDataStore((s) => s.documents);
-  const wikiFiles = useKnowledgeDataStore((s) => s.wikiFiles);
-  const currentFolderId = useKnowledgeNavigationStore((s) => s.currentFolderId);
+  const folderTree = useKnowledgeStore((s) => s.folderTree);
+  const documents = useKnowledgeStore((s) => s.documents);
+  const wikiFiles = useKnowledgeStore((s) => s.wikiFiles);
+  const currentFolderId = useKnowledgeStore((s) => s.currentFolderId);
   const isWikiFolder = currentFolderId === KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID;
 
   const openDocumentInTab = useTabStore((s) => s.openDocumentInTab);
@@ -66,8 +64,8 @@ export default function KnowledgeGrid() {
 
     return result;
   }, [folderTree, documents, wikiFiles, currentFolderId, isWikiFolder]);
-  const searchQuery = useKnowledgeUIStore((s) => s.searchQuery);
-  const isLoading = useKnowledgeDataStore((s) => s.isLoading);
+  const searchQuery = useKnowledgeStore((s) => s.searchQuery);
+  const isLoading = useKnowledgeStore((s) => s.isLoading);
   const navigateTo = useKnowledgeActionsStore((s) => s.navigateTo);
   const createFolder = useKnowledgeActionsStore((s) => s.createFolder);
   const uploadDocuments = useKnowledgeActionsStore((s) => s.uploadDocuments);
@@ -76,11 +74,51 @@ export default function KnowledgeGrid() {
   const deleteDocument = useKnowledgeActionsStore((s) => s.deleteDocument);
   const retryWikiCompile = useKnowledgeActionsStore((s) => s.retryWikiCompile);
   const retryDocumentIngest = useKnowledgeActionsStore((s) => s.retryDocumentIngest);
-  const loadFolders = useKnowledgeActionsStore((s) => s.loadFolders);
-  const error = useKnowledgeDataStore((s) => s.error);
-  const documentIndexStatusMap = useKnowledgeDataStore((s) => s.documentIndexStatusMap);
-  const documentWikiStatusMap = useKnowledgeDataStore((s) => s.documentWikiStatusMap);
-  const [, sendFolderRealtime] = useMachine(knowledgeIndexWorkflowMachine);
+  const error = useKnowledgeStore((s) => s.error);
+  const pipelineStatusMap = useKnowledgeStore((s) => s.pipelineStatusMap);
+  const performBootLoad = useKnowledgeActionsStore((s) => s.performBootLoad);
+  const performNavigateTo = useKnowledgeActionsStore((s) => s.performNavigateTo);
+  const performGoBack = useKnowledgeActionsStore((s) => s.performGoBack);
+  const performGoForward = useKnowledgeActionsStore((s) => s.performGoForward);
+  const performUploadDocuments = useKnowledgeActionsStore((s) => s.performUploadDocuments);
+  const performUploadFromPaths = useKnowledgeActionsStore((s) => s.performUploadFromPaths);
+  const subscribePipelineUpdates = useKnowledgeActionsStore((s) => s.subscribePipelineUpdates);
+  const applyPipelinePush = useKnowledgeActionsStore((s) => s.applyPipelinePush);
+  const markPendingUploads = useKnowledgeActionsStore((s) => s.markPendingUploads);
+  const consumePendingUpload = useKnowledgeActionsStore((s) => s.consumePendingUpload);
+  const shouldTrackPending = useKnowledgeActionsStore((s) => s.shouldTrackPending);
+  const bindFolderSessionSend = useKnowledgeActionsStore((s) => s.bindFolderSessionSend);
+
+  const folderSessionMachine = useMemo(
+    () =>
+      createFolderSessionMachine({
+        bootLoad: performBootLoad,
+        navigateTo: performNavigateTo,
+        goBack: performGoBack,
+        goForward: performGoForward,
+        uploadDocuments: performUploadDocuments,
+        uploadFromPaths: performUploadFromPaths,
+        subscribePipeline: subscribePipelineUpdates,
+        applyPipelinePush,
+        markPendingUploads,
+        consumePendingUpload,
+        shouldTrackPending,
+      }),
+    [
+      applyPipelinePush,
+      consumePendingUpload,
+      markPendingUploads,
+      performBootLoad,
+      performGoBack,
+      performGoForward,
+      performNavigateTo,
+      performUploadDocuments,
+      performUploadFromPaths,
+      shouldTrackPending,
+      subscribePipelineUpdates,
+    ],
+  );
+  const [, sendFolderSession] = useMachine(folderSessionMachine);
 
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -90,48 +128,10 @@ export default function KnowledgeGrid() {
   const gridRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    loadFolders();
-  }, [loadFolders]);
-
-  useEffect(() => {
-    const unsubscribe = useKnowledgeActionsStore.getState().subscribeThumbnailUpdates();
-    return () => {
-      unsubscribe();
-    };
-  }, []);
-
-  useEffect(() => {
-    sendFolderRealtime({
-      type: "CONTEXT_CHANGED",
-      currentFolderId,
-      visibleDocumentIds: documents.map((doc) => doc.id),
-    });
-  }, [currentFolderId, documents, sendFolderRealtime]);
-
-  const subscribeIndexStatusUpdates = useKnowledgeActionsStore((s) => s.subscribeIndexStatusUpdates);
-  const subscribeWikiStatusUpdates = useKnowledgeActionsStore((s) => s.subscribeWikiStatusUpdates);
-
-  useEffect(() => {
-    const unsubscribe = subscribeIndexStatusUpdates((payload) => {
-      sendFolderRealtime({
-        type: "INDEX_STATUS_PUSH",
-        payload,
-      });
-    });
-
-    return () => unsubscribe();
-  }, [sendFolderRealtime, subscribeIndexStatusUpdates]);
-
-  useEffect(() => {
-    const unsubscribe = subscribeWikiStatusUpdates((payload) => {
-      sendFolderRealtime({
-        type: "WIKI_STATUS_PUSH",
-        payload,
-      });
-    });
-
-    return () => unsubscribe();
-  }, [sendFolderRealtime, subscribeWikiStatusUpdates]);
+    bindFolderSessionSend(sendFolderSession);
+    sendFolderSession({ type: "BOOT" });
+    return () => bindFolderSessionSend(null);
+  }, [bindFolderSessionSend, sendFolderSession]);
 
   const filteredItems = useMemo(() => {
     if (!searchQuery.trim()) return items;
@@ -298,10 +298,11 @@ export default function KnowledgeGrid() {
     const isWikiFileItem = contextMenu.targetItem?.type === "wiki-file";
     const targetDoc =
       contextMenu.targetItem?.type === "document" ? contextMenu.targetItem.data : null;
+    const wikiStatus = targetDoc ? pipelineStatusMap[targetDoc.id]?.wiki?.status : undefined;
     const wikiRetryVisible =
-      !!targetDoc && documentWikiStatusMap[targetDoc.id]?.status === "failed";
+      !!targetDoc && wikiStatus !== "succeeded" && wikiStatus !== "compiling";
     const indexRetryVisible =
-      !!targetDoc && documentIndexStatusMap[targetDoc.id]?.status === "failed";
+      !!targetDoc && pipelineStatusMap[targetDoc.id]?.index?.status === "failed";
 
     const x = Math.min(contextMenu.x, window.innerWidth - 200);
     const y = Math.min(contextMenu.y, window.innerHeight - 250);
@@ -367,7 +368,7 @@ export default function KnowledgeGrid() {
                 }}
               >
                 <RefreshCw size={15} />
-                重新生成 Wiki
+                {wikiStatus === "failed" ? "重新生成 Wiki" : "生成 Wiki"}
               </button>
             )}
             {indexRetryVisible && targetDoc && (

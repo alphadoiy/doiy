@@ -12,6 +12,7 @@ import { createShellTool } from './shellTool'
 import { createWikiListTool } from './wikiListTool'
 import { createWikiReadTool } from './wikiReadTool'
 import { createWikiWriteTool } from './wikiWriteTool'
+import { createWikiDeleteTool } from './wikiDeleteTool'
 
 export type BuildAgentToolsOptions = {
   enableWriteTools?: boolean
@@ -59,7 +60,7 @@ export function buildWikiTools(options?: BuildWikiToolsOptions): AgentTool[] {
   ]
 
   if (options?.allowWrite) {
-    tools.push(createWikiWriteTool())
+    tools.push(createWikiWriteTool(), createWikiDeleteTool())
   }
 
   return tools
@@ -77,3 +78,4 @@ export { createShellTool } from './shellTool'
 export { createWikiListTool } from './wikiListTool'
 export { createWikiReadTool } from './wikiReadTool'
 export { createWikiWriteTool } from './wikiWriteTool'
+export { createWikiDeleteTool } from './wikiDeleteTool'

@@ -1,7 +1,7 @@
 # IPC Contract（当前实现）
 
-版本：v0.13  
-更新时间：2026-04-29
+版本：v0.15  
+更新时间：2026-05-01
 
 ## 通用约定
 
@@ -322,7 +322,7 @@ const res = await window.workbench.listDocumentsForNote(noteId)
 ```ts
 const res = await window.workbench.uploadDocuments(folderId)
 ```
-- 行为：打开系统文件选择对话框（支持 PDF、Markdown），复制到应用数据目录并入库。
+- 行为：打开系统文件选择对话框（支持 PDF、Markdown），复制到应用数据目录并入库；自动触发检索索引（ingest），Wiki 编译默认不自动触发。
 - 成功返回（`IpcResponse<{ documents: Document[] }>`）
 - 失败错误码：
   - `INVALID_PAYLOAD`
@@ -339,7 +339,7 @@ const res = await window.workbench.uploadDocuments(folderId)
 ```ts
 const res = await window.workbench.uploadFromPaths(['/path/to/file.pdf'], folderId)
 ```
-- 行为：从指定路径复制文件到应用数据目录并入库（用于拖拽上传）。
+- 行为：从指定路径复制文件到应用数据目录并入库（用于拖拽上传）；自动触发检索索引（ingest），Wiki 编译默认不自动触发。
 - 成功返回（`IpcResponse<{ documents: Document[] }>`）
 - 失败错误码：
   - `INVALID_PAYLOAD`
@@ -356,6 +356,11 @@ const res = await window.workbench.uploadFromPaths(['/path/to/file.pdf'], folder
 ```ts
 const res = await window.workbench.deleteDocument(documentId)
 ```
+- 行为：
+  - 删除 `documents` 行、源文件与缩略图。
+  - 清理检索侧数据（`embeddings/chunks/chunks_fts/document_index_status/citations`）。
+  - 清理 `wiki_source_status` 对应行。
+  - 仅当文档删除成功且其 Wiki 状态为 `succeeded` 时，异步调度 `wiki_cleanup` 任务，让 LLM 清理已写入 wiki 页面中的相关内容（不阻塞删除响应）。
 - 成功返回（`IpcResponse<{ success: boolean; documentId: string }>`）
 - 失败错误码：
   - `INVALID_PAYLOAD`
@@ -421,7 +426,7 @@ const res = await window.workbench.readDocumentContent(documentId)
 ```ts
 const res = await window.workbench.createDocumentFromText(folderId, '会议纪要', '# 标题\n\n正文')
 ```
-- 行为：将文本内容保存为 Markdown 文档（`.md`）并写入知识库目标文件夹。
+- 行为：将文本内容保存为 Markdown 文档（`.md`）并写入知识库目标文件夹；自动触发检索索引（ingest），Wiki 编译默认不自动触发。
 - 成功返回（`IpcResponse<{ document: Document }>`）
 - 失败错误码：
   - `INVALID_PAYLOAD`
@@ -438,7 +443,7 @@ const res = await window.workbench.createDocumentFromText(folderId, '会议纪�
 ```ts
 const res = await window.workbench.createDocumentFromNote(noteId, folderId)
 ```
-- 行为：为已有笔记创建知识库文档映射（`fileType='note'`）。不在磁盘上复制笔记文件；`storagePath` 字段存放笔记 ID，用于与 `notes` 表关联。同一 `noteId` 可多次调用以在不同文件夹各创建一条记录。
+- 行为：为已有笔记创建知识库文档映射（`fileType='note'`）。不在磁盘上复制笔记文件；`storagePath` 字段存放笔记 ID，用于与 `notes` 表关联。同一 `noteId` 可多次调用以在不同文件夹各创建一条记录。自动触发检索索引（ingest），Wiki 编译默认不自动触发。
 - 成功返回（`IpcResponse<{ document: Document }>`）
 - 失败错误码：
   - `INVALID_PAYLOAD`
@@ -455,7 +460,7 @@ const res = await window.workbench.createDocumentFromNote(noteId, folderId)
 ```ts
 const res = await window.workbench.createDocumentFromWebLink(folderId, 'https://example.com/post')
 ```
-- 行为：创建网页链接文档（`fileType='web'`），当前先写入链接占位内容并沿用现有卡片渲染。
+- 行为：创建网页链接文档（`fileType='web'`），当前先写入链接占位内容并沿用现有卡片渲染。自动触发检索索引（ingest，异步），Wiki 编译默认不自动触发。
 - 成功返回（`IpcResponse<{ document: Document }>`）
 - 失败错误码：
   - `INVALID_PAYLOAD`
@@ -509,17 +514,29 @@ const res = await window.workbench.openWebDocument(documentId)
 - 失败错误码：`INVALID_PAYLOAD`、`GET_DOCUMENT_WIKI_STATUS_FAILED`
 - 处理位置：`src/main/ipc/handlers/knowledge.ts`
 
-### knowledge:document-wiki-status-changed（主进程推送事件）
+### knowledge:document-pipeline-changed（主进程推送事件）
 
-- 方向：Main → Renderer（`window.workbench.onDocumentWikiStatusChanged`）
-- 载荷：`{ documentId: string; folderId: string | null; status: DocumentWikiStatus }`
-- `DocumentWikiStatus`：`{ documentId; status: 'compiling' | 'succeeded' | 'failed'; errorCode?; errorMessage?; updatedAt }`
-- 用途：Wiki 编译排队/成功/失败时更新知识库卡片角标与右键重试状态。
+- 方向：Main → Renderer（`window.workbench.onDocumentPipelineChanged`）
+- 载荷（增量）：
+```ts
+{
+  documentId: string
+  folderId: string | null
+  index?: DocumentIndexStatus
+  wiki?: DocumentWikiStatus
+  thumbnail?: {
+    status: 'pending' | 'generating' | 'ready' | 'failed'
+    path: string | null
+  }
+}
+```
+- 用途：统一承载索引、Wiki、缩略图三条文档处理链路的实时状态推送，渲染层按 `documentId` 增量合并本地快照。
+- 备注：旧事件 `knowledge:document-index-status-changed`、`knowledge:document-wiki-status-changed`、`thumbnail:status-changed` 已删除。
 
 ### knowledge:retry-wiki-compile
 
 - 请求：`{ documentId: string }`
-- 行为：校验文档存在后调用 `scheduleWikiCompileForSource(documentId, 'manual')`，重新入队 `wiki_compile` 任务。
+- 行为：校验文档存在后调用 `scheduleWikiCompileForSource(documentId, 'manual')`，手动入队 `wiki_compile` 任务（用于首次生成或失败后重试）。
 - 成功返回：`IpcResponse<{ ok: true }>`
 - 失败错误码：`INVALID_PAYLOAD`、`DOCUMENT_NOT_FOUND`、`RETRY_WIKI_COMPILE_FAILED`
 - 处理位置：`src/main/ipc/handlers/knowledge.ts`
@@ -565,18 +582,9 @@ const res = await window.workbench.getThumbnailPath(documentId)
   - `GET_THUMBNAIL_PATH_FAILED`
 - 处理位置：`src/main/ipc/handlers/thumbnail.ts`
 
-### thumbnail:status-changed（主进程推送事件）
+### thumbnail:status-changed（已删除）
 
-- 方向：Main -> Renderer（`ipcRenderer.on`）
-- 事件载荷：
-```ts
-{
-  documentId: string
-  folderId: string
-  status: 'ready' | 'failed'
-}
-```
-- 用途：缩略图异步生成完成后通知渲染层刷新当前文件夹文档列表，替代 `setTimeout` 轮询。
+- 已并入 `knowledge:document-pipeline-changed` 的 `thumbnail` 字段，不再单独推送。
 
 ---
 
@@ -708,7 +716,7 @@ type NoteDeleteResult = {
 ```
 - 行为（主进程顺序）：
   1. 查询 `getDocumentsByNoteId(noteId)`（与 `knowledge:list-documents-for-note` 语义一致）。
-  2. 对每条记录执行与 `knowledge:delete-document` 等价的清理：删除 `documents` 行、清理文件存储占位、删除缩略图、调用 `RetrievalRepository.deleteDocumentArtifacts`。
+  2. 对每条记录执行与 `knowledge:delete-document` 等价的清理：删除 `documents` 行、清理文件存储占位、删除缩略图、调用 `RetrievalRepository.deleteDocumentArtifacts`、清理 `wiki_source_status`。仅当该知识库文档删除成功且其 Wiki 状态为 `succeeded` 时，异步调度 `wiki_cleanup` 任务。
   3. 删除 `notes` 表中的笔记行。
 - UI 建议：删除前可调用 `listDocumentsForNote` 提示用户「将同时从知识库移除关联条目」；确认后再调用本接口。
 - 失败错误码：

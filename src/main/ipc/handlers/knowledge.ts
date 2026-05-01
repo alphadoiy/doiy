@@ -32,6 +32,7 @@ import {
   getWikiStatusRepository,
   listWikiPages,
   readWikiPage,
+  scheduleWikiCleanupForSource,
   scheduleWikiCompileForSource,
   writeWikiPage,
 } from '../../services/wiki'
@@ -196,10 +197,10 @@ function buildDocumentListResult(documents: Document[]): {
 export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
   const logger = getLogger('ipc.knowledge')
 
-  const scheduleWikiCompileAsync = (documentId: string, trigger: string): void => {
-    void scheduleWikiCompileForSource(documentId, trigger).catch((error) => {
+  const scheduleWikiCleanupAsync = (documentId: string, sourceName: string, trigger: string): void => {
+    void scheduleWikiCleanupForSource(documentId, sourceName, trigger).catch((error) => {
       const message = error instanceof Error ? error.message : String(error)
-      logger.warn({ documentId, trigger, message }, 'failed to schedule wiki compile')
+      logger.warn({ documentId, sourceName, trigger, message }, 'failed to schedule wiki cleanup')
     })
   }
   // ── Folder Handlers ──
@@ -435,9 +436,6 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
           documentCount: documents.length,
           documentIds: documents.map((document) => document.id),
         }, 'documents uploaded, scheduling ingest')
-        for (const document of documents) {
-          scheduleWikiCompileAsync(document.id, 'upload')
-        }
         await Promise.all(documents.map((document) => scheduleDocumentIngest(document.id, 'upload')))
         return ok({ documents })
       } catch (error) {
@@ -470,9 +468,6 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
           documentCount: documents.length,
           documentIds: documents.map((document) => document.id),
         }, 'documents uploaded from paths, scheduling ingest')
-        for (const document of documents) {
-          scheduleWikiCompileAsync(document.id, 'upload')
-        }
         await Promise.all(documents.map((document) => scheduleDocumentIngest(document.id, 'upload')))
         return ok({ documents })
       } catch (error) {
@@ -491,9 +486,13 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
       }
 
       try {
+        const document = getDocumentById(payload.documentId)
+        const wikiStatus = getWikiStatusRepository().getStatus(payload.documentId)
         const success = deleteDocument(payload.documentId)
-        if (success) {
-          getRetrievalRepository().deleteDocumentArtifacts(payload.documentId)
+        getRetrievalRepository().deleteDocumentArtifacts(payload.documentId)
+        getWikiStatusRepository().deleteStatus(payload.documentId)
+        if (success && wikiStatus?.status === 'succeeded') {
+          scheduleWikiCleanupAsync(payload.documentId, document?.originalName ?? payload.documentId, 'delete')
         }
         return ok({ success, documentId: payload.documentId })
       } catch (error) {
@@ -582,7 +581,6 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
 
       try {
         const document = createDocumentFromText(payload.folderId, payload.originalName, payload.content)
-        scheduleWikiCompileAsync(document.id, 'create')
         await scheduleDocumentIngest(document.id, 'create')
         return ok({ document })
       } catch (error) {
@@ -608,7 +606,6 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
 
       try {
         const document = createDocumentFromNote(payload.noteId, payload.folderId)
-        scheduleWikiCompileAsync(document.id, 'create')
         await scheduleDocumentIngest(document.id, 'create')
         return ok({ document })
       } catch (error) {
@@ -635,7 +632,6 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
       try {
         const parsed = new URL(payload.url)
         const document = createDocumentFromWebLink(payload.folderId, parsed.toString())
-        scheduleWikiCompileAsync(document.id, 'create')
 
         // Web ingestion can involve live network fetches; do not block
         // the create-link IPC response on indexing completion.

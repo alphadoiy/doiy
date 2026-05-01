@@ -5,8 +5,18 @@ import * as NoteService from '../../services/notes'
 import type { CreateNoteInput, UpdateNoteInput } from '@/shared/ipc'
 import { getDocumentsByNoteId, deleteDocument } from '../../services/knowledge'
 import { getRetrievalRepository, scheduleNoteLinkedDocumentIngest } from '../../services/retrieval'
+import { getLogger } from '../../services/logging/LoggerService'
+import { getWikiStatusRepository, scheduleWikiCleanupForSource } from '../../services/wiki'
 
 export function registerNotesHandlers(ipcMain: IpcMain): void {
+  const logger = getLogger('ipc.notes')
+  const scheduleWikiCleanupAsync = (documentId: string, sourceName: string, trigger: string): void => {
+    void scheduleWikiCleanupForSource(documentId, sourceName, trigger).catch((error) => {
+      const message = error instanceof Error ? error.message : String(error)
+      logger.warn({ documentId, sourceName, trigger, message }, 'failed to schedule wiki cleanup for note-linked document')
+    })
+  }
+
   ipcMain.handle(IPC_CHANNELS.notesList, async () => {
     try {
       const notes = NoteService.listNotes()
@@ -80,9 +90,15 @@ export function registerNotesHandlers(ipcMain: IpcMain): void {
       const linkedKnowledgeDocs = getDocumentsByNoteId(id)
       const deletedKnowledgeDocumentIds: string[] = []
       for (const doc of linkedKnowledgeDocs) {
-        if (deleteDocument(doc.id)) {
+        const wikiStatus = getWikiStatusRepository().getStatus(doc.id)
+        const deleted = deleteDocument(doc.id)
+        if (deleted) {
           deletedKnowledgeDocumentIds.push(doc.id)
-          getRetrievalRepository().deleteDocumentArtifacts(doc.id)
+        }
+        getRetrievalRepository().deleteDocumentArtifacts(doc.id)
+        getWikiStatusRepository().deleteStatus(doc.id)
+        if (deleted && wikiStatus?.status === 'succeeded') {
+          scheduleWikiCleanupAsync(doc.id, doc.originalName, 'note-delete')
         }
       }
 

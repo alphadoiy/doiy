@@ -15,6 +15,7 @@ import { getWikiStatusRepository } from './WikiStatusRepository'
 
 const compileLogger = getLogger('wiki.compile')
 const writebackLogger = getLogger('wiki.writeback')
+const cleanupLogger = getLogger('wiki.cleanup')
 
 type AgentEngineEvent = {
   [K in AgentStreamEventKind]: {
@@ -40,6 +41,19 @@ export interface WikiCompileInput {
 export interface WikiPersistInsightInput {
   question: string
   answer: string
+  jobId?: string
+  traceId?: string
+  trigger?: string
+  sourceRunId?: string
+  modelId?: string
+  runId: string
+  abortSignal?: AbortSignal
+  onEvent?: (event: AgentEngineEvent) => void
+}
+
+export interface WikiCleanupInput {
+  sourceId: string
+  sourceName: string
   jobId?: string
   traceId?: string
   trigger?: string
@@ -333,6 +347,103 @@ export class WikiCompilerService {
       return {
         status: 'skipped',
         message: safeError.message,
+        indexUpdated: false,
+        errorCode: safeError.code,
+      }
+    }
+  }
+
+  async cleanupDeletedSource(input: WikiCleanupInput): Promise<WikiTaskResult> {
+    const startedAt = Date.now()
+    const trigger = input.trigger ?? 'delete'
+    const trace: BaseLogContext = {
+      traceId: input.traceId,
+      jobId: input.jobId,
+      runId: input.runId,
+      sourceId: input.sourceId,
+      trigger,
+      stage: 'cleanup-deleted-source',
+      model: input.modelId ?? 'default',
+    }
+    cleanupLogger.info(trace, 'wiki cleanup task started')
+
+    try {
+      const systemPrompt = [
+        '你是 Doiy Wiki 清理器。',
+        '目标：用户已删除一个来源文档，请清理 wiki 中依赖该来源的内容。',
+        '流程：',
+        '1. 用 wiki_list 查看现有页面。',
+        '2. 用 wiki_read 阅读可能受影响的页面。',
+        '3. 删除或改写仅来自该来源的陈述；保留来自其他来源的内容。',
+        '4. 若页面几乎完全依赖该来源且无保留价值，使用 wiki_delete 删除页面。',
+        '5. 如仍需保留信息但置信度不足，明确标注“待验证”。',
+        '输出要求：简洁中文。',
+      ].join('\n')
+
+      const cleanupContext = [
+        '以下来源文档已被用户删除，请清理 wiki：',
+        `来源 ID: ${input.sourceId}`,
+        `来源标题: ${input.sourceName}`,
+        '',
+        '请审查并更新受影响页面，必要时删除页面。',
+      ].join('\n')
+
+      await this.agentEngine.execute(`清理已删除来源 ${input.sourceName}`, input.runId, {
+        abortSignal: input.abortSignal,
+        onEvent: input.onEvent,
+        modelId: input.modelId,
+        allowWrite: true,
+        systemPrompt,
+        modelMessages: [{ role: 'user', content: cleanupContext }],
+      })
+
+      const index = rebuildWikiIndex()
+      appendWikiLog({
+        kind: 'compile',
+        title: `cleanup:${input.sourceName}`,
+        runId: input.runId,
+        sourceId: input.sourceId,
+        trigger,
+        status: 'succeeded',
+        pageSlugs: [index.slug],
+      })
+
+      cleanupLogger.info({
+        ...trace,
+        pageSlugs: [index.slug],
+        durationMs: Date.now() - startedAt,
+        status: 'succeeded',
+      }, 'wiki cleanup task completed')
+
+      return {
+        status: 'succeeded',
+        message: 'Wiki cleanup completed',
+        sourceId: input.sourceId,
+        indexUpdated: true,
+      }
+    } catch (error) {
+      const safeError = toSafeWikiError(error, 'WIKI_COMPILE_FAILED')
+      cleanupLogger.warn({
+        ...trace,
+        status: 'skipped',
+        errorCode: safeError.code,
+        errorMessage: safeError.message,
+        pageSlugs: [],
+        durationMs: Date.now() - startedAt,
+      }, 'wiki cleanup task skipped due to non-fatal error')
+      appendWikiLog({
+        kind: 'compile',
+        title: `cleanup:${input.sourceName}`,
+        runId: input.runId,
+        sourceId: input.sourceId,
+        trigger,
+        status: 'skipped',
+        errorCode: safeError.code,
+      })
+      return {
+        status: 'skipped',
+        message: safeError.message,
+        sourceId: input.sourceId,
         indexUpdated: false,
         errorCode: safeError.code,
       }

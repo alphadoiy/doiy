@@ -56,3 +56,27 @@ export async function scheduleWikiCompileForSource(sourceId: string, trigger: st
     status: deduped ? 'deduped' : 'queued',
   }, 'wiki compile scheduled')
 }
+
+export async function scheduleWikiCleanupForSource(sourceId: string, sourceName: string, trigger: string): Promise<void> {
+  const normalizedTrigger = trigger.trim() || 'unknown'
+  const normalizedName = sourceName.trim() || sourceId
+  const { getAgentOrchestrator } = await import('../agent')
+  const orchestrator = getAgentOrchestrator()
+  const { job } = orchestrator.startJobWithMeta({
+    taskType: 'wiki_cleanup',
+    payload: {
+      sourceId,
+      sourceName: normalizedName,
+      trigger: normalizedTrigger,
+    },
+  })
+
+  logger.info({
+    stage: 'enqueue-cleanup',
+    sourceId,
+    sourceName: normalizedName,
+    trigger: normalizedTrigger,
+    jobId: job.id,
+    status: 'queued',
+  }, 'wiki cleanup scheduled')
+}
