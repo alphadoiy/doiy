@@ -1,8 +1,27 @@
-import { Folder as FolderIcon, FileText, Files, RefreshCw, CheckCircle2, Clock3, AlertTriangle, CircleOff } from "lucide-react";
+import {
+  Folder as FolderIcon,
+  FileText,
+  Files,
+  RefreshCw,
+  CheckCircle2,
+  Clock3,
+  AlertTriangle,
+  CircleOff,
+  BookX,
+  Loader2,
+  BookOpenCheck,
+  type LucideIcon,
+} from "lucide-react";
 import HypotrochoidLoader from "../ui/HypotrochoidLoader";
 import { useMemo, useState, useEffect } from "react";
-import type { Folder, Document, WikiFileEntry } from "../../store";
+import { useMachine } from "@xstate/react";
+import type { SnapshotFrom } from "xstate";
+import type { Document, DocumentIndexStatus, DocumentWikiStatus, Folder, WikiFileEntry } from "../../store";
 import { useKnowledgeActionsStore, useKnowledgeDataStore } from "../../store";
+import {
+  documentCardPipelineMachine,
+  selectDocumentPipelineIsBusy,
+} from "../../store/documentCardPipelineMachine";
 
 export type CardItem =
   | { type: "folder"; data: Folder }
@@ -59,22 +78,110 @@ function formatTimestamp(timestamp: number): string {
   return '刚刚';
 }
 
-function getIndexStatusIcon(status?: string | null): { icon: typeof CheckCircle2; color: string; title: string } | null {
-  switch (status) {
-    case "ready":
-      return { icon: CheckCircle2, color: "text-emerald-300", title: "已索引" };
-    case "indexing":
-      return { icon: Clock3, color: "text-sky-300", title: "索引中" };
-    case "pending":
-    case "stale":
-      return { icon: Clock3, color: "text-amber-300", title: "待更新" };
-    case "failed":
-      return { icon: AlertTriangle, color: "text-rose-300", title: "索引失败" };
-    case "skipped":
-      return { icon: CircleOff, color: "text-[var(--on-surface-variant)]", title: "未索引" };
-    default:
-      return null;
+type DocumentCardPipelineSnapshot = SnapshotFrom<typeof documentCardPipelineMachine>;
+
+function wikiFailureTooltip(wiki: DocumentWikiStatus): string {
+  const parts: string[] = ["Wiki 生成失败"];
+  if (wiki.errorMessage?.trim()) {
+    parts.push(`：${wiki.errorMessage.trim()}`);
   }
+  if (wiki.errorCode) {
+    parts.push(`（${wiki.errorCode}）`);
+  }
+  return `${parts.join("")}。右键可重新生成。`;
+}
+
+type EmbeddingBadge = {
+  icon: LucideIcon;
+  color: string;
+  title: string;
+  spin?: boolean;
+};
+
+function getEmbeddingBadgeFromSnapshot(
+  snapshot: DocumentCardPipelineSnapshot,
+  index: DocumentIndexStatus | null | undefined,
+): EmbeddingBadge | null {
+  if (snapshot.matches({ embedding: "unknown" })) return null;
+  if (snapshot.matches({ embedding: "uploadPending" })) {
+    return {
+      icon: RefreshCw,
+      color: "text-sky-300",
+      title: "已上传，正在等待索引进度…",
+      spin: true,
+    };
+  }
+  if (snapshot.matches({ embedding: "pending" })) {
+    return {
+      icon: RefreshCw,
+      color: "text-amber-300",
+      title: "待索引（embedding）",
+      spin: true,
+    };
+  }
+  if (snapshot.matches({ embedding: "indexing" })) {
+    return {
+      icon: RefreshCw,
+      color: "text-sky-300",
+      title: "索引与嵌入进行中…",
+      spin: true,
+    };
+  }
+  if (snapshot.matches({ embedding: "ready" })) {
+    return { icon: CheckCircle2, color: "text-emerald-300", title: "已索引" };
+  }
+  if (snapshot.matches({ embedding: "failed" })) {
+    const msg = index?.errorMessage?.trim();
+    return {
+      icon: AlertTriangle,
+      color: "text-rose-300",
+      title: msg ? `索引失败：${msg}。右键可重新索引。` : "索引失败",
+    };
+  }
+  if (snapshot.matches({ embedding: "stale" })) {
+    return { icon: Clock3, color: "text-amber-300", title: "索引待更新" };
+  }
+  if (snapshot.matches({ embedding: "skipped" })) {
+    return { icon: CircleOff, color: "text-[var(--on-surface-variant)]", title: "未索引" };
+  }
+  return null;
+}
+
+type WikiBadge = {
+  icon: LucideIcon;
+  color: string;
+  title: string;
+  spin?: boolean;
+};
+
+function getWikiBadgeFromSnapshot(
+  snapshot: DocumentCardPipelineSnapshot,
+  wiki: DocumentWikiStatus | null | undefined,
+): WikiBadge | null {
+  if (snapshot.matches({ wiki: "absent" })) return null;
+  if (snapshot.matches({ wiki: "compiling" })) {
+    return {
+      icon: Loader2,
+      color: "text-sky-300",
+      title: "Wiki 生成中…",
+      spin: true,
+    };
+  }
+  if (snapshot.matches({ wiki: "succeeded" })) {
+    return {
+      icon: BookOpenCheck,
+      color: "text-emerald-300",
+      title: "Wiki 已生成",
+    };
+  }
+  if (snapshot.matches({ wiki: "failed" }) && wiki) {
+    return {
+      icon: BookX,
+      color: "text-rose-300",
+      title: wikiFailureTooltip(wiki),
+    };
+  }
+  return null;
 }
 
 export default function KnowledgeCard({
@@ -93,7 +200,11 @@ export default function KnowledgeCard({
   const getThumbnailDataUrl = useKnowledgeActionsStore((s) => s.getThumbnailDataUrl);
   const regenerateThumbnail = useKnowledgeActionsStore((s) => s.regenerateThumbnail);
   const indexStatusMap = useKnowledgeDataStore((s) => s.documentIndexStatusMap);
+  const wikiStatusMap = useKnowledgeDataStore((s) => s.documentWikiStatusMap);
+  const uploadProcessingByDocumentId = useKnowledgeDataStore((s) => s.uploadProcessingByDocumentId);
   const [isRetryingThumbnail, setIsRetryingThumbnail] = useState(false);
+
+  const [pipelineState, sendPipeline] = useMachine(documentCardPipelineMachine);
 
   const handleClick = () => {
     onClick(item);
@@ -158,7 +269,23 @@ export default function KnowledgeCard({
 
   const displayName = isFolder ? folder!.name : (doc ? doc.originalName : (wikiFile?.title ?? ""));
   const indexStatus = doc ? indexStatusMap[doc.id] : null;
-  const indexStatusIcon = getIndexStatusIcon(indexStatus?.status);
+  const wikiStatus = doc ? wikiStatusMap[doc.id] : null;
+  const uploadProcessing = Boolean(doc && uploadProcessingByDocumentId[doc.id]);
+
+  useEffect(() => {
+    if (!doc) return;
+    sendPipeline({
+      type: "SYNC",
+      index: indexStatus ?? null,
+      wiki: wikiStatus ?? null,
+      uploadProcessing,
+    });
+  }, [doc, indexStatus, wikiStatus, uploadProcessing, sendPipeline]);
+
+  const embeddingBadge = doc ? getEmbeddingBadgeFromSnapshot(pipelineState, indexStatus) : null;
+  const wikiBadge = doc ? getWikiBadgeFromSnapshot(pipelineState, wikiStatus) : null;
+  const pipelineBusy = doc ? selectDocumentPipelineIsBusy(pipelineState) : false;
+
   const meta = doc
     ? doc.fileType === "web"
       ? formatTimestamp(doc.createdAt)
@@ -175,7 +302,7 @@ export default function KnowledgeCard({
   return (
     <div
       data-kb-card="true"
-      className="kb-card group flex w-full cursor-pointer select-none flex-col overflow-hidden rounded-[10px] border border-[var(--kb-card-border)] bg-[var(--kb-card)] transition-[transform,box-shadow,border-color] duration-200 ease-out hover:-translate-y-0.5 hover:border-[var(--kb-card-border-hover)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.2)] active:scale-[0.98]"
+      className={`kb-card group flex w-full cursor-pointer select-none flex-col overflow-hidden rounded-[10px] border border-[var(--kb-card-border)] bg-[var(--kb-card)] transition-[transform,box-shadow,border-color,box-shadow] duration-200 ease-out hover:-translate-y-0.5 hover:border-[var(--kb-card-border-hover)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.2)] active:scale-[0.98]${pipelineBusy ? " ring-1 ring-sky-400/45 shadow-[0_0_0_1px_rgba(56,189,248,0.12)]" : ""}`}
       onClick={handleClick}
       onContextMenu={(e) => onContextMenu(e, item)}
     >
@@ -215,13 +342,30 @@ export default function KnowledgeCard({
               </div>
             ) : (
               <>
-                {indexStatusIcon && (
+                {embeddingBadge && (
                   <span
-                    className={`absolute left-2 top-2 z-10 inline-flex items-center justify-center rounded-md bg-black/35 p-1 backdrop-blur-[2px] ${indexStatusIcon.color}`}
-                    title={indexStatusIcon.title}
-                    aria-label={indexStatusIcon.title}
+                    className={`absolute left-2 top-2 z-10 inline-flex items-center justify-center rounded-md bg-black/35 p-1 backdrop-blur-[2px] ${embeddingBadge.color}`}
+                    title={embeddingBadge.title}
+                    aria-label={embeddingBadge.title}
                   >
-                    <indexStatusIcon.icon size={12} strokeWidth={2} />
+                    <embeddingBadge.icon
+                      size={12}
+                      strokeWidth={2}
+                      className={embeddingBadge.spin ? "animate-spin" : ""}
+                    />
+                  </span>
+                )}
+                {wikiBadge && (
+                  <span
+                    className={`absolute right-2 top-2 z-10 inline-flex items-center justify-center rounded-md bg-black/35 p-1 backdrop-blur-[2px] ${wikiBadge.color}`}
+                    title={wikiBadge.title}
+                    aria-label={wikiBadge.title}
+                  >
+                    <wikiBadge.icon
+                      size={12}
+                      strokeWidth={2}
+                      className={wikiBadge.spin ? "animate-spin" : ""}
+                    />
                   </span>
                 )}
                 {showRealThumbnail ? (

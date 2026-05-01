@@ -1,6 +1,6 @@
 import { create } from "zustand";
 import { KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID } from "@/shared/ipc";
-import type { Document, ThumbnailStatusChangedPayload, WikiFileEntry } from "@/shared/ipc";
+import type { Document, DocumentIndexStatus, ThumbnailStatusChangedPayload, WikiFileEntry } from "@/shared/ipc";
 import { useKnowledgeDataStore } from "./useKnowledgeDataStore";
 import { useKnowledgeNavigationStore } from "./useKnowledgeNavigationStore";
 import { useKnowledgeUIStore, type ViewMode } from "./useKnowledgeUIStore";
@@ -13,24 +13,6 @@ const logger = getLogger("knowledge.actions");
 
 function isWikiSpecialFolder(folderId: string): boolean {
   return folderId === KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID;
-}
-
-async function loadDocumentIndexStatuses(documents: Document[]): Promise<void> {
-  const api = window.workbench;
-  if (!api) return;
-
-  const entries = await Promise.all(documents.map(async (document) => {
-    try {
-      const res = await api.getDocumentIndexStatus(document.id);
-      return [document.id, res.ok ? res.data.status : null] as const;
-    } catch {
-      return [document.id, null] as const;
-    }
-  }));
-
-  useKnowledgeDataStore.setState({
-    documentIndexStatusMap: Object.fromEntries(entries),
-  });
 }
 
 interface KnowledgeActions {
@@ -49,6 +31,10 @@ interface KnowledgeActions {
   setError: (error: string | null) => void;
   subscribeThumbnailUpdates: () => () => void;
   subscribeIndexStatusUpdates: (callback: (payload: import("@/shared/ipc").DocumentIndexStatusChangedPayload) => void) => () => void;
+  subscribeWikiStatusUpdates: (callback: (payload: import("@/shared/ipc").DocumentWikiStatusChangedPayload) => void) => () => void;
+
+  retryWikiCompile: (documentId: string) => Promise<void>;
+  retryDocumentIngest: (documentId: string) => Promise<void>;
 
   createFolder: (name: string, parentId?: string | null) => Promise<void>;
   renameFolder: (folderId: string, newName: string) => Promise<void>;
@@ -142,11 +128,19 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
     try {
       const res = await api.listDocuments(folderId);
       if (res.ok) {
+        const indexMap = res.data.indexStatusByDocumentId
+        const prevUpload = useKnowledgeDataStore.getState().uploadProcessingByDocumentId
+        const nextUpload = { ...prevUpload }
+        for (const id of Object.keys(indexMap)) {
+          if (indexMap[id] != null) delete nextUpload[id]
+        }
         useKnowledgeDataStore.setState({
           documents: res.data.documents,
           wikiFiles: [],
+          documentIndexStatusMap: indexMap,
+          documentWikiStatusMap: res.data.wikiStatusByDocumentId,
+          uploadProcessingByDocumentId: nextUpload,
         });
-        await loadDocumentIndexStatuses(res.data.documents);
       }
     } catch (e) {
       logger.error({ err: e instanceof Error ? e.message : String(e), folderId }, "loadDocuments error");
@@ -164,6 +158,8 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
           wikiFiles: res.data.files,
           documents: [],
           documentIndexStatusMap: {},
+          documentWikiStatusMap: {},
+          uploadProcessingByDocumentId: {},
         });
       } else {
         useKnowledgeDataStore.setState({ error: res.error.message });
@@ -221,7 +217,13 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
 
     useKnowledgeNavigationStore.setState({ currentFolderId: folderId });
     useKnowledgeUIStore.setState({ searchQuery: "" });
-    useKnowledgeDataStore.setState({ documents: [], wikiFiles: [], documentIndexStatusMap: {} });
+    useKnowledgeDataStore.setState({
+      documents: [],
+      wikiFiles: [],
+      documentIndexStatusMap: {},
+      documentWikiStatusMap: {},
+      uploadProcessingByDocumentId: {},
+    });
 
     if (pushHistory) {
       const newHistory = history.slice(0, historyIndex + 1);
@@ -246,7 +248,13 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
 
     useKnowledgeNavigationStore.setState({ historyIndex: newIndex, currentFolderId: folderId });
     useKnowledgeUIStore.setState({ searchQuery: "" });
-    useKnowledgeDataStore.setState({ documents: [], wikiFiles: [], documentIndexStatusMap: {} });
+    useKnowledgeDataStore.setState({
+      documents: [],
+      wikiFiles: [],
+      documentIndexStatusMap: {},
+      documentWikiStatusMap: {},
+      uploadProcessingByDocumentId: {},
+    });
 
     if (isWikiSpecialFolder(folderId)) {
       void get().loadWikiFiles();
@@ -265,7 +273,13 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
 
     useKnowledgeNavigationStore.setState({ historyIndex: newIndex, currentFolderId: folderId });
     useKnowledgeUIStore.setState({ searchQuery: "" });
-    useKnowledgeDataStore.setState({ documents: [], wikiFiles: [], documentIndexStatusMap: {} });
+    useKnowledgeDataStore.setState({
+      documents: [],
+      wikiFiles: [],
+      documentIndexStatusMap: {},
+      documentWikiStatusMap: {},
+      uploadProcessingByDocumentId: {},
+    });
 
     if (isWikiSpecialFolder(folderId)) {
       void get().loadWikiFiles();
@@ -295,6 +309,52 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
     const api = window.workbench;
     if (!api?.onDocumentIndexStatusChanged) return () => {};
     return api.onDocumentIndexStatusChanged(callback);
+  },
+
+  subscribeWikiStatusUpdates: (callback) => {
+    const api = window.workbench;
+    if (!api?.onDocumentWikiStatusChanged) return () => {};
+    return api.onDocumentWikiStatusChanged(callback);
+  },
+
+  retryWikiCompile: async (documentId) => {
+    const api = window.workbench;
+    if (!api?.retryWikiCompile) return;
+    const res = await api.retryWikiCompile(documentId);
+    if (!res.ok) {
+      logger.warn({ documentId, message: res.error.message }, "retryWikiCompile failed");
+    }
+  },
+
+  retryDocumentIngest: async (documentId) => {
+    const api = window.workbench;
+    if (!api?.retryDocumentIngest) return;
+    const snapshot = useKnowledgeDataStore.getState().documentIndexStatusMap[documentId];
+    const now = Date.now();
+    const optimistic: DocumentIndexStatus = snapshot
+      ? { ...snapshot, status: "indexing", errorMessage: null, updatedAt: now }
+      : {
+          documentId,
+          status: "indexing",
+          chunkCount: 0,
+          updatedAt: now,
+        };
+    useKnowledgeDataStore.setState((s) => ({
+      documentIndexStatusMap: {
+        ...s.documentIndexStatusMap,
+        [documentId]: optimistic,
+      },
+    }));
+    const res = await api.retryDocumentIngest(documentId);
+    if (!res.ok) {
+      logger.warn({ documentId, message: res.error.message }, "retryDocumentIngest failed");
+      useKnowledgeDataStore.setState((s) => ({
+        documentIndexStatusMap: {
+          ...s.documentIndexStatusMap,
+          [documentId]: snapshot ?? null,
+        },
+      }));
+    }
   },
 
   createFolder: async (name, parentId) => {
@@ -379,6 +439,12 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
       useKnowledgeDataStore.setState({ isLoading: true });
       const res = await api.uploadDocuments(currentFolderId);
       if (res.ok && res.data.documents.length > 0) {
+        const ids = res.data.documents.map((d) => d.id)
+        useKnowledgeDataStore.setState((s) => {
+          const next = { ...s.uploadProcessingByDocumentId }
+          for (const id of ids) next[id] = true
+          return { uploadProcessingByDocumentId: next }
+        })
         await get().loadDocuments(currentFolderId);
       } else if (!res.ok) {
         useKnowledgeDataStore.setState({ error: res.error.message });
@@ -404,6 +470,12 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
       useKnowledgeDataStore.setState({ isLoading: true });
       const res = await api.uploadFromPaths(filePaths, currentFolderId);
       if (res.ok) {
+        const ids = res.data.documents.map((d) => d.id)
+        useKnowledgeDataStore.setState((s) => {
+          const next = { ...s.uploadProcessingByDocumentId }
+          for (const id of ids) next[id] = true
+          return { uploadProcessingByDocumentId: next }
+        })
         await get().loadDocuments(currentFolderId);
       } else {
         useKnowledgeDataStore.setState({ error: res.error.message });

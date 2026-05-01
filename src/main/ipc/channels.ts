@@ -38,6 +38,10 @@ export const IPC_CHANNELS = {
   knowledgeOpenWebDocument: 'knowledge:open-web-document',
   knowledgeGetDocumentIndexStatus: 'knowledge:get-document-index-status',
   knowledgeDocumentIndexStatusChanged: 'knowledge:document-index-status-changed',
+  knowledgeGetDocumentWikiStatus: 'knowledge:get-document-wiki-status',
+  knowledgeDocumentWikiStatusChanged: 'knowledge:document-wiki-status-changed',
+  knowledgeRetryWikiCompile: 'knowledge:retry-wiki-compile',
+  knowledgeRetryDocumentIngest: 'knowledge:retry-document-ingest',
 
   // Thumbnails
   getThumbnailPath: 'thumbnail:get-path',
@@ -71,6 +75,7 @@ export const IPC_CHANNELS = {
   settingsSaveChatModel: 'settings:save-chat-model',
   settingsGetEmbedding: 'settings:get-embedding',
   settingsSaveEmbedding: 'settings:save-embedding',
+  settingsChanged: 'settings:changed',
 
   // Chat
   chatListSessions: 'chat:list-sessions',
@@ -110,4 +115,3 @@ export const IPC_CHANNELS = {
   aiEditClarifyResponse: 'ai-edit:clarify-response',
   aiEditStreamEvent: 'ai-edit:stream-event',
 } as const
-

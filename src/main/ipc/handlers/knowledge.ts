@@ -28,9 +28,20 @@ import {
   type Document
 } from '../../services/knowledge'
 import { getRetrievalRepository, scheduleDocumentIngest } from '../../services/retrieval'
-import { listWikiPages, readWikiPage, scheduleWikiCompileForSource, writeWikiPage } from '../../services/wiki'
+import {
+  getWikiStatusRepository,
+  listWikiPages,
+  readWikiPage,
+  scheduleWikiCompileForSource,
+  writeWikiPage,
+} from '../../services/wiki'
 import { getLogger } from '../../services/logging/LoggerService'
-import { KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID, type WikiFileEntry } from '@/shared/ipc'
+import {
+  KNOWLEDGE_WIKI_SPECIAL_FOLDER_ID,
+  type DocumentIndexStatus,
+  type DocumentWikiStatus,
+  type WikiFileEntry,
+} from '@/shared/ipc'
 
 // ── Payload Types ─────────────────────────────────────────────────────────────
 
@@ -116,6 +127,14 @@ interface GetDocumentIndexStatusPayload {
   documentId: string
 }
 
+interface GetDocumentWikiStatusPayload {
+  documentId: string
+}
+
+interface RetryDocumentPayload {
+  documentId: string
+}
+
 interface ReadWikiFilePayload {
   slug: string
 }
@@ -157,6 +176,19 @@ function toWikiFileEntryList(): WikiFileEntry[] {
 
 function failProtectedFolderMutation() {
   return fail('FOLDER_PROTECTED', 'Wiki 特殊目录受保护，不能修改或删除。')
+}
+
+function buildDocumentListResult(documents: Document[]): {
+  documents: Document[]
+  indexStatusByDocumentId: Record<string, DocumentIndexStatus | null>
+  wikiStatusByDocumentId: Record<string, DocumentWikiStatus | null>
+} {
+  const ids = documents.map((d) => d.id)
+  return {
+    documents,
+    indexStatusByDocumentId: getRetrievalRepository().getIndexStatusesForDocumentIds(ids),
+    wikiStatusByDocumentId: getWikiStatusRepository().getStatusesByDocumentIds(ids),
+  }
 }
 
 // ── Handler Registration ──────────────────────────────────────────────────────
@@ -355,12 +387,12 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
       }
 
       if (isProtectedFolder(payload.folderId)) {
-        return ok({ documents: [] })
+        return ok({ documents: [], indexStatusByDocumentId: {}, wikiStatusByDocumentId: {} })
       }
 
       try {
         const documents = getDocumentsByFolder(payload.folderId)
-        return ok({ documents })
+        return ok(buildDocumentListResult(documents))
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'
         return fail('LIST_DOCUMENTS_FAILED', msg)
@@ -377,7 +409,7 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
 
       try {
         const documents = getDocumentsByNoteId(payload.noteId)
-        return ok({ documents })
+        return ok(buildDocumentListResult(documents))
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'
         return fail('LIST_DOCUMENTS_FOR_NOTE_FAILED', msg)
@@ -672,6 +704,65 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'
         return fail('GET_DOCUMENT_INDEX_STATUS_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeGetDocumentWikiStatus,
+    (_event, payload?: GetDocumentWikiStatusPayload) => {
+      if (!payload?.documentId) {
+        return fail('INVALID_PAYLOAD', 'Document ID is required.')
+      }
+
+      try {
+        const status = getWikiStatusRepository().getStatus(payload.documentId)
+        return ok({ status })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('GET_DOCUMENT_WIKI_STATUS_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeRetryWikiCompile,
+    async (_event, payload?: RetryDocumentPayload) => {
+      if (!payload?.documentId) {
+        return fail('INVALID_PAYLOAD', 'Document ID is required.')
+      }
+
+      try {
+        const doc = getDocumentById(payload.documentId)
+        if (!doc) {
+          return fail('DOCUMENT_NOT_FOUND', 'Document not found.')
+        }
+        await scheduleWikiCompileForSource(payload.documentId, 'manual')
+        return ok({ ok: true as const })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('RETRY_WIKI_COMPILE_FAILED', msg)
+      }
+    }
+  )
+
+  ipcMain.handle(
+    IPC_CHANNELS.knowledgeRetryDocumentIngest,
+    async (_event, payload?: RetryDocumentPayload) => {
+      if (!payload?.documentId) {
+        return fail('INVALID_PAYLOAD', 'Document ID is required.')
+      }
+
+      try {
+        const doc = getDocumentById(payload.documentId)
+        if (!doc) {
+          return fail('DOCUMENT_NOT_FOUND', 'Document not found.')
+        }
+        await scheduleDocumentIngest(payload.documentId, 'manual')
+        return ok({ ok: true as const })
+      } catch (error) {
+        const msg = error instanceof Error ? error.message : 'Unknown error'
+        return fail('RETRY_DOCUMENT_INGEST_FAILED', msg)
       }
     }
   )

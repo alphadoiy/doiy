@@ -41,6 +41,8 @@ import type {
   DocumentIndexStatusChangedPayload,
   DocumentIndexStatusResult,
   DocumentListResult,
+  DocumentWikiStatusChangedPayload,
+  DocumentWikiStatusResult,
   DocumentResult,
   DocumentsResult,
   EmbeddingSettingsResult,
@@ -69,6 +71,7 @@ import type {
   SaveChatModelSettingsResult,
   SaveEmbeddingSettingsResult,
   SaveProviderSettingsResult,
+  SettingsChangedPayload,
   StartAgentJobInput,
   StartAgentQueryStreamInput,
   StartAiEditResult,
@@ -179,6 +182,23 @@ const api: WorkbenchApi = {
       ipcRenderer.removeListener(IPC_CHANNELS.knowledgeDocumentIndexStatusChanged, handler)
     }
   },
+  getDocumentWikiStatus: (documentId: string): Promise<IpcResponse<DocumentWikiStatusResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeGetDocumentWikiStatus, { documentId }),
+  onDocumentWikiStatusChanged: (
+    listener: (payload: DocumentWikiStatusChangedPayload) => void
+  ): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: DocumentWikiStatusChangedPayload) => {
+      listener(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.knowledgeDocumentWikiStatusChanged, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.knowledgeDocumentWikiStatusChanged, handler)
+    }
+  },
+  retryWikiCompile: (documentId: string): Promise<IpcResponse<{ ok: true }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeRetryWikiCompile, { documentId }),
+  retryDocumentIngest: (documentId: string): Promise<IpcResponse<{ ok: true }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.knowledgeRetryDocumentIngest, { documentId }),
 
   // Thumbnails API
   getThumbnailPath: (documentId: string): Promise<IpcResponse<ThumbnailPathResult>> =>
@@ -257,6 +277,11 @@ const api: WorkbenchApi = {
     ipcRenderer.invoke(IPC_CHANNELS.settingsGetEmbedding),
   saveEmbeddingSettings: (input: UpdateEmbeddingSettingsInput): Promise<IpcResponse<SaveEmbeddingSettingsResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.settingsSaveEmbedding, input),
+  onSettingsChanged: (listener: (payload: SettingsChangedPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: SettingsChangedPayload) => listener(payload)
+    ipcRenderer.on(IPC_CHANNELS.settingsChanged, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.settingsChanged, handler)
+  },
 
   // Chat API
   listChatSessions: (): Promise<IpcResponse<ListChatSessionsResult>> =>

@@ -5,6 +5,7 @@ const CUSTOM_ENDPOINT_PROVIDERS = new Set([
   'ollama',
   'lm-studio',
   'custom',
+  'anthropic-compatible',
 ])
 
 export interface ResolveModelInput {
@@ -24,6 +25,21 @@ export function resolveModelFromSettings(input: ResolveModelInput): Model<any> {
 
   if (!modelId) {
     throw new Error('聊天模型未配置，请先到设置页填写模型 ID。')
+  }
+
+  if (providerName === 'anthropic-compatible') {
+    return {
+      id: modelId,
+      name: `${modelId} (${providerName})`,
+      api: 'anthropic-messages',
+      provider: providerName,
+      reasoning: false,
+      input: ['text'],
+      cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+      contextWindow: 128000,
+      maxTokens: 32000,
+      baseUrl,
+    } satisfies Model<'anthropic-messages'>
   }
 
   const knownProviders = getProviders()

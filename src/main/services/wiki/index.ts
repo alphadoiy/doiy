@@ -20,6 +20,7 @@ export {
   WikiSourceService,
 } from './WikiSourceService'
 export { WikiCompilerService } from './WikiCompilerService'
+export { getWikiStatusRepository } from './WikiStatusRepository'
 export { WikiQueryService } from './WikiQueryService'
 
 export type { WikiPage, WikiLogRecord } from './WikiStorageService'

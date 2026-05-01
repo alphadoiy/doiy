@@ -11,6 +11,7 @@ import {
   type WikiSourceSnapshot,
   WikiSourceService,
 } from './WikiSourceService'
+import { getWikiStatusRepository } from './WikiStatusRepository'
 
 const compileLogger = getLogger('wiki.compile')
 const writebackLogger = getLogger('wiki.writeback')
@@ -106,6 +107,7 @@ export class WikiCompilerService {
     }
 
     compileLogger.info(trace, 'wiki compile task started')
+    getWikiStatusRepository().setStatus(input.sourceId, { status: 'compiling' })
 
     try {
       const source: WikiSourceSnapshot = input.sourceSnapshot
@@ -137,6 +139,11 @@ export class WikiCompilerService {
           trigger,
           status: 'skipped',
           errorCode: 'WIKI_SOURCE_SKIPPED',
+        })
+        getWikiStatusRepository().setStatus(source.sourceId, {
+          status: 'failed',
+          errorCode: 'WIKI_SOURCE_SKIPPED',
+          errorMessage: source.skipReason ?? 'Source skipped',
         })
         return {
           status: 'skipped',
@@ -198,6 +205,8 @@ export class WikiCompilerService {
         status: 'succeeded',
       }, 'wiki compile task completed')
 
+      getWikiStatusRepository().setStatus(source.sourceId, { status: 'succeeded' })
+
       return {
         status: 'succeeded',
         message: 'Wiki compile completed',
@@ -224,6 +233,11 @@ export class WikiCompilerService {
         trigger,
         status: 'skipped',
         errorCode: safeError.code,
+      })
+      getWikiStatusRepository().setStatus(input.sourceId, {
+        status: 'failed',
+        errorCode: safeError.code,
+        errorMessage: safeError.message,
       })
       return {
         status: 'skipped',

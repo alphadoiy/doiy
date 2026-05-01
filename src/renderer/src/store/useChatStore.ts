@@ -6,11 +6,13 @@ import type {
   ChatStreamEvent,
   ChatMessagePart,
   ChatMessageErrorPart,
+  SettingsChangedPayload,
 } from '@/shared/ipc'
 import { useTabStore } from './useTabStore'
 import { getLogger } from '../lib/logger'
 
 const logger = getLogger('chat.store')
+let releaseSettingsChangedSubscription: (() => void) | null = null
 
 let nextErrorId = 0
 
@@ -336,6 +338,13 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       const api = window.workbench
       if (!api) return
       if (get().isInitialized) return
+
+      if (!releaseSettingsChangedSubscription && api.onSettingsChanged) {
+        releaseSettingsChangedSubscription = api.onSettingsChanged((payload: SettingsChangedPayload) => {
+          if (!payload.chatModel) return
+          set({ model: payload.chatModel.model })
+        })
+      }
 
       await get().loadSessions()
 

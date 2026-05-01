@@ -95,6 +95,8 @@ export type {
   Folder,
   FolderWithChildren,
   Document,
+  DocumentIndexStatus,
+  DocumentWikiStatus,
   WikiFileEntry,
 } from "./useKnowledgeDataStore";
 

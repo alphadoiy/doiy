@@ -105,6 +105,27 @@ function runMigrations(database: Database.Database): void {
   if (userVersion < 13) {
     migrateToV13(database)
   }
+
+  if (userVersion < 14) {
+    migrateToV14(database)
+  }
+}
+
+function migrateToV14(database: Database.Database): void {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS wiki_source_status (
+      source_id TEXT PRIMARY KEY,
+      status TEXT NOT NULL,
+      error_code TEXT,
+      error_message TEXT,
+      updated_at INTEGER NOT NULL,
+      FOREIGN KEY (source_id) REFERENCES documents(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_wiki_source_status_status ON wiki_source_status(status);
+  `)
+
+  database.pragma('user_version = 14')
 }
 
 function migrateToV13(database: Database.Database): void {

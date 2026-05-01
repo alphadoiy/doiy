@@ -1,19 +1,9 @@
-import { BrowserWindow } from 'electron'
-import type { WebContents } from 'electron'
 import type { DocumentIndexStatus } from '@/shared/ipc'
 import { IPC_CHANNELS } from '../../ipc/channels'
 import { getDatabase } from '../database'
+import { broadcastToRenderers } from '../ipc-broadcast'
 import { getLogger } from '../logging/LoggerService'
 import type { ChunkRecord, RetrievalChunk } from './types'
-
-const indexStatusSubscribers = new Set<WebContents>()
-
-export function subscribeIndexStatusChanges(sender: WebContents): () => void {
-  indexStatusSubscribers.add(sender)
-  const cleanup = () => indexStatusSubscribers.delete(sender)
-  sender.once('destroyed', cleanup)
-  return cleanup
-}
 
 interface ChunkRow {
   id: string
@@ -80,25 +70,11 @@ function notifyDocumentIndexStatusChanged(status: DocumentIndexStatus): void {
     | { folder_id: string }
     | undefined
 
-  const payload = {
+  broadcastToRenderers(IPC_CHANNELS.knowledgeDocumentIndexStatusChanged, {
     documentId: status.documentId,
     folderId: row?.folder_id ?? null,
     status,
-  }
-
-  if (indexStatusSubscribers.size > 0) {
-    for (const wc of indexStatusSubscribers) {
-      if (wc.isDestroyed()) {
-        indexStatusSubscribers.delete(wc)
-        continue
-      }
-      wc.send(IPC_CHANNELS.knowledgeDocumentIndexStatusChanged, payload)
-    }
-  } else {
-    for (const win of BrowserWindow.getAllWindows()) {
-      win.webContents.send(IPC_CHANNELS.knowledgeDocumentIndexStatusChanged, payload)
-    }
-  }
+  })
 }
 
 function parseVector(row: EmbeddingRow & { document_id: string }): number[] {
@@ -185,6 +161,30 @@ export class RetrievalRepository {
     `).get(documentId) as DocumentIndexStatusRow | undefined
 
     return row ? rowToStatus(row) : null
+  }
+
+  getIndexStatusesForDocumentIds(documentIds: string[]): Record<string, DocumentIndexStatus | null> {
+    const out: Record<string, DocumentIndexStatus | null> = {}
+    if (documentIds.length === 0) return out
+
+    for (const id of documentIds) {
+      out[id] = null
+    }
+
+    const db = getDatabase()
+    const placeholders = documentIds.map(() => '?').join(',')
+    const rows = db.prepare(`
+      SELECT document_id, status, content_version, indexed_version, active_job_id,
+             last_indexed_at, chunk_count, error_message, updated_at
+      FROM document_index_status
+      WHERE document_id IN (${placeholders})
+    `).all(...documentIds) as DocumentIndexStatusRow[]
+
+    for (const row of rows) {
+      out[row.document_id] = rowToStatus(row)
+    }
+
+    return out
   }
 
   listStatusesNeedingRecovery(): DocumentIndexStatus[] {

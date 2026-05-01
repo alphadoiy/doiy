@@ -5,6 +5,7 @@ import {
   ExternalLink,
   FolderOpen,
   Folder as FolderIcon,
+  RefreshCw,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useMachine } from "@xstate/react";
@@ -73,9 +74,13 @@ export default function KnowledgeGrid() {
   const setError = useKnowledgeActionsStore((s) => s.setError);
   const deleteFolder = useKnowledgeActionsStore((s) => s.deleteFolder);
   const deleteDocument = useKnowledgeActionsStore((s) => s.deleteDocument);
+  const retryWikiCompile = useKnowledgeActionsStore((s) => s.retryWikiCompile);
+  const retryDocumentIngest = useKnowledgeActionsStore((s) => s.retryDocumentIngest);
   const loadFolders = useKnowledgeActionsStore((s) => s.loadFolders);
   const error = useKnowledgeDataStore((s) => s.error);
-  const [, sendIndexEvent] = useMachine(knowledgeIndexWorkflowMachine);
+  const documentIndexStatusMap = useKnowledgeDataStore((s) => s.documentIndexStatusMap);
+  const documentWikiStatusMap = useKnowledgeDataStore((s) => s.documentWikiStatusMap);
+  const [, sendFolderRealtime] = useMachine(knowledgeIndexWorkflowMachine);
 
   const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
   const [isDragging, setIsDragging] = useState(false);
@@ -96,25 +101,37 @@ export default function KnowledgeGrid() {
   }, []);
 
   useEffect(() => {
-    sendIndexEvent({
+    sendFolderRealtime({
       type: "CONTEXT_CHANGED",
       currentFolderId,
       visibleDocumentIds: documents.map((doc) => doc.id),
     });
-  }, [currentFolderId, documents, sendIndexEvent]);
+  }, [currentFolderId, documents, sendFolderRealtime]);
 
   const subscribeIndexStatusUpdates = useKnowledgeActionsStore((s) => s.subscribeIndexStatusUpdates);
+  const subscribeWikiStatusUpdates = useKnowledgeActionsStore((s) => s.subscribeWikiStatusUpdates);
 
   useEffect(() => {
     const unsubscribe = subscribeIndexStatusUpdates((payload) => {
-      sendIndexEvent({
+      sendFolderRealtime({
         type: "INDEX_STATUS_PUSH",
         payload,
       });
     });
 
     return () => unsubscribe();
-  }, [sendIndexEvent, subscribeIndexStatusUpdates]);
+  }, [sendFolderRealtime, subscribeIndexStatusUpdates]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeWikiStatusUpdates((payload) => {
+      sendFolderRealtime({
+        type: "WIKI_STATUS_PUSH",
+        payload,
+      });
+    });
+
+    return () => unsubscribe();
+  }, [sendFolderRealtime, subscribeWikiStatusUpdates]);
 
   const filteredItems = useMemo(() => {
     if (!searchQuery.trim()) return items;
@@ -279,6 +296,12 @@ export default function KnowledgeGrid() {
     const isOnItem = contextMenu.targetItem !== null;
     const isFolder = contextMenu.targetItem?.type === "folder";
     const isWikiFileItem = contextMenu.targetItem?.type === "wiki-file";
+    const targetDoc =
+      contextMenu.targetItem?.type === "document" ? contextMenu.targetItem.data : null;
+    const wikiRetryVisible =
+      !!targetDoc && documentWikiStatusMap[targetDoc.id]?.status === "failed";
+    const indexRetryVisible =
+      !!targetDoc && documentIndexStatusMap[targetDoc.id]?.status === "failed";
 
     const x = Math.min(contextMenu.x, window.innerWidth - 200);
     const y = Math.min(contextMenu.y, window.innerHeight - 250);
@@ -332,6 +355,32 @@ export default function KnowledgeGrid() {
               >
                 <ExternalLink size={15} />
                 打开
+              </button>
+            )}
+            {wikiRetryVisible && targetDoc && (
+              <button
+                type="button"
+                className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
+                onClick={() => {
+                  void retryWikiCompile(targetDoc.id);
+                  setContextMenu(null);
+                }}
+              >
+                <RefreshCw size={15} />
+                重新生成 Wiki
+              </button>
+            )}
+            {indexRetryVisible && targetDoc && (
+              <button
+                type="button"
+                className="flex w-full cursor-pointer items-center gap-2 rounded-[5px] border-0 bg-transparent px-2.5 py-[7px] text-left text-[13px] text-[var(--on-surface)] transition-[background,color] duration-75 hover:bg-[var(--kb-hover)]"
+                onClick={() => {
+                  void retryDocumentIngest(targetDoc.id);
+                  setContextMenu(null);
+                }}
+              >
+                <RefreshCw size={15} />
+                重新索引
               </button>
             )}
             {!isWikiFileItem && (
@@ -500,6 +549,21 @@ export default function KnowledgeGrid() {
         confirmText="创建"
         onConfirm={() => void submitCreateFolder()}
         onCancel={() => setCreateDialogOpen(false)}
+      />
+      <KnowledgeModal
+        open={!!deleteDialogItem}
+        title="删除确认"
+        description={
+          deleteDialogItem?.type === "folder"
+            ? `确定要删除文件夹「${deleteDialogItem.data.name}」及其所有内容吗？`
+            : deleteDialogItem?.type === "document"
+              ? `确定要删除文件「${deleteDialogItem?.data.originalName ?? ""}」吗？`
+              : ""
+        }
+        confirmText="删除"
+        confirmVariant="danger"
+        onConfirm={() => void submitDeleteItem()}
+        onCancel={() => setDeleteDialogItem(null)}
       />
     </div>
   );

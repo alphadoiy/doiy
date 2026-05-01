@@ -1,7 +1,10 @@
 import { create } from 'zustand'
-import type { EmbeddingSettings, ProviderSettings } from '@/shared/ipc'
+import type { EmbeddingSettings, ProviderSettings, SettingsChangedPayload } from '@/shared/ipc'
+
+let releaseSettingsChangedSubscription: (() => void) | null = null
 
 interface SettingsState {
+  providerName: string
   baseUrl: string
   tokenInput: string
   model: string
@@ -19,6 +22,7 @@ interface SettingsState {
 
 interface SettingsActions {
   load: () => Promise<void>
+  setProviderName: (value: string) => void
   setBaseUrl: (value: string) => void
   setTokenInput: (value: string) => void
   setModel: (value: string) => void
@@ -36,6 +40,7 @@ function getErrorMessage(error: { message: string } | string | null | undefined,
 
 function applyProviderSettings(set: (partial: Partial<SettingsState & SettingsActions>) => void, settings: ProviderSettings): void {
   set({
+    providerName: settings.providerName,
     baseUrl: settings.baseUrl,
     hasToken: settings.hasToken,
   })
@@ -50,7 +55,23 @@ function applyEmbeddingSettings(set: (partial: Partial<SettingsState & SettingsA
   })
 }
 
+function applySettingsChangedPayload(
+  set: (partial: Partial<SettingsState & SettingsActions>) => void,
+  payload: SettingsChangedPayload,
+): void {
+  if (payload.provider) {
+    applyProviderSettings(set, payload.provider)
+  }
+  if (payload.chatModel) {
+    set({ model: payload.chatModel.model })
+  }
+  if (payload.embedding) {
+    applyEmbeddingSettings(set, payload.embedding)
+  }
+}
+
 export const useSettingsStore = create<SettingsState & SettingsActions>((set, get) => ({
+  providerName: 'openai',
   baseUrl: '',
   tokenInput: '',
   model: '',
@@ -67,6 +88,12 @@ export const useSettingsStore = create<SettingsState & SettingsActions>((set, ge
 
   load: async () => {
     if (!window.workbench) return
+
+    if (!releaseSettingsChangedSubscription && window.workbench.onSettingsChanged) {
+      releaseSettingsChangedSubscription = window.workbench.onSettingsChanged((payload) => {
+        applySettingsChangedPayload(set, payload)
+      })
+    }
 
     set({ isLoading: true, error: null })
     try {
@@ -93,6 +120,7 @@ export const useSettingsStore = create<SettingsState & SettingsActions>((set, ge
     }
   },
 
+  setProviderName: (value) => set({ providerName: value, error: null }),
   setBaseUrl: (value) => set({ baseUrl: value, error: null }),
   setTokenInput: (value) => set({ tokenInput: value, error: null }),
   setModel: (value) => set({ model: value, error: null }),
@@ -105,6 +133,7 @@ export const useSettingsStore = create<SettingsState & SettingsActions>((set, ge
     if (!window.workbench) return false
 
     const {
+      providerName,
       baseUrl,
       tokenInput,
       model,
@@ -116,7 +145,11 @@ export const useSettingsStore = create<SettingsState & SettingsActions>((set, ge
     set({ isSaving: true, error: null })
 
     try {
-      const providerResult = await window.workbench.saveProviderSettings({ baseUrl, token: tokenInput })
+      const providerResult = await window.workbench.saveProviderSettings({
+        providerName,
+        baseUrl,
+        token: tokenInput,
+      })
       if (!providerResult.ok) {
         set({ isSaving: false, error: getErrorMessage(providerResult.error, '保存设置失败') })
         return false
@@ -162,6 +195,7 @@ export const useSettingsStore = create<SettingsState & SettingsActions>((set, ge
 }))
 
 export const selectSettingsBaseUrl = (s: SettingsState & SettingsActions) => s.baseUrl
+export const selectSettingsProviderName = (s: SettingsState & SettingsActions) => s.providerName
 export const selectSettingsModel = (s: SettingsState & SettingsActions) => s.model
 export const selectSettingsTokenInput = (s: SettingsState & SettingsActions) => s.tokenInput
 export const selectSettingsHasToken = (s: SettingsState & SettingsActions) => s.hasToken

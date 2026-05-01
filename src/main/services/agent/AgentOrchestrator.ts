@@ -37,6 +37,11 @@ type AgentQueryStreamUpdate<K extends AgentStreamEventKind = AgentStreamEventKin
   payload: AgentStreamEventPayloadMap[K]
 }
 
+type StartJobResult = {
+  job: AgentJob
+  deduped: boolean
+}
+
 type OrchestratorEvents = {
   statusChanged: (payload: AgentTaskStatusChangedPayload) => void
   logAppended: (payload: AgentTaskLogAppendedPayload) => void
@@ -154,6 +159,10 @@ export class AgentOrchestrator {
   }
 
   startJob(input: StartAgentJobInput): AgentJob {
+    return this.startJobWithMeta(input).job
+  }
+
+  startJobWithMeta(input: StartAgentJobInput): StartJobResult {
     const payload = input.payload ?? {}
     const idempotencyKey = input.idempotencyKey?.trim()
 
@@ -165,7 +174,7 @@ export class AgentOrchestrator {
           if (!this.queue.get(job.id)) {
             this.queue.restore(job, { enqueue: job.status === 'queued', emit: false })
           }
-          return job
+          return { job, deduped: true }
         }
       }
     }
@@ -181,12 +190,12 @@ export class AgentOrchestrator {
         const existingJobId = this.idempotencyRepo.getJobIdByKey(idempotencyKey)
         if (existingJobId) {
           const existing = this.queue.get(existingJobId) ?? this.jobRepo.getById(existingJobId)
-          if (existing) return existing
+          if (existing) return { job: existing, deduped: true }
         }
       }
     }
 
-    return job
+    return { job, deduped: false }
   }
 
   getJob(jobId: string): AgentJob | null {

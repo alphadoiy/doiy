@@ -1,4 +1,4 @@
-import type { App, IpcMain } from 'electron'
+import { BrowserWindow, type App, type IpcMain } from 'electron'
 import { IPC_CHANNELS } from '../channels'
 import { fail, ok } from '../response'
 import {
@@ -10,6 +10,7 @@ import {
   saveProviderSettings,
 } from '../../services/preferences/PreferenceService'
 import type {
+  SettingsChangedPayload,
   UpdateChatModelSettingsInput,
   UpdateEmbeddingSettingsInput,
   UpdateProviderSettingsInput,
@@ -17,6 +18,14 @@ import type {
 import { syncAgentWorkerProviderToken } from '../../workers/WorkerManager'
 
 export function registerSettingsHandlers(ipcMain: IpcMain, app: App): void {
+  const emitSettingsChanged = (payload: SettingsChangedPayload): void => {
+    for (const window of BrowserWindow.getAllWindows()) {
+      const webContents = window.webContents
+      if (webContents.isDestroyed()) continue
+      webContents.send(IPC_CHANNELS.settingsChanged, payload)
+    }
+  }
+
   ipcMain.handle(IPC_CHANNELS.settingsGetProvider, async () => {
     try {
       const settings = loadProviderSettings(app)
@@ -35,6 +44,7 @@ export function registerSettingsHandlers(ipcMain: IpcMain, app: App): void {
     try {
       const settings = saveProviderSettings(app, input)
       await syncAgentWorkerProviderToken(app)
+      emitSettingsChanged({ provider: settings })
       return ok({ settings })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error'
@@ -60,6 +70,7 @@ export function registerSettingsHandlers(ipcMain: IpcMain, app: App): void {
 
     try {
       const settings = saveChatModelSettings(app, input)
+      emitSettingsChanged({ chatModel: settings })
       return ok({ settings })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error'
@@ -85,6 +96,7 @@ export function registerSettingsHandlers(ipcMain: IpcMain, app: App): void {
 
     try {
       const settings = saveEmbeddingSettings(app, input)
+      emitSettingsChanged({ embedding: settings })
       return ok({ settings })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error'

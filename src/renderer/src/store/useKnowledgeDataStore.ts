@@ -1,6 +1,20 @@
 import { create } from "zustand";
-import type { Document, DocumentIndexStatus, Folder, FolderWithChildren, WikiFileEntry } from "@/shared/ipc";
-export type { Document, DocumentIndexStatus, Folder, FolderWithChildren, WikiFileEntry } from "@/shared/ipc";
+import type {
+  Document,
+  DocumentIndexStatus,
+  DocumentWikiStatus,
+  Folder,
+  FolderWithChildren,
+  WikiFileEntry,
+} from "@/shared/ipc";
+export type {
+  Document,
+  DocumentIndexStatus,
+  DocumentWikiStatus,
+  Folder,
+  FolderWithChildren,
+  WikiFileEntry,
+} from "@/shared/ipc";
 
 export interface KnowledgeDataState {
   folderTree: FolderWithChildren[];
@@ -8,6 +22,9 @@ export interface KnowledgeDataState {
   documents: Document[];
   wikiFiles: WikiFileEntry[];
   documentIndexStatusMap: Record<string, DocumentIndexStatus | null>;
+  documentWikiStatusMap: Record<string, DocumentWikiStatus | null>;
+  /** Document ids from a recent upload until first index status push or list merge supplies index row */
+  uploadProcessingByDocumentId: Record<string, true>;
   isLoading: boolean;
   error: string | null;
 }
@@ -18,6 +35,8 @@ export const useKnowledgeDataStore = create<KnowledgeDataState>(() => ({
   documents: [],
   wikiFiles: [],
   documentIndexStatusMap: {},
+  documentWikiStatusMap: {},
+  uploadProcessingByDocumentId: {},
   isLoading: false,
   error: null,
 }));

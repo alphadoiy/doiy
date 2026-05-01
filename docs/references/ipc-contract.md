@@ -279,7 +279,16 @@ const res = await window.workbench.moveFolder(folderId, newParentId)
 ```ts
 const res = await window.workbench.listDocuments(folderId)
 ```
-- 成功返回（`IpcResponse<{ documents: Document[] }>`）
+- 成功返回（`IpcResponse<DocumentListResult>`），其中 `DocumentListResult` 为：
+```ts
+{
+  documents: Document[]
+  /** 各文档当前 embedding / 检索索引状态（与 `document_index_status` 表一致） */
+  indexStatusByDocumentId: Record<string, DocumentIndexStatus | null>
+  /** 各文档当前 Wiki 编译管线状态（`wiki_source_status` 表） */
+  wikiStatusByDocumentId: Record<string, DocumentWikiStatus | null>
+}
+```
 - 失败错误码：
   - `INVALID_PAYLOAD`
   - `LIST_DOCUMENTS_FAILED`
@@ -296,7 +305,7 @@ const res = await window.workbench.listDocuments(folderId)
 const res = await window.workbench.listDocumentsForNote(noteId)
 ```
 - 行为：返回所有「由该笔记导入知识库」产生的文档行，即 `fileType === 'note'` 且 `storagePath === noteId` 的记录（同一笔记可多次导入到不同文件夹，故可能有多条）。
-- 成功返回（`IpcResponse<{ documents: Document[] }>`），形状与 `knowledge:list-documents` 相同。
+- 成功返回（`IpcResponse<DocumentListResult>`），形状与 `knowledge:list-documents` 相同（含 `indexStatusByDocumentId` 与 `wikiStatusByDocumentId`）。
 - 失败错误码：
   - `INVALID_PAYLOAD`
   - `LIST_DOCUMENTS_FOR_NOTE_FAILED`
@@ -490,6 +499,37 @@ const res = await window.workbench.openWebDocument(documentId)
   - `DOCUMENT_IS_NOT_WEB`
   - `WEB_DOCUMENT_URL_NOT_FOUND`
   - `WEB_DOCUMENT_URL_INVALID`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:get-document-wiki-status
+
+- 请求：`{ documentId: string }`
+- 示例调用：`const res = await window.workbench.getDocumentWikiStatus(documentId)`
+- 成功返回：`IpcResponse<{ status: DocumentWikiStatus | null }>`
+- 失败错误码：`INVALID_PAYLOAD`、`GET_DOCUMENT_WIKI_STATUS_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:document-wiki-status-changed（主进程推送事件）
+
+- 方向：Main → Renderer（`window.workbench.onDocumentWikiStatusChanged`）
+- 载荷：`{ documentId: string; folderId: string | null; status: DocumentWikiStatus }`
+- `DocumentWikiStatus`：`{ documentId; status: 'compiling' | 'succeeded' | 'failed'; errorCode?; errorMessage?; updatedAt }`
+- 用途：Wiki 编译排队/成功/失败时更新知识库卡片角标与右键重试状态。
+
+### knowledge:retry-wiki-compile
+
+- 请求：`{ documentId: string }`
+- 行为：校验文档存在后调用 `scheduleWikiCompileForSource(documentId, 'manual')`，重新入队 `wiki_compile` 任务。
+- 成功返回：`IpcResponse<{ ok: true }>`
+- 失败错误码：`INVALID_PAYLOAD`、`DOCUMENT_NOT_FOUND`、`RETRY_WIKI_COMPILE_FAILED`
+- 处理位置：`src/main/ipc/handlers/knowledge.ts`
+
+### knowledge:retry-document-ingest
+
+- 请求：`{ documentId: string }`
+- 行为：校验文档存在后调用 `scheduleDocumentIngest(documentId, 'manual')`，重新触发检索索引管线。
+- 成功返回：`IpcResponse<{ ok: true }>`
+- 失败错误码：`INVALID_PAYLOAD`、`DOCUMENT_NOT_FOUND`、`RETRY_DOCUMENT_INGEST_FAILED`
 - 处理位置：`src/main/ipc/handlers/knowledge.ts`
 
 ---
@@ -885,11 +925,13 @@ IpcResponse<{
 
 ```ts
 type ProviderSettings = {
+  providerName: string
   baseUrl: string
   hasToken: boolean
 }
 
 type UpdateProviderSettingsInput = {
+  providerName?: string
   baseUrl: string
   token?: string
 }
@@ -908,6 +950,7 @@ const res = await window.workbench.getProviderSettings()
   ok: true
   data: {
     settings: {
+      providerName: string
       baseUrl: string
       hasToken: boolean
     }
@@ -924,6 +967,7 @@ const res = await window.workbench.getProviderSettings()
 - 请求：
 ```ts
 {
+  providerName?: string
   baseUrl: string
   token?: string
 }
@@ -931,6 +975,7 @@ const res = await window.workbench.getProviderSettings()
 - 示例调用：
 ```ts
 const res = await window.workbench.saveProviderSettings({
+  providerName: 'anthropic-compatible',
   baseUrl: 'https://api.example.com/v1',
   token: 'sk-xxx'
 })
@@ -941,6 +986,7 @@ const res = await window.workbench.saveProviderSettings({
   ok: true
   data: {
     settings: {
+      providerName: string
       baseUrl: string
       hasToken: boolean
     }
@@ -958,6 +1004,112 @@ const res = await window.workbench.saveProviderSettings({
   - `INVALID_BASE_URL`
   - `SAVE_PROVIDER_SETTINGS_FAILED`
 - 处理位置：`src/main/ipc/handlers/settings.ts`
+
+### settings:get-chat-model
+
+- 请求：无
+- 示例调用：
+```ts
+const res = await window.workbench.getChatModelSettings()
+```
+- 成功返回（`IpcResponse<{ settings: ChatModelSettings }>`）：
+```ts
+{
+  ok: true
+  data: {
+    settings: {
+      model: string
+    }
+  }
+  error: null
+}
+```
+- 失败错误码：
+  - `GET_CHAT_MODEL_SETTINGS_FAILED`
+- 处理位置：`src/main/ipc/handlers/settings.ts`
+
+### settings:save-chat-model
+
+- 请求：
+```ts
+{
+  model: string
+}
+```
+- 示例调用：
+```ts
+const res = await window.workbench.saveChatModelSettings({ model: 'gpt-5.3-codex' })
+```
+- 成功返回（`IpcResponse<{ settings: ChatModelSettings }>`）：
+```ts
+{
+  ok: true
+  data: {
+    settings: {
+      model: string
+    }
+  }
+  error: null
+}
+```
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `INVALID_MODEL`
+  - `SAVE_CHAT_MODEL_SETTINGS_FAILED`
+- 处理位置：`src/main/ipc/handlers/settings.ts`
+
+### settings:get-embedding
+
+- 请求：无
+- 示例调用：
+```ts
+const res = await window.workbench.getEmbeddingSettings()
+```
+- 成功返回（`IpcResponse<{ settings: EmbeddingSettings }>`）
+- 失败错误码：
+  - `GET_EMBEDDING_SETTINGS_FAILED`
+- 处理位置：`src/main/ipc/handlers/settings.ts`
+
+### settings:save-embedding
+
+- 请求：
+```ts
+{
+  baseUrl: string
+  model: string
+  token?: string
+  dimensions?: number
+}
+```
+- 成功返回（`IpcResponse<{ settings: EmbeddingSettings }>`）
+- 失败错误码：
+  - `INVALID_PAYLOAD`
+  - `INVALID_BASE_URL`
+  - `INVALID_EMBEDDING_MODEL`
+  - `SAVE_EMBEDDING_SETTINGS_FAILED`
+- 处理位置：`src/main/ipc/handlers/settings.ts`
+
+### settings:changed（事件）
+
+- 事件方向：Main -> Renderer
+- 订阅：
+```ts
+const dispose = window.workbench.onSettingsChanged((payload) => {
+  // payload.provider / payload.chatModel / payload.embedding 按需出现
+})
+```
+- payload（`SettingsChangedPayload`）：
+```ts
+type SettingsChangedPayload = {
+  provider?: ProviderSettings
+  chatModel?: ChatModelSettings
+  embedding?: EmbeddingSettings
+}
+```
+- 触发时机：
+  - `settings:save-provider` 保存成功后
+  - `settings:save-chat-model` 保存成功后
+  - `settings:save-embedding` 保存成功后
 
 ---
 

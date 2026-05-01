@@ -161,7 +161,26 @@ export type FolderListResult = { tree: FolderWithChildren[]; flat: Folder[] }
 export type FolderResult = { folder: Folder }
 export type FolderDeleteResult = { success: boolean; folderId: string }
 
-export type DocumentListResult = { documents: Document[] }
+export type DocumentWikiStatus = {
+  documentId: string
+  status: 'compiling' | 'succeeded' | 'failed'
+  errorCode?: string | null
+  errorMessage?: string | null
+  updatedAt: number
+}
+
+export type DocumentWikiStatusResult = { status: DocumentWikiStatus | null }
+export type DocumentWikiStatusChangedPayload = {
+  documentId: string
+  folderId: string | null
+  status: DocumentWikiStatus
+}
+
+export type DocumentListResult = {
+  documents: Document[]
+  indexStatusByDocumentId: Record<string, DocumentIndexStatus | null>
+  wikiStatusByDocumentId: Record<string, DocumentWikiStatus | null>
+}
 export type WikiFileEntry = {
   slug: string
   title: string
@@ -369,6 +388,12 @@ export type UpdateEmbeddingSettingsInput = {
 
 export type EmbeddingSettingsResult = { settings: EmbeddingSettings }
 export type SaveEmbeddingSettingsResult = { settings: EmbeddingSettings }
+
+export type SettingsChangedPayload = {
+  provider?: ProviderSettings
+  chatModel?: ChatModelSettings
+  embedding?: EmbeddingSettings
+}
 
 export type DocumentIndexStatus = {
   documentId: string
@@ -902,6 +927,10 @@ export interface WorkbenchApi {
   openWebDocument: (documentId: string) => Promise<IpcResponse<OpenWebDocumentResult>>
   getDocumentIndexStatus: (documentId: string) => Promise<IpcResponse<DocumentIndexStatusResult>>
   onDocumentIndexStatusChanged: (listener: (payload: DocumentIndexStatusChangedPayload) => void) => (() => void)
+  getDocumentWikiStatus: (documentId: string) => Promise<IpcResponse<DocumentWikiStatusResult>>
+  onDocumentWikiStatusChanged: (listener: (payload: DocumentWikiStatusChangedPayload) => void) => (() => void)
+  retryWikiCompile: (documentId: string) => Promise<IpcResponse<{ ok: true }>>
+  retryDocumentIngest: (documentId: string) => Promise<IpcResponse<{ ok: true }>>
 
   getThumbnailPath: (documentId: string) => Promise<IpcResponse<ThumbnailPathResult>>
   regenerateThumbnail: (documentId: string) => Promise<IpcResponse<ThumbnailRegenerateResult>>
@@ -933,6 +962,7 @@ export interface WorkbenchApi {
   saveChatModelSettings: (input: UpdateChatModelSettingsInput) => Promise<IpcResponse<SaveChatModelSettingsResult>>
   getEmbeddingSettings: () => Promise<IpcResponse<EmbeddingSettingsResult>>
   saveEmbeddingSettings: (input: UpdateEmbeddingSettingsInput) => Promise<IpcResponse<SaveEmbeddingSettingsResult>>
+  onSettingsChanged: (listener: (payload: SettingsChangedPayload) => void) => (() => void)
 
   listChatSessions: () => Promise<IpcResponse<ListChatSessionsResult>>
   createChatSession: (input?: CreateChatSessionInput) => Promise<IpcResponse<CreateChatSessionResult>>
