@@ -1,7 +1,9 @@
 import { useEffect, useRef } from "react";
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import type { CitationFocusTarget } from "../../store";
+import { useTabStore } from "../../store/useTabStore";
+import { wikiRemarkPlugins } from "../markdown/wiki-links";
+import { renderWikiAwareLink } from "../markdown/wiki-link-renderer";
 
 interface MarkdownViewerProps {
   content: string;
@@ -12,6 +14,7 @@ interface MarkdownViewerProps {
 export default function MarkdownViewer({ content, citationFocus, onCitationFocusConsumed }: MarkdownViewerProps) {
   const articleRef = useRef<HTMLElement | null>(null);
   const paragraphRefs = useRef(new Map<number, HTMLParagraphElement>());
+  const openWikiFilePreviewTab = useTabStore((s) => s.openWikiFilePreviewTab);
   const paragraphCounterRef = useRef(0);
   paragraphCounterRef.current = 0;
 
@@ -78,7 +81,7 @@ export default function MarkdownViewer({ content, citationFocus, onCitationFocus
     <div className="flex-1 overflow-auto md-viewer-scroll">
       <article ref={articleRef} className="max-w-3xl mx-auto px-8 py-8">
         <ReactMarkdown
-          remarkPlugins={[remarkGfm]}
+          remarkPlugins={wikiRemarkPlugins}
           components={{
             // Headings
             h1: ({ children }) => (
@@ -142,16 +145,13 @@ export default function MarkdownViewer({ content, citationFocus, onCitationFocus
             ),
 
             // Links
-            a: ({ href, children }) => (
-              <a
-                href={href}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="text-(--kb-accent) hover:underline"
-              >
-                {children}
-              </a>
-            ),
+            a: ({ href, children }) => renderWikiAwareLink({
+              href,
+              children,
+              onOpenWikiLink: openWikiFilePreviewTab,
+              linkClassName: "cursor-pointer text-(--kb-accent) hover:underline",
+              emptyClassName: "text-(--on-surface-variant)",
+            }),
 
             // Lists
             ul: ({ children }) => (

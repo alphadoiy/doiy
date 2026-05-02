@@ -20,7 +20,7 @@ interface TabActions {
   handleTabContextMenu: (tabId: string) => Promise<void>;
   openDocumentInTab: (documentId: string, documentName: string) => Promise<void>;
   openWebLinkInTab: (url: string, title: string) => Promise<void>;
-  openWikiFileEditorTab: (slug: string, title: string) => Promise<void>;
+  openWikiFilePreviewTab: (slug: string, title: string) => Promise<void>;
 }
 
 // ── Constants ─────────────────────────────────────────────────────────────────
@@ -244,7 +244,7 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
     set({ tabs: [...tabs.map((t) => ({ ...t, active: false })), { ...result.data.tab, active: true }] });
   },
 
-  openWikiFileEditorTab: async (slug: string, title: string) => {
+  openWikiFilePreviewTab: async (slug: string, title: string) => {
     const { tabs } = get();
 
     const existingTab = tabs.find(

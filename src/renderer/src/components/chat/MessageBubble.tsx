@@ -1,4 +1,4 @@
-import { useState, useCallback, memo } from 'react'
+import { useState, useCallback, useMemo, memo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   User,
@@ -19,7 +19,6 @@ import {
   TerminalSquare,
 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
-import remarkGfm from 'remark-gfm'
 import type {
   ChatMessage,
   ChatMessagePart,
@@ -29,7 +28,8 @@ import type {
   ChatMessageCitationPart,
   ChatMessageErrorPart,
 } from '@/shared/ipc'
-import { chatMarkdownComponents } from './chat-markdown'
+import { createChatMarkdownComponents } from './chat-markdown'
+import { wikiRemarkPlugins } from '../markdown/wiki-links'
 import { useChatStore } from '../../store/useChatStore'
 import { useDocumentViewerStore } from '../../store/useDocumentViewerStore'
 import { useTabStore } from '../../store/useTabStore'
@@ -37,14 +37,22 @@ import HypotrochoidLoader from '../ui/HypotrochoidLoader'
 
 // ── Part Renderers ──────────────────────────────────────────────────────────
 
-function TextPartView({ part, isStreaming }: { part: ChatMessageTextPart; isStreaming: boolean }) {
+function TextPartView({
+  part,
+  isStreaming,
+  markdownComponents,
+}: {
+  part: ChatMessageTextPart
+  isStreaming: boolean
+  markdownComponents: ReturnType<typeof createChatMarkdownComponents>
+}) {
   if (!part.text && isStreaming) {
     return null
   }
 
   return (
     <div className="text-[14px] leading-7">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={chatMarkdownComponents}>
+      <ReactMarkdown remarkPlugins={wikiRemarkPlugins} components={markdownComponents}>
         {part.text}
       </ReactMarkdown>
     </div>
@@ -209,15 +217,17 @@ function PartRenderer({
   isLastTextPart,
   isStreaming,
   onOpenCitation,
+  markdownComponents,
 }: {
   part: ChatMessagePart
   isLastTextPart: boolean
   isStreaming: boolean
   onOpenCitation: (part: ChatMessageCitationPart) => void
+  markdownComponents: ReturnType<typeof createChatMarkdownComponents>
 }) {
   switch (part.type) {
     case 'text':
-      return <TextPartView part={part} isStreaming={isStreaming && isLastTextPart} />
+      return <TextPartView part={part} isStreaming={isStreaming && isLastTextPart} markdownComponents={markdownComponents} />
     case 'thinking':
       return <ThinkingPartView part={part} />
     case 'tool':
@@ -244,6 +254,7 @@ export default memo(function MessageBubble({ message, isStreaming, shouldAnimate
   const retryLastAssistantMessage = useChatStore((s) => s.retryLastAssistantMessage)
   const openDocumentInTab = useTabStore((s) => s.openDocumentInTab)
   const openWebLinkInTab = useTabStore((s) => s.openWebLinkInTab)
+  const openWikiFilePreviewTab = useTabStore((s) => s.openWikiFilePreviewTab)
   const jumpToCitation = useDocumentViewerStore((s) => s.jumpToCitation)
 
   const isUser = message.role === 'user'
@@ -297,6 +308,15 @@ export default memo(function MessageBubble({ message, isStreaming, shouldAnimate
       await openWebLinkInTab(part.url, part.title)
     }
   }, [jumpToCitation, openDocumentInTab, openWebLinkInTab])
+
+  const handleOpenWikiLink = useCallback(async (slug: string, title: string) => {
+    await openWikiFilePreviewTab(slug, title)
+  }, [openWikiFilePreviewTab])
+
+  const markdownComponents = useMemo(
+    () => createChatMarkdownComponents({ onOpenWikiLink: handleOpenWikiLink }),
+    [handleOpenWikiLink],
+  )
 
   return (
     <motion.div
@@ -360,6 +380,7 @@ export default memo(function MessageBubble({ message, isStreaming, shouldAnimate
                   isLastTextPart={index === lastTextPartIndex}
                   isStreaming={isStreaming}
                   onOpenCitation={handleOpenCitation}
+                  markdownComponents={markdownComponents}
                 />
               ))
             )}

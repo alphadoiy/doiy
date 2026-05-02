@@ -41,7 +41,7 @@ export default function KnowledgeGrid() {
 
   const openDocumentInTab = useTabStore((s) => s.openDocumentInTab);
   const openWebDocument = useKnowledgeActionsStore((s) => s.openWebDocument);
-  const openWikiFileInEditor = useKnowledgeActionsStore((s) => s.openWikiFileInEditor);
+  const openWikiFileInPreview = useKnowledgeActionsStore((s) => s.openWikiFileInPreview);
 
   const items = useMemo(() => {
     const result: Array<{ type: "folder"; data: Folder } | { type: "document"; data: Document } | { type: "wiki-file"; data: WikiFileEntry }> = [];
@@ -183,7 +183,7 @@ export default function KnowledgeGrid() {
       }
 
       if (item.type === "wiki-file") {
-        void openWikiFileInEditor(item.data);
+        void openWikiFileInPreview(item.data);
         return;
       }
 
@@ -194,7 +194,7 @@ export default function KnowledgeGrid() {
 
       openDocumentInTab(item.data.id, item.data.originalName);
     },
-    [navigateTo, openDocumentInTab, openWebDocument, openWikiFileInEditor],
+    [navigateTo, openDocumentInTab, openWebDocument, openWikiFileInPreview],
   );
 
   const handleDragOver = useCallback((e: React.DragEvent) => {
@@ -343,7 +343,7 @@ export default function KnowledgeGrid() {
                   }
 
                   if (targetItem.type === "wiki-file") {
-                    void openWikiFileInEditor(targetItem.data);
+                    void openWikiFileInPreview(targetItem.data);
                   } else if (targetItem.type === "document") {
                     if (targetItem.data.fileType === "web") {
                       void openWebDocument(targetItem.data.id);

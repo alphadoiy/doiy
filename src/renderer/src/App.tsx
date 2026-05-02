@@ -8,7 +8,7 @@ import KnowledgePage from "./components/knowledge/KnowledgePage";
 import NotesPage from "./components/notes/NotesPage";
 import SettingsPage from './components/settings/SettingsPage'
 import ChatPage from './components/chat/ChatPage'
-import MarkdownEditorPage from './components/wiki/MarkdownEditorPage'
+import MarkdownPreviewPage from './components/wiki/MarkdownPreviewPage'
 import { DocumentViewer, WebViewer } from "./components/document-viewer";
 import ErrorBoundary from "./components/ui/ErrorBoundary";
 import "./components/document-viewer/document-viewer.css";
@@ -295,7 +295,7 @@ export default function App() {
               {activeTabId === "tab-home" ? (
                 <HomePage />
               ) : activeMarkdownDoc?.provider === 'wiki' ? (
-                <MarkdownEditorPage
+                <MarkdownPreviewPage
                   slug={activeMarkdownDoc.slug}
                   fallbackTitle={activeMarkdownDoc.title}
                 />

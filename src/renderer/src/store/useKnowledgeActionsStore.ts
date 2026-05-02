@@ -73,7 +73,7 @@ interface KnowledgeActions {
   createDocumentFromNote: (noteId: string, folderId: string) => Promise<Document | null>;
   createDocumentFromWebLink: (folderId: string, url: string) => Promise<Document | null>;
   openWebDocument: (documentId: string) => Promise<void>;
-  openWikiFileInEditor: (file: WikiFileEntry) => Promise<void>;
+  openWikiFileInPreview: (file: WikiFileEntry) => Promise<void>;
 
   getThumbnailDataUrl: (documentId: string) => Promise<string | null>;
   regenerateThumbnail: (documentId: string) => Promise<void>;
@@ -645,8 +645,8 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
     }
   },
 
-  openWikiFileInEditor: async (file) => {
-    await useTabStore.getState().openWikiFileEditorTab(file.slug, file.title);
+  openWikiFileInPreview: async (file) => {
+    await useTabStore.getState().openWikiFilePreviewTab(file.slug, file.title);
   },
 
   getThumbnailDataUrl: async (documentId: string): Promise<string | null> => {

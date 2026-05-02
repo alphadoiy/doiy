@@ -1,11 +1,11 @@
-import { useEffect, useMemo, useState, useRef } from "react";
+import { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { ChevronDown, ChevronUp, Send, Wrench } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
 import RichInput from "../ui/RichInput";
 import HypotrochoidLoader from "../ui/HypotrochoidLoader";
-import { chatMarkdownComponents } from "../chat/chat-markdown";
+import { createChatMarkdownComponents } from "../chat/chat-markdown";
+import { wikiRemarkPlugins } from "../markdown/wiki-links";
 import { useKnowledgeActionsStore } from "../../store/useKnowledgeActionsStore";
 import { useDocumentViewerStore } from "../../store/useDocumentViewerStore";
 import { useTabStore } from "../../store/useTabStore";
@@ -87,6 +87,7 @@ export default function KnowledgeQueryPanel() {
   const subscribeEvents = useKnowledgeQueryStore((s) => s.subscribeEvents);
   const setPanelExpanded = useKnowledgeQueryStore((s) => s.setPanelExpanded);
   const openDocumentInTab = useTabStore((s) => s.openDocumentInTab);
+  const openWikiFilePreviewTab = useTabStore((s) => s.openWikiFilePreviewTab);
   const jumpToCitation = useDocumentViewerStore((s) => s.jumpToCitation);
 
   const messages = useKnowledgeQueryStore(selectKnowledgeQueryMessages);
@@ -123,6 +124,13 @@ export default function KnowledgeQueryPanel() {
     );
   }, [commandQuery]);
   const showToggleButton = messages.length > 0;
+  const handleOpenWikiLink = useCallback(async (slug: string, title: string) => {
+    await openWikiFilePreviewTab(slug, title);
+  }, [openWikiFilePreviewTab]);
+  const markdownComponents = useMemo(
+    () => createChatMarkdownComponents({ onOpenWikiLink: handleOpenWikiLink }),
+    [handleOpenWikiLink],
+  );
 
   const handleOpenCitation = async (citation: {
     documentId: string;
@@ -192,7 +200,7 @@ export default function KnowledgeQueryPanel() {
                           ? message.role === "user"
                             ? renderMentionText(message.text)
                             : (
-                                <ReactMarkdown remarkPlugins={[remarkGfm]} components={chatMarkdownComponents}>
+                                <ReactMarkdown remarkPlugins={wikiRemarkPlugins} components={markdownComponents}>
                                   {message.text}
                                 </ReactMarkdown>
                               )
