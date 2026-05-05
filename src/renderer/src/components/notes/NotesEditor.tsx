@@ -72,7 +72,7 @@ function NotesEditorHeader({
   onTitleChange,
 }: NotesEditorHeaderProps) {
   return (
-    <div className="border-b border-[var(--kb-border)] bg-[var(--surface)]">
+    <div className="border-b border-[var(--kb-border)] bg-[color-mix(in_oklch,var(--surface-container),transparent_70%)] backdrop-blur-md supports-[backdrop-filter]:bg-[color-mix(in_oklch,var(--surface-container),transparent_78%)]">
       <input
         type="text"
         value={title}

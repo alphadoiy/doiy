@@ -10,6 +10,8 @@ import { schema as basicSchema } from 'prosemirror-schema-basic'
 import { addListNodes } from 'prosemirror-schema-list'
 import { MarkdownParser, MarkdownSerializer, defaultMarkdownParser, defaultMarkdownSerializer } from 'prosemirror-markdown'
 import MarkdownIt from 'markdown-it'
+import { Transform } from 'prosemirror-transform'
+import type Token from 'markdown-it/lib/token.mjs'
 
 function buildNotesSchema(): Schema {
   const paragraph: NodeSpec = {
@@ -62,6 +64,14 @@ function buildNotesSchema(): Schema {
     .update('heading', heading)
     .update('blockquote', blockquote)
     .update('code_block', codeBlock)
+    .update('horizontal_rule', {
+      ...(basicSchema.spec.nodes.get('horizontal_rule') as NodeSpec),
+      toDOM: () => ['hr', { class: 'notes-hr' }] as const,
+    })
+    .update('image', {
+      ...(basicSchema.spec.nodes.get('image') as NodeSpec),
+      toDOM: (node) => ['img', { class: 'notes-image', src: node.attrs.src, alt: node.attrs.alt || '', title: node.attrs.title || '' }] as const,
+    })
   nodes = addListNodes(nodes, 'paragraph block*', 'block')
 
   const bulletList = nodes.get('bullet_list') as NodeSpec
@@ -79,7 +89,16 @@ function buildNotesSchema(): Schema {
   const listItem = nodes.get('list_item') as NodeSpec
   nodes = nodes.update('list_item', {
     ...listItem,
-    toDOM: () => ['li', { class: 'notes-li' }, 0] as const,
+    attrs: {
+      ...(listItem.attrs ?? {}),
+      task: { default: false },
+      checked: { default: false },
+    },
+    toDOM: (node) => {
+      const isTask = Boolean(node.attrs.task)
+      const checked = Boolean(node.attrs.checked)
+      return ['li', { class: 'notes-li', 'data-task': isTask ? 'true' : 'false', 'data-checked': checked ? 'true' : 'false' }, 0] as const
+    },
   })
 
   const tableCell: NodeSpec = {
@@ -148,7 +167,25 @@ function buildNotesSchema(): Schema {
     },
   }
 
-  const marks = basicSchema.spec.marks.addToEnd('annotation', annotationMark)
+  const strikeMark: MarkSpec = {
+    parseDOM: [
+      { tag: 's' },
+      { tag: 'del' },
+      { tag: 'strike' },
+    ],
+    toDOM: () => ['s', { class: 'notes-strike' }, 0] as const,
+  }
+
+  const baseLink = basicSchema.spec.marks.get('link') as MarkSpec
+  const linkMark: MarkSpec = {
+    ...baseLink,
+    toDOM: (mark) => ['a', { ...(mark.attrs ?? {}), class: 'notes-link' }, 0] as const,
+  }
+
+  const marks = basicSchema.spec.marks
+    .update('link', linkMark)
+    .addToEnd('strike', strikeMark)
+    .addToEnd('annotation', annotationMark)
 
   return new Schema({ nodes, marks })
 }
@@ -159,6 +196,7 @@ const markdownTokenizer = new MarkdownIt('commonmark', {
   html: false,
 })
 markdownTokenizer.enable('table')
+markdownTokenizer.enable('strikethrough')
 
 const markdownTokens = {
   ...defaultMarkdownParser.tokens,
@@ -168,6 +206,17 @@ const markdownTokens = {
   tr: { block: 'table_row' },
   th: { block: 'table_header' },
   td: { block: 'table_cell' },
+  hr: { node: 'horizontal_rule' },
+  image: { node: 'image', getAttrs: (token: Token) => {
+    const attrs = new Map(token.attrs ?? [])
+    return {
+      src: attrs.get('src') ?? '',
+      title: attrs.get('title') ?? null,
+      alt: attrs.get('alt') ?? null,
+    }
+  } },
+  s: { mark: 'strike' },
+  del: { mark: 'strike' },
   fence: {
     block: 'code_block',
     getAttrs: (token: { info?: string }) => {
@@ -183,6 +232,76 @@ const markdownTokens = {
 }
 
 const notesMarkdownParser = new MarkdownParser(notesSchema, markdownTokenizer, markdownTokens)
+
+const TASK_PREFIX = /^\[( |x|X)\]\s+/
+
+function normalizeTaskItemsFromMarkdown(doc: ProseMirrorNode): ProseMirrorNode {
+  const tr = new Transform(doc)
+  const updates: Array<{ pos: number; task: boolean; checked: boolean; prefixLength: number }> = []
+
+  doc.descendants((node, pos) => {
+    if (node.type !== notesSchema.nodes.list_item) return
+    const first = node.firstChild
+    if (!first || first.type !== notesSchema.nodes.paragraph) return
+    const firstText = first.textContent
+    const match = firstText.match(TASK_PREFIX)
+    if (!match) {
+      if (node.attrs.task || node.attrs.checked) {
+        updates.push({ pos, task: false, checked: false, prefixLength: 0 })
+      }
+      return
+    }
+    updates.push({
+      pos,
+      task: true,
+      checked: match[1].toLowerCase() === 'x',
+      prefixLength: match[0].length,
+    })
+  })
+
+  for (const update of updates.sort((a, b) => b.pos - a.pos)) {
+    const node = tr.doc.nodeAt(update.pos)
+    if (!node || node.type !== notesSchema.nodes.list_item) continue
+    tr.setNodeMarkup(update.pos, undefined, { ...node.attrs, task: update.task, checked: update.checked })
+
+    if (update.prefixLength > 0) {
+      const paragraphStart = update.pos + 1
+      const contentStart = paragraphStart + 1
+      tr.delete(contentStart, contentStart + update.prefixLength)
+    }
+  }
+
+  return tr.doc
+}
+
+function applyTaskMarkersForSerialize(doc: ProseMirrorNode): ProseMirrorNode {
+  const tr = new Transform(doc)
+  const updates: Array<{ pos: number; marker: string; needsInsert: boolean }> = []
+
+  doc.descendants((node, pos) => {
+    if (node.type !== notesSchema.nodes.list_item || !node.attrs.task) return
+    const first = node.firstChild
+    if (!first || first.type !== notesSchema.nodes.paragraph) return
+    const firstText = first.textContent
+    if (TASK_PREFIX.test(firstText)) return
+    updates.push({
+      pos,
+      marker: node.attrs.checked ? '[x] ' : '[ ] ',
+      needsInsert: true,
+    })
+  })
+
+  for (const update of updates.sort((a, b) => b.pos - a.pos)) {
+    if (!update.needsInsert) continue
+    const node = tr.doc.nodeAt(update.pos)
+    if (!node || node.type !== notesSchema.nodes.list_item) continue
+    const paragraphStart = update.pos + 1
+    const contentStart = paragraphStart + 1
+    tr.insert(contentStart, notesSchema.text(update.marker))
+  }
+
+  return tr.doc
+}
 
 const notesMarkdownSerializer = new MarkdownSerializer(
   {
@@ -218,7 +337,15 @@ const notesMarkdownSerializer = new MarkdownSerializer(
     table_header() { /* handled by table */ },
     table_cell() { /* handled by table */ },
   },
-  defaultMarkdownSerializer.marks,
+  {
+    ...defaultMarkdownSerializer.marks,
+    strike: {
+      open: '~~',
+      close: '~~',
+      mixable: true,
+      expelEnclosingWhitespace: true,
+    },
+  },
 )
 
 let emptyEditorStateJsonCache: string | null = null
@@ -272,7 +399,8 @@ function parsePmDocJson(pmJson: string): ProseMirrorNode {
 export function plainTextOrMarkdownToPmJson(markdownOrText: string): string {
   const raw = markdownOrText ?? ''
   try {
-    const doc = notesMarkdownParser.parse(raw)
+    const parsed = notesMarkdownParser.parse(raw)
+    const doc = normalizeTaskItemsFromMarkdown(parsed)
     return JSON.stringify(doc.toJSON())
   } catch (error) {
     console.warn(LOG_TAG, 'plainTextOrMarkdownToPmJson: markdown parse failed, falling back to plain text', { len: raw.length, err: error instanceof Error ? error.message : String(error) })
@@ -283,7 +411,8 @@ export function plainTextOrMarkdownToPmJson(markdownOrText: string): string {
 
 export function pmJsonToMarkdown(pmJson: string): string {
   try {
-    const doc = parsePmDocJson(pmJson)
+    const parsedDoc = parsePmDocJson(pmJson)
+    const doc = applyTaskMarkersForSerialize(parsedDoc)
     return notesMarkdownSerializer.serialize(doc)
   } catch (error) {
     throw new Error(`ProseMirror to Markdown conversion failed: ${error instanceof Error ? error.message : String(error)}`)

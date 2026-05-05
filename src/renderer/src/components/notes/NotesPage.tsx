@@ -64,7 +64,7 @@ export default function NotesPage() {
   }, [currentNote?.id, loadThreads])
 
   return (
-    <div className="flex h-full bg-[var(--surface)]">
+    <div className="flex h-full bg-transparent">
       <NotesSidebar onSelectNote={(noteId) => send({ type: 'SWITCH_NOTE_REQUEST', noteId })} />
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col">

@@ -1,11 +1,10 @@
 import { type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence } from 'framer-motion'
-import { type EditorState, TextSelection, type Transaction } from 'prosemirror-state'
+import { type EditorState, TextSelection } from 'prosemirror-state'
 import type { EditorView } from 'prosemirror-view'
 import { baseKeymap, setBlockType, toggleMark } from 'prosemirror-commands'
 import { history, redo, undo } from 'prosemirror-history'
 import { keymap } from 'prosemirror-keymap'
-import { inputRules, textblockTypeInputRule, wrappingInputRule } from 'prosemirror-inputrules'
 import type { Node as ProseMirrorNode } from 'prosemirror-model'
 import { notesSchema, parseNoteContent } from '@/shared/editor/config'
 import type { AnchorPayloadV1 } from '@/shared/ipc'
@@ -13,6 +12,9 @@ import { selectThreadsForCurrentNote, useAnnotationsStore, useAiEditStore } from
 import { getLogger } from '@/renderer/src/lib/logger'
 import { useEditorView } from './hooks/useEditorView'
 import { createPlaceholderPlugin } from './plugins/placeholderPlugin'
+import { createListKeymapPlugin } from './plugins/listKeymapPlugin'
+import { createMarkdownInputRulesPlugin } from './plugins/markdownInputRulesPlugin'
+import { createBlockKeymapPlugin } from './plugins/blockKeymapPlugin'
 import {
   annotationDecoPluginKey,
   createAnnotationDecorationPlugin,
@@ -115,60 +117,6 @@ function removeAnnotationMarkById(view: EditorView, markId: string): void {
   if (changed) view.dispatch(tr)
 }
 
-function createMarkdownInputRulesPlugin() {
-  return inputRules({
-    rules: [
-      wrappingInputRule(/^>\s$/, notesSchema.nodes.blockquote),
-      textblockTypeInputRule(/^(#{1,3})\s$/, notesSchema.nodes.heading, (match) => ({ level: match[1].length })),
-      wrappingInputRule(/^[-*+]\s$/, notesSchema.nodes.bullet_list),
-      wrappingInputRule(/^(\d+)\.\s$/, notesSchema.nodes.ordered_list),
-      textblockTypeInputRule(/^```([a-zA-Z0-9_-]+)?\s$/, notesSchema.nodes.code_block, (match) => ({ language: match[1] || null })),
-    ],
-  })
-}
-
-/**
- * 代码块内 Enter / Shift+Enter 行为反转：
- *
- * 笔记编辑器的使用场景以"写笔记"为主，代码块通常是短片段引用，
- * 用户更频繁的操作是"写完代码后跳出继续写文字"，而非在代码块内
- * 大量换行编辑。因此将默认行为反转：
- *   - Enter      → 在代码块后方插入段落并跳出
- *   - Shift+Enter → 在代码块内插入换行（原 Enter 行为）
- *
- * 两个 command 均仅在光标处于 code_block 时生效，否则 return false
- * 交由后续 baseKeymap 处理。
- */
-function exitCodeBlock(state: EditorState, dispatch?: (tr: Transaction) => void): boolean {
-  const { $from } = state.selection
-  for (let depth = $from.depth; depth >= 0; depth -= 1) {
-    if ($from.node(depth).type === notesSchema.nodes.code_block) {
-      if (dispatch) {
-        const after = $from.after(depth)
-        const paragraph = notesSchema.nodes.paragraph.createAndFill()!
-        const tr = state.tr.insert(after, paragraph)
-        tr.setSelection(TextSelection.near(tr.doc.resolve(after + 1)))
-        dispatch(tr.scrollIntoView())
-      }
-      return true
-    }
-  }
-  return false
-}
-
-function newlineInCodeBlock(state: EditorState, dispatch?: (tr: Transaction) => void): boolean {
-  const { $from } = state.selection
-  for (let depth = $from.depth; depth >= 0; depth -= 1) {
-    if ($from.node(depth).type === notesSchema.nodes.code_block) {
-      if (dispatch) {
-        dispatch(state.tr.insertText('\n').scrollIntoView())
-      }
-      return true
-    }
-  }
-  return false
-}
-
 function createKeymapPlugin(onOpenAiEdit: () => void) {
   return keymap({
     'Mod-z': undo,
@@ -178,8 +126,6 @@ function createKeymapPlugin(onOpenAiEdit: () => void) {
     'Mod-i': toggleMark(notesSchema.marks.em),
     'Mod-`': toggleMark(notesSchema.marks.code),
     'Shift-Ctrl-7': setBlockType(notesSchema.nodes.code_block),
-    'Enter': exitCodeBlock,
-    'Shift-Enter': newlineInCodeBlock,
     'Mod-k': () => {
       onOpenAiEdit()
       return true
@@ -267,6 +213,8 @@ export function NotesEditorShell({
   const plugins = useMemo(() => [
     history(),
     createMarkdownInputRulesPlugin(),
+    createListKeymapPlugin(),
+    createBlockKeymapPlugin(),
     createKeymapPlugin(handleOpenAiEdit),
     keymap(baseKeymap),
     createPlaceholderPlugin(placeholder),

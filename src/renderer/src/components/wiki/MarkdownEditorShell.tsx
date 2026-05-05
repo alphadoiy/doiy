@@ -1,14 +1,16 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { type EditorState, TextSelection, type Transaction } from 'prosemirror-state'
+import { TextSelection } from 'prosemirror-state'
 import { baseKeymap, setBlockType, toggleMark } from 'prosemirror-commands'
 import { history, redo, undo } from 'prosemirror-history'
 import { keymap } from 'prosemirror-keymap'
-import { inputRules, textblockTypeInputRule, wrappingInputRule } from 'prosemirror-inputrules'
 import type { Node as ProseMirrorNode } from 'prosemirror-model'
 import { notesSchema, parseNoteContent } from '@/shared/editor/config'
 import { useEditorView } from '@/renderer/src/components/notes/editor/hooks/useEditorView'
 import { createPlaceholderPlugin } from '@/renderer/src/components/notes/editor/plugins/placeholderPlugin'
 import { codeBlockNodeView } from '@/renderer/src/components/notes/editor/nodeviews/CodeBlockView'
+import { createListKeymapPlugin } from '@/renderer/src/components/notes/editor/plugins/listKeymapPlugin'
+import { createMarkdownInputRulesPlugin } from '@/renderer/src/components/notes/editor/plugins/markdownInputRulesPlugin'
+import { createBlockKeymapPlugin } from '@/renderer/src/components/notes/editor/plugins/blockKeymapPlugin'
 
 interface MarkdownEditorShellProps {
   initialContent: string
@@ -20,48 +22,6 @@ function createEmptyDoc() {
   return notesSchema.topNodeType.createAndFill() ?? notesSchema.nodes.doc.create(null, [notesSchema.nodes.paragraph.create()])
 }
 
-function createMarkdownInputRulesPlugin() {
-  return inputRules({
-    rules: [
-      wrappingInputRule(/^>\s$/, notesSchema.nodes.blockquote),
-      textblockTypeInputRule(/^(#{1,3})\s$/, notesSchema.nodes.heading, (match) => ({ level: match[1].length })),
-      wrappingInputRule(/^[-*+]\s$/, notesSchema.nodes.bullet_list),
-      wrappingInputRule(/^(\d+)\.\s$/, notesSchema.nodes.ordered_list),
-      textblockTypeInputRule(/^```([a-zA-Z0-9_-]+)?\s$/, notesSchema.nodes.code_block, (match) => ({ language: match[1] || null })),
-    ],
-  })
-}
-
-function exitCodeBlock(state: EditorState, dispatch?: (tr: Transaction) => void): boolean {
-  const { $from } = state.selection
-  for (let depth = $from.depth; depth >= 0; depth -= 1) {
-    if ($from.node(depth).type === notesSchema.nodes.code_block) {
-      if (dispatch) {
-        const after = $from.after(depth)
-        const paragraph = notesSchema.nodes.paragraph.createAndFill()!
-        const tr = state.tr.insert(after, paragraph)
-        tr.setSelection(TextSelection.near(tr.doc.resolve(after + 1)))
-        dispatch(tr.scrollIntoView())
-      }
-      return true
-    }
-  }
-  return false
-}
-
-function newlineInCodeBlock(state: EditorState, dispatch?: (tr: Transaction) => void): boolean {
-  const { $from } = state.selection
-  for (let depth = $from.depth; depth >= 0; depth -= 1) {
-    if ($from.node(depth).type === notesSchema.nodes.code_block) {
-      if (dispatch) {
-        dispatch(state.tr.insertText('\n').scrollIntoView())
-      }
-      return true
-    }
-  }
-  return false
-}
-
 function createKeymapPlugin() {
   return keymap({
     'Mod-z': undo,
@@ -71,8 +31,6 @@ function createKeymapPlugin() {
     'Mod-i': toggleMark(notesSchema.marks.em),
     'Mod-`': toggleMark(notesSchema.marks.code),
     'Shift-Ctrl-7': setBlockType(notesSchema.nodes.code_block),
-    Enter: exitCodeBlock,
-    'Shift-Enter': newlineInCodeBlock,
   })
 }
 
@@ -95,6 +53,8 @@ export default function MarkdownEditorShell({
   const plugins = useMemo(() => [
     history(),
     createMarkdownInputRulesPlugin(),
+    createListKeymapPlugin(),
+    createBlockKeymapPlugin(),
     createKeymapPlugin(),
     keymap(baseKeymap),
     createPlaceholderPlugin(placeholder),

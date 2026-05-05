@@ -109,6 +109,18 @@ function runMigrations(database: Database.Database): void {
   if (userVersion < 14) {
     migrateToV14(database)
   }
+
+  if (userVersion < 15) {
+    migrateToV15(database)
+  }
+}
+
+function migrateToV15(database: Database.Database): void {
+  database.exec(`
+    DELETE FROM notes;
+  `)
+
+  database.pragma('user_version = 15')
 }
 
 function migrateToV14(database: Database.Database): void {

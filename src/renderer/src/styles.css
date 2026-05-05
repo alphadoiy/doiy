@@ -319,14 +319,74 @@ body,
   line-height: 1.4;
 }
 
+.notes-h4 {
+  font-size: 1.1em;
+  font-weight: 600;
+  margin: 0.7em 0 0.35em 0;
+}
+
+.notes-h5,
+.notes-h6 {
+  font-size: 1em;
+  font-weight: 600;
+  margin: 0.6em 0 0.3em 0;
+}
+
 .notes-ul,
 .notes-ol {
   margin: 0.5em 0;
   padding-left: 1.8em;
 }
 
+.notes-ul {
+  list-style-type: disc;
+  list-style-position: outside;
+}
+
+.notes-ol {
+  list-style-type: decimal;
+  list-style-position: outside;
+}
+
+.notes-ul .notes-ul {
+  list-style-type: circle;
+}
+
+.notes-ul .notes-ul .notes-ul {
+  list-style-type: square;
+}
+
+.notes-ol .notes-ol {
+  list-style-type: lower-alpha;
+}
+
+.notes-ol .notes-ol .notes-ol {
+  list-style-type: lower-roman;
+}
+
 .notes-li {
   margin: 0.3em 0;
+  display: list-item;
+}
+
+.notes-li[data-task='true'] {
+  list-style: none;
+  margin-left: -1.2em;
+  padding-left: 1.5em;
+  position: relative;
+}
+
+.notes-li[data-task='true']::before {
+  content: '☐';
+  position: absolute;
+  left: 0;
+  top: 0.05em;
+  color: var(--on-surface-variant);
+}
+
+.notes-li[data-task='true'][data-checked='true']::before {
+  content: '☑';
+  color: var(--kb-accent);
 }
 
 .notes-quote {
@@ -360,6 +420,26 @@ body,
 
 .notes-table tr:last-child .notes-td {
   border-bottom: none;
+}
+
+.notes-link {
+  color: var(--kb-accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.notes-image {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 10px;
+  margin: 0.8em 0;
+}
+
+.notes-hr {
+  border: 0;
+  border-top: 1px solid var(--kb-border);
+  margin: 1.2em 0;
 }
 
 .notes-code {

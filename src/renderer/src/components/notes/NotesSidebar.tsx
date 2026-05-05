@@ -169,14 +169,14 @@ export default function NotesSidebar({ onSelectNote }: NotesSidebarProps) {
 
   return (
     <>
-      <div className="flex w-64 flex-col border-r border-[var(--kb-border)] bg-[var(--surface)]">
+      <div className="flex w-64 flex-col border-r border-[var(--kb-border)] bg-[color-mix(in_oklch,var(--surface-container),transparent_70%)] backdrop-blur-md supports-[backdrop-filter]:bg-[color-mix(in_oklch,var(--surface-container),transparent_78%)]">
         <div className="border-b border-[var(--kb-border)] p-3">
           <motion.button
             onClick={handleCreateNote}
             whileHover={prefersReducedMotion ? undefined : { scale: 1.015 }}
             whileTap={prefersReducedMotion ? undefined : { scale: 0.985 }}
             transition={itemTransition}
-            className="no-drag flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--kb-border)] bg-[var(--kb-card)] px-3 py-2 text-sm font-medium text-[var(--on-surface)] transition-[background-color,border-color,color] duration-150 hover:border-[var(--kb-card-border-hover)] hover:bg-[var(--kb-hover)]"
+            className="no-drag flex w-full items-center justify-center gap-2 rounded-lg border border-[var(--kb-border)] bg-transparent px-3 py-2 text-sm font-medium text-[var(--on-surface)] transition-[background-color,border-color,color] duration-150 hover:border-[var(--kb-card-border-hover)] hover:bg-[var(--kb-hover)]"
           >
             <Plus size={16} />
             <span>新建笔记</span>

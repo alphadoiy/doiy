@@ -3,6 +3,10 @@ import {
   Italic,
   Strikethrough,
   Code,
+  Link,
+  Image,
+  Minus,
+  CheckSquare,
   Heading1,
   Heading2,
   Heading3,
@@ -11,7 +15,6 @@ import {
   Quote,
   Undo,
   Redo,
-  MessageSquarePlus,
   Sparkles,
 } from 'lucide-react'
 import { CODE_LANGUAGE_OPTIONS } from '@/shared/editor/code-languages'
@@ -29,6 +32,10 @@ import {
   undo,
   redo,
   setCodeBlockLanguage,
+  toggleTaskList,
+  insertHorizontalRule,
+  setLink,
+  insertImage,
   execCommand,
 } from './editor/editor-commands'
 import { useProseMirrorEditorContext } from './editor/prosemirror-context'
@@ -49,8 +56,10 @@ function ToolbarButton({ onClick, active, disabled, title, icon }: ToolbarButton
       disabled={disabled}
       className={[
         'rounded p-2 transition-colors no-drag',
-        active ? 'bg-[var(--kb-card)] text-[var(--kb-accent)]' : 'text-[var(--on-surface-variant)]',
-        disabled ? 'cursor-not-allowed opacity-40' : 'hover:bg-[var(--kb-card)]',
+        active
+          ? 'bg-[color-mix(in_oklch,var(--kb-accent),transparent_86%)] text-[var(--kb-accent)]'
+          : 'text-[var(--on-surface-variant)]',
+        disabled ? 'cursor-not-allowed opacity-40' : 'hover:bg-[var(--kb-hover)]',
       ].join(' ')}
     >
       {icon}
@@ -59,18 +68,11 @@ function ToolbarButton({ onClick, active, disabled, title, icon }: ToolbarButton
 }
 
 export default function NotesToolbar() {
-  const { view, editorState, onCreateAnnotation, isReadOnly, editorError, isAiReviewing, onOpenAiEdit } = useProseMirrorEditorContext()
+  const { view, editorState, isReadOnly, isAiReviewing, onOpenAiEdit } = useProseMirrorEditorContext()
   const toolbarState = useToolbarState()
 
-  const canCreateAnnotation = (() => {
-    if (isReadOnly || !editorState) return false
-    const { from, to, empty } = editorState.selection
-    if (empty || to <= from) return false
-    return editorState.doc.textBetween(from, to, ' ').trim().length > 0
-  })()
-
   const disableAll = isReadOnly || !view
-  const inCodeBlock = toolbarState.currentCodeLanguage !== '' || (() => {
+  const inCodeBlock = (() => {
     if (!editorState) return false
     const { $from } = editorState.selection
     for (let depth = $from.depth; depth >= 0; depth -= 1) {
@@ -81,15 +83,6 @@ export default function NotesToolbar() {
 
   return (
     <div className="flex items-center gap-1">
-      <ToolbarButton
-        onClick={() => onCreateAnnotation({})}
-        disabled={!canCreateAnnotation}
-        title={editorError ? editorError : '添加批注'}
-        icon={<MessageSquarePlus size={16} />}
-      />
-
-      <div className="mx-1 h-6 w-px bg-[var(--kb-border)]" />
-
       <ToolbarButton
         onClick={() => execCommand(view, formatBold)}
         disabled={disableAll}
@@ -118,23 +111,36 @@ export default function NotesToolbar() {
         title="行内代码"
         icon={<Code size={16} />}
       />
+      <ToolbarButton
+        onClick={() => setLink(view)}
+        disabled={disableAll}
+        active={toolbarState.isLink}
+        title="链接"
+        icon={<Link size={16} />}
+      />
+      <ToolbarButton
+        onClick={() => insertImage(view)}
+        disabled={disableAll}
+        title="图片"
+        icon={<Image size={16} />}
+      />
 
       <div className="mx-1 h-6 w-px bg-[var(--kb-border)]" />
 
       <ToolbarButton
-        onClick={() => execCommand(view, formatHeading('h1'))}
+        onClick={() => formatHeading(view, 'h1')}
         disabled={disableAll}
         title="标题 1"
         icon={<Heading1 size={16} />}
       />
       <ToolbarButton
-        onClick={() => execCommand(view, formatHeading('h2'))}
+        onClick={() => formatHeading(view, 'h2')}
         disabled={disableAll}
         title="标题 2"
         icon={<Heading2 size={16} />}
       />
       <ToolbarButton
-        onClick={() => execCommand(view, formatHeading('h3'))}
+        onClick={() => formatHeading(view, 'h3')}
         disabled={disableAll}
         title="标题 3"
         icon={<Heading3 size={16} />}
@@ -143,31 +149,43 @@ export default function NotesToolbar() {
       <div className="mx-1 h-6 w-px bg-[var(--kb-border)]" />
 
       <ToolbarButton
-        onClick={() => execCommand(view, formatBulletList)}
+        onClick={() => formatBulletList(view)}
         disabled={disableAll}
         title="无序列表"
         icon={<List size={16} />}
       />
       <ToolbarButton
-        onClick={() => execCommand(view, formatOrderedList)}
+        onClick={() => formatOrderedList(view)}
         disabled={disableAll}
         title="有序列表"
         icon={<ListOrdered size={16} />}
+      />
+      <ToolbarButton
+        onClick={() => toggleTaskList(view)}
+        disabled={disableAll}
+        title="任务列表"
+        icon={<CheckSquare size={16} />}
       />
 
       <div className="mx-1 h-6 w-px bg-[var(--kb-border)]" />
 
       <ToolbarButton
-        onClick={() => execCommand(view, formatQuote)}
+        onClick={() => formatQuote(view)}
         disabled={disableAll}
         title="引用"
         icon={<Quote size={16} />}
       />
       <ToolbarButton
-        onClick={() => execCommand(view, formatCodeBlock)}
+        onClick={() => formatCodeBlock(view)}
         disabled={disableAll}
         title="代码块"
         icon={<Code size={16} />}
+      />
+      <ToolbarButton
+        onClick={() => insertHorizontalRule(view)}
+        disabled={disableAll}
+        title="分隔线"
+        icon={<Minus size={16} />}
       />
 
       {inCodeBlock && view ? (
@@ -175,7 +193,7 @@ export default function NotesToolbar() {
           value={toolbarState.currentCodeLanguage}
           onChange={(event) => setCodeBlockLanguage(view, event.target.value)}
           disabled={disableAll}
-          className="ml-2 rounded border border-[var(--kb-border)] bg-[var(--surface)] px-2 py-1 text-xs text-[var(--on-surface)]"
+          className="ml-2 rounded border border-[var(--kb-border)] bg-[color-mix(in_oklch,var(--surface-container),transparent_75%)] px-2 py-1 text-xs text-[var(--on-surface)]"
           title="代码语言"
         >
           {CODE_LANGUAGE_OPTIONS.map((option) => (
