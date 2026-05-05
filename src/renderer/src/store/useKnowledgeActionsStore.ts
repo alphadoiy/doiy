@@ -7,6 +7,7 @@ import type {
   DocumentPipelineChangedPayload,
   DocumentsResult,
   FolderListResult,
+  WikiCleanupScheduleResult,
   WikiFileEntry,
   WikiFileListResult,
 } from "@/shared/ipc";
@@ -60,6 +61,8 @@ interface KnowledgeActions {
 
   retryWikiCompile: (documentId: string) => Promise<void>;
   retryDocumentIngest: (documentId: string) => Promise<void>;
+  retryFailedWikiCleanup: () => Promise<void>;
+  trackWikiCleanupScheduleResult: (result: WikiCleanupScheduleResult, fallbackDocumentId?: string) => void;
 
   createFolder: (name: string, parentId?: string | null) => Promise<void>;
   renameFolder: (folderId: string, newName: string) => Promise<void>;
@@ -82,6 +85,82 @@ interface KnowledgeActions {
 }
 
 let folderSessionSend: ((event: any) => void) | null = null;
+const trackedWikiCleanupJobs = new Map<string, { sourceId: string; sourceName: string }>();
+let cleanupWikiStatusListener: (() => void) | null = null;
+
+function ensureWikiCleanupTracking(): void {
+  if (cleanupWikiStatusListener) return;
+  const api = window.workbench;
+  if (!api?.onAgentTaskStatusChanged || !api.getAgentJob) return;
+
+  cleanupWikiStatusListener = api.onAgentTaskStatusChanged(async (payload) => {
+    if (payload.taskType !== "wiki_cleanup") return;
+    const tracked = trackedWikiCleanupJobs.get(payload.jobId);
+    if (!tracked) return;
+    if (payload.status !== "succeeded" && payload.status !== "failed" && payload.status !== "cancelled") return;
+
+    trackedWikiCleanupJobs.delete(payload.jobId);
+    const jobRes = await api.getAgentJob(payload.jobId);
+    if (!jobRes.ok) {
+      useKnowledgeStore.setState({
+        wikiCleanupRetryContext: {
+          sourceId: tracked.sourceId,
+          sourceName: tracked.sourceName,
+          reason: "获取 Wiki 同步结果失败",
+        },
+      });
+      return;
+    }
+
+    const resultStatus = typeof jobRes.data.job.result?.status === "string" ? jobRes.data.job.result.status : null;
+    const isFailed = payload.status !== "succeeded" || resultStatus === "skipped";
+    if (isFailed) {
+      const reason = typeof jobRes.data.job.result?.message === "string"
+        ? jobRes.data.job.result.message
+        : "删除后 Wiki 同步未完成";
+      useKnowledgeStore.setState({
+        wikiCleanupRetryContext: {
+          sourceId: tracked.sourceId,
+          sourceName: tracked.sourceName,
+          reason,
+        },
+      });
+      return;
+    }
+
+    useKnowledgeStore.setState((state) => {
+      if (state.wikiCleanupRetryContext?.sourceId !== tracked.sourceId) return {};
+      return { wikiCleanupRetryContext: null };
+    });
+  });
+}
+
+function applyWikiCleanupScheduleResult(result: WikiCleanupScheduleResult, fallbackDocumentId?: string): void {
+  if (!result.required) return;
+  const sourceId = result.sourceId ?? fallbackDocumentId;
+  if (!sourceId) return;
+  const sourceName = result.sourceName ?? sourceId;
+
+  if (result.queued && result.jobId) {
+    ensureWikiCleanupTracking();
+    trackedWikiCleanupJobs.set(result.jobId, { sourceId, sourceName });
+    useKnowledgeStore.setState((state) => ({
+      wikiCleanupRetryContext:
+        state.wikiCleanupRetryContext?.sourceId === sourceId
+          ? null
+          : state.wikiCleanupRetryContext,
+    }));
+    return;
+  }
+
+  useKnowledgeStore.setState({
+    wikiCleanupRetryContext: {
+      sourceId,
+      sourceName,
+      reason: "删除后 Wiki 同步任务未成功创建",
+    },
+  });
+}
 
 function buildPipelineStatusMap(res: DocumentListResult): Record<string, DocumentPipelineSnapshot> {
   const map: Record<string, DocumentPipelineSnapshot> = {};
@@ -419,6 +498,44 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
     }
   },
 
+  retryFailedWikiCleanup: async () => {
+    const api = window.workbench;
+    if (!api?.startAgentJob) return;
+    ensureWikiCleanupTracking();
+    const retry = useKnowledgeStore.getState().wikiCleanupRetryContext;
+    if (!retry) return;
+
+    const res = await api.startAgentJob({
+      taskType: "wiki_cleanup",
+      payload: {
+        sourceId: retry.sourceId,
+        sourceName: retry.sourceName,
+        trigger: "manual",
+      },
+    });
+
+    if (!res.ok) {
+      useKnowledgeStore.setState({
+        wikiCleanupRetryContext: {
+          sourceId: retry.sourceId,
+          sourceName: retry.sourceName,
+          reason: res.error.message,
+        },
+      });
+      return;
+    }
+
+    trackedWikiCleanupJobs.set(res.data.job.id, {
+      sourceId: retry.sourceId,
+      sourceName: retry.sourceName,
+    });
+    useKnowledgeStore.setState({ wikiCleanupRetryContext: null });
+  },
+
+  trackWikiCleanupScheduleResult: (result, fallbackDocumentId) => {
+    applyWikiCleanupScheduleResult(result, fallbackDocumentId);
+  },
+
   createFolder: async (name, parentId) => {
     const api = window.workbench;
     if (!api) return;
@@ -504,10 +621,10 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
   deleteDocument: async (documentId) => {
     const api = window.workbench;
     if (!api) return;
-
     try {
       const res = await api.deleteDocument(documentId);
       if (res.ok) {
+        if (res.data.wikiCleanup) applyWikiCleanupScheduleResult(res.data.wikiCleanup, documentId);
         useKnowledgeStore.setState((state) => {
           const { [documentId]: _removedPipeline, ...nextPipelineStatusMap } = state.pipelineStatusMap;
           const { [documentId]: _removedPending, ...nextPendingUploads } = state.pendingUploadByDocumentId;

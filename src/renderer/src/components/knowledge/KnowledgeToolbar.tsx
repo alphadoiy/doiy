@@ -4,6 +4,7 @@ import {
   ChevronDown,
   FileText,
   Grid3x3,
+  RefreshCw,
   List,
   Link2,
   Search,
@@ -47,7 +48,9 @@ export default function KnowledgeToolbar() {
   const uploadDocuments = useKnowledgeActionsStore((s) => s.uploadDocuments);
   const createDocumentFromNote = useKnowledgeActionsStore((s) => s.createDocumentFromNote);
   const createDocumentFromWebLink = useKnowledgeActionsStore((s) => s.createDocumentFromWebLink);
+  const retryFailedWikiCleanup = useKnowledgeActionsStore((s) => s.retryFailedWikiCleanup);
   const setError = useKnowledgeActionsStore((s) => s.setError);
+  const wikiCleanupRetryContext = useKnowledgeStore((s) => s.wikiCleanupRetryContext);
 
   const notes = useNotesStore((s) => s.notes);
   const notesLoading = useNotesStore((s) => s.isLoading);
@@ -329,6 +332,20 @@ export default function KnowledgeToolbar() {
         </div>
 
         <div className="mx-1 h-5 w-px shrink-0 bg-[var(--kb-border)]" />
+
+        {isWikiFolder && wikiCleanupRetryContext && (
+          <button
+            className="inline-flex h-8 shrink-0 items-center justify-center gap-1 rounded-md bg-transparent px-2.5 text-[13px] text-[var(--on-surface-variant)] transition-[background,color,transform] duration-[120ms] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)] active:scale-95"
+            onClick={() => {
+              void retryFailedWikiCleanup();
+            }}
+            aria-label="重试同步 Wiki"
+            title={`重试同步 Wiki${wikiCleanupRetryContext.reason ? `：${wikiCleanupRetryContext.reason}` : ""}`}
+          >
+            <RefreshCw size={15} />
+            <span>同步 Wiki</span>
+          </button>
+        )}
 
         {!isWikiFolder && (
           <>

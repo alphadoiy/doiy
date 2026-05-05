@@ -15,7 +15,6 @@ import {
   readDocumentContent,
   openFileDialogAndUpload,
   uploadDocuments,
-  deleteDocument,
   moveDocument,
   renameDocument,
   createDocumentFromText,
@@ -32,7 +31,6 @@ import {
   getWikiStatusRepository,
   listWikiPages,
   readWikiPage,
-  scheduleWikiCleanupForSource,
   scheduleWikiCompileForSource,
   writeWikiPage,
 } from '../../services/wiki'
@@ -43,6 +41,7 @@ import {
   type DocumentWikiStatus,
   type WikiFileEntry,
 } from '@/shared/ipc'
+import { deleteKnowledgeDocument } from '../../services/knowledge/KnowledgeDeletionService'
 
 // ── Payload Types ─────────────────────────────────────────────────────────────
 
@@ -197,12 +196,6 @@ function buildDocumentListResult(documents: Document[]): {
 export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
   const logger = getLogger('ipc.knowledge')
 
-  const scheduleWikiCleanupAsync = (documentId: string, sourceName: string, trigger: string): void => {
-    void scheduleWikiCleanupForSource(documentId, sourceName, trigger).catch((error) => {
-      const message = error instanceof Error ? error.message : String(error)
-      logger.warn({ documentId, sourceName, trigger, message }, 'failed to schedule wiki cleanup')
-    })
-  }
   // ── Folder Handlers ──
 
   ipcMain.handle(IPC_CHANNELS.knowledgeListFolders, () => {
@@ -480,21 +473,14 @@ export function registerKnowledgeHandlers(ipcMain: IpcMain): void {
 
   ipcMain.handle(
     IPC_CHANNELS.knowledgeDeleteDocument,
-    (_event, payload?: DeleteDocumentPayload) => {
+    async (_event, payload?: DeleteDocumentPayload) => {
       if (!payload?.documentId) {
         return fail('INVALID_PAYLOAD', 'Document ID is required.')
       }
 
       try {
-        const document = getDocumentById(payload.documentId)
-        const wikiStatus = getWikiStatusRepository().getStatus(payload.documentId)
-        const success = deleteDocument(payload.documentId)
-        getRetrievalRepository().deleteDocumentArtifacts(payload.documentId)
-        getWikiStatusRepository().deleteStatus(payload.documentId)
-        if (success && wikiStatus?.status === 'succeeded') {
-          scheduleWikiCleanupAsync(payload.documentId, document?.originalName ?? payload.documentId, 'delete')
-        }
-        return ok({ success, documentId: payload.documentId })
+        const deletion = await deleteKnowledgeDocument(payload.documentId, 'delete')
+        return ok(deletion)
       } catch (error) {
         const msg = error instanceof Error ? error.message : 'Unknown error'
         return fail('DELETE_DOCUMENT_FAILED', msg)

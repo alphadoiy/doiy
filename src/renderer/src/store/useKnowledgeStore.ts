@@ -43,6 +43,7 @@ export interface KnowledgeState {
   wikiFiles: WikiFileEntry[];
   pipelineStatusMap: Record<string, DocumentPipelineSnapshot>;
   pendingUploadByDocumentId: Record<string, true>;
+  wikiCleanupRetryContext: { sourceId: string; sourceName: string; reason?: string } | null;
   // ui
   viewMode: ViewMode;
   searchQuery: string;
@@ -61,6 +62,7 @@ export const useKnowledgeStore = create<KnowledgeState>(() => ({
   wikiFiles: [],
   pipelineStatusMap: {},
   pendingUploadByDocumentId: {},
+  wikiCleanupRetryContext: null,
   viewMode: "grid",
   searchQuery: "",
   isLoading: false,

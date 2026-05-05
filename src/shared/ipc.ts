@@ -202,7 +202,18 @@ export type WikiFileReadResult = { file: WikiFileEntry; content: string }
 export type WikiFileSaveResult = { file: WikiFileEntry }
 export type DocumentResult = { document: Document }
 export type DocumentsResult = { documents: Document[] }
-export type DocumentDeleteResult = { success: boolean; documentId: string }
+export type WikiCleanupScheduleResult = {
+  required: boolean
+  queued: boolean
+  jobId?: string
+  sourceId?: string
+  sourceName?: string
+}
+export type DocumentDeleteResult = {
+  success: boolean
+  documentId: string
+  wikiCleanup?: WikiCleanupScheduleResult
+}
 export type DocumentContentResult = { content: ArrayBuffer | string; mimeType: string; document: Document }
 export type TwitterImportPrepareResult = { supported: boolean; reason?: string }
 export type OpenWebDocumentResult = { documentId: string; url: string }
@@ -237,6 +248,8 @@ export type NoteDeleteResult = {
   noteId: string
   /** Knowledge-base documents (imported from this note) removed during delete */
   deletedKnowledgeDocumentIds: string[]
+  /** Wiki cleanup scheduling status keyed by deleted knowledge document id */
+  wikiCleanupByDocumentId?: Record<string, WikiCleanupScheduleResult>
 }
 
 export type AnnotationStatus = 'attached' | 'relocated' | 'orphaned' | 'resolved'

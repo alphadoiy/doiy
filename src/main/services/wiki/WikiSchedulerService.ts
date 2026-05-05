@@ -57,7 +57,7 @@ export async function scheduleWikiCompileForSource(sourceId: string, trigger: st
   }, 'wiki compile scheduled')
 }
 
-export async function scheduleWikiCleanupForSource(sourceId: string, sourceName: string, trigger: string): Promise<void> {
+export async function scheduleWikiCleanupForSource(sourceId: string, sourceName: string, trigger: string): Promise<string> {
   const normalizedTrigger = trigger.trim() || 'unknown'
   const normalizedName = sourceName.trim() || sourceId
   const { getAgentOrchestrator } = await import('../agent')
@@ -79,4 +79,6 @@ export async function scheduleWikiCleanupForSource(sourceId: string, sourceName:
     jobId: job.id,
     status: 'queued',
   }, 'wiki cleanup scheduled')
+
+  return job.id
 }

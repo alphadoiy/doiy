@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import type { IpcResponse, Note } from '@/shared/ipc'
 import { getLogger } from '../lib/logger'
 import { useKnowledgeStore } from './useKnowledgeStore'
+import { useKnowledgeActionsStore } from './useKnowledgeActionsStore'
 export type { Note } from '@/shared/ipc'
 
 const logger = getLogger('notes.store')
@@ -223,8 +224,14 @@ export const useNotesStore = create<NotesState & NotesActions>((set, get) => ({
     try {
       const result = await window.workbench?.deleteNote(id)
       if (result?.ok) {
-        const { noteId, deletedKnowledgeDocumentIds } = result.data
+        const { noteId, deletedKnowledgeDocumentIds, wikiCleanupByDocumentId } = result.data
         logger.info({ id: noteId, deletedKnowledgeCount: deletedKnowledgeDocumentIds.length }, 'deleteNote ok')
+        if (wikiCleanupByDocumentId) {
+          const trackWikiCleanupScheduleResult = useKnowledgeActionsStore.getState().trackWikiCleanupScheduleResult
+          for (const [documentId, cleanup] of Object.entries(wikiCleanupByDocumentId)) {
+            trackWikiCleanupScheduleResult(cleanup, documentId)
+          }
+        }
         if (deletedKnowledgeDocumentIds.length > 0) {
           const remove = new Set(deletedKnowledgeDocumentIds)
           useKnowledgeStore.setState((s) => ({
