@@ -18,6 +18,9 @@ export class AgentIdempotencyRepository {
     db.prepare(`
       INSERT INTO agent_job_idempotency (idempotency_key, job_id, created_at)
       VALUES (?, ?, ?)
+      ON CONFLICT(idempotency_key) DO UPDATE SET
+        job_id = excluded.job_id,
+        created_at = excluded.created_at
     `).run(idempotencyKey, jobId, Date.now())
   }
 }

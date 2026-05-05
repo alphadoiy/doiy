@@ -191,10 +191,13 @@ export class AgentOrchestrator {
       if (existingJobId) {
         const job = this.queue.get(existingJobId) ?? this.jobRepo.getById(existingJobId)
         if (job) {
-          if (!this.queue.get(job.id)) {
-            this.queue.restore(job, { enqueue: job.status === 'queued', emit: false })
+          const shouldReuse = job.status !== 'failed' && job.status !== 'cancelled'
+          if (shouldReuse) {
+            if (!this.queue.get(job.id)) {
+              this.queue.restore(job, { enqueue: job.status === 'queued', emit: false })
+            }
+            return { job, deduped: true }
           }
-          return { job, deduped: true }
         }
       }
     }
