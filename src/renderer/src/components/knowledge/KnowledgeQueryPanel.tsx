@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import ReactMarkdown from "react-markdown";
 import RichInput from "../ui/RichInput";
 import HypotrochoidLoader from "../ui/HypotrochoidLoader";
+import ModeSelector from "../chat/ModeSelector";
 import { createChatMarkdownComponents } from "../chat/chat-markdown";
 import { wikiRemarkPlugins } from "../markdown/wiki-links";
 import { useKnowledgeActionsStore } from "../../store/useKnowledgeActionsStore";
@@ -276,6 +277,7 @@ export default function KnowledgeQueryPanel() {
             onTextChange={setDraft}
             replaceTextRequest={replaceRequest}
             className={messages.length > 0 && panelExpanded ? "rounded-b-xl" : "rounded-xl"}
+            toolbarLeft={<ModeSelector />}
             toolbarRight={(
               <button
                 type="button"

@@ -442,6 +442,7 @@ export type AgentTaskType =
   | 'verification'
   | 'rebuild_index'
   | 'wiki_compile'
+  | 'wiki_cleanup'
   | 'wiki_persist_insight'
 
 export type AgentTaskStatus =
@@ -541,6 +542,8 @@ export type StartAgentQueryStreamInput = {
   question: string
   contextDocumentIds?: string[]
   mode?: 'global' | 'focused'
+  pipelineMode?: ChatPipelineMode
+  wikiWriteback?: boolean
   idempotencyKey?: string
   clientViewId?: string
 }

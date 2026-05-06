@@ -14,6 +14,7 @@ import type {
 import { useKnowledgeStore, type DocumentPipelineSnapshot, type ViewMode } from "./useKnowledgeStore";
 import { useTabStore } from "./useTabStore";
 import { useKnowledgeQueryStore } from "./useKnowledgeQueryStore";
+import { useChatStore } from "./useChatStore";
 import { createDocumentFromNoteAndRefresh } from "./knowledgeDocumentActions";
 import { getLogger } from "../lib/logger";
 
@@ -800,15 +801,11 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
     const trimmed = text.trim();
     if (!trimmed) return;
 
-    const { currentFolderId, documents } = useKnowledgeStore.getState();
-
-    const contextDocumentIds = currentFolderId && !isWikiSpecialFolder(currentFolderId)
-      ? documents.map((document) => document.id)
-      : undefined;
+    const { pipelineMode, wikiWritebackEnabled } = useChatStore.getState();
 
     void useKnowledgeQueryStore.getState().submitPrompt(trimmed, {
-      contextDocumentIds,
-      mode: contextDocumentIds && contextDocumentIds.length > 0 ? "focused" : "global",
+      pipelineMode,
+      wikiWriteback: pipelineMode === "wiki" ? wikiWritebackEnabled : undefined,
     });
   },
 

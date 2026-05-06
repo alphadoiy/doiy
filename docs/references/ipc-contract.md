@@ -1,7 +1,7 @@
 # IPC Contract（当前实现）
 
-版本：v0.15  
-更新时间：2026-05-01
+版本：v0.16  
+更新时间：2026-05-06
 
 ## 通用约定
 
@@ -1616,6 +1616,8 @@ const dispose = window.workbench.onAgentTaskStatusChanged((payload) => {
   question: string
   contextDocumentIds?: string[]
   mode?: 'global' | 'focused'
+  pipelineMode?: 'default' | 'knowledge' | 'wiki'
+  wikiWriteback?: boolean
   idempotencyKey?: string
   clientViewId?: string
 }
@@ -1629,6 +1631,9 @@ IpcResponse<{
 ```
 - 语义：
   - 校验输入并创建流式 query 对应的 `AgentJob` 与 `streamId`
+  - 当 `pipelineMode` 传入时，查询链路与聊天页保持一致（`default/knowledge/wiki`）
+  - 当 `pipelineMode` 传入时，`mode/contextDocumentIds` 将被忽略（保留仅用于兼容旧调用）
+  - `wikiWriteback` 仅在 `pipelineMode='wiki'` 时生效
   - 首次调用仅返回启动结果，真正的流式内容通过 `agent:query-stream-event` 推送
   - `streamId` 是流式事件的最小归属单位
 

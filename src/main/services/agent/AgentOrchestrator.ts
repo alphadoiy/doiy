@@ -8,8 +8,9 @@ import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/
 import { appendLogLine, finishRun, markRunningRunsInterrupted, startRun } from './AgentRunLogger'
 import { AgentIdempotencyRepository } from './repository/AgentIdempotencyRepository'
 import { AgentJobRepository } from './repository/AgentJobRepository'
-import { WikiCompilerService } from '../wiki'
+import { WikiCompilerService } from '../wiki/WikiCompilerService'
 import { getLogger } from '../logging/LoggerService'
+import { executePipelineQueryTask } from './queryTaskPipelineExecutor'
 import type {
   AgentJob,
   AgentQueryRequest,
@@ -139,6 +140,7 @@ function normalizeWikiCleanupPayload(payload: Record<string, unknown>): {
 }
 
 export class AgentOrchestrator {
+  private readonly app: App
   private readonly queue: AgentJobQueue
   private readonly queryEngine: AgentQueryEngine
   private readonly ingestPipeline: IngestPipelineService
@@ -150,6 +152,7 @@ export class AgentOrchestrator {
   private readonly wikiCompiler: WikiCompilerService
 
   constructor(app: App, queue: AgentJobQueue, queryEngine: AgentQueryEngine, ingestPipeline: IngestPipelineService) {
+    this.app = app
     this.queue = queue
     this.queryEngine = queryEngine
     this.ingestPipeline = ingestPipeline
@@ -384,6 +387,17 @@ export class AgentOrchestrator {
   ): Promise<Record<string, unknown>> {
     switch (taskType) {
       case 'query': {
+        const pipelineResult = await executePipelineQueryTask({
+          app: this.app,
+          payload,
+          runId,
+          abortSignal,
+          onEvent,
+        })
+        if (pipelineResult) {
+          return pipelineResult as unknown as Record<string, unknown>
+        }
+
         const request: AgentQueryRequest = {
           question: String(payload.question ?? ''),
           contextDocumentIds: Array.isArray(payload.contextDocumentIds)

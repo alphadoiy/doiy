@@ -1,7 +1,7 @@
 import type { IpcMain, WebContents } from 'electron'
 import { BrowserWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
-import type { AgentStreamEvent, IpcError } from '@/shared/ipc'
+import type { AgentStreamEvent, IpcError, StartAgentQueryStreamInput } from '@/shared/ipc'
 import { IPC_CHANNELS } from '../channels'
 import { fail, ok } from '../response'
 import { getAgentOrchestrator, getAgentScheduler } from '../../services/agent'
@@ -22,13 +22,7 @@ interface CancelJobPayload {
   jobId: string
 }
 
-interface QueryStreamPayload {
-  question?: string
-  contextDocumentIds?: string[]
-  mode?: 'global' | 'focused'
-  idempotencyKey?: string
-  clientViewId?: string
-}
+type QueryStreamPayload = StartAgentQueryStreamInput
 
 interface CancelQueryStreamPayload {
   streamId: string
@@ -326,6 +320,8 @@ export function registerAgentHandlers(ipcMain: IpcMain): void {
           question,
           contextDocumentIds: payload?.contextDocumentIds,
           mode: payload?.mode,
+          pipelineMode: payload?.pipelineMode,
+          wikiWriteback: payload?.wikiWriteback,
         },
         idempotencyKey: payload?.idempotencyKey,
       })

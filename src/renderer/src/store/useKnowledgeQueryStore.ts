@@ -1,5 +1,10 @@
 import { create } from "zustand";
-import type { AgentCitation, AgentStreamEvent, AgentStreamEventPayloadMap } from "@/shared/ipc";
+import type {
+  AgentCitation,
+  AgentStreamEvent,
+  AgentStreamEventPayloadMap,
+  ChatPipelineMode,
+} from "@/shared/ipc";
 
 type KnowledgeQueryTool = {
   toolCallId: string;
@@ -37,6 +42,8 @@ interface KnowledgeQueryActions {
     options?: {
       contextDocumentIds?: string[];
       mode?: "global" | "focused";
+      pipelineMode?: ChatPipelineMode;
+      wikiWriteback?: boolean;
     },
   ) => Promise<void>;
 }
@@ -310,6 +317,8 @@ export const useKnowledgeQueryStore = create<KnowledgeQueryState & KnowledgeQuer
         question: trimmed,
         contextDocumentIds: options?.contextDocumentIds,
         mode: options?.mode,
+        pipelineMode: options?.pipelineMode,
+        wikiWriteback: options?.wikiWriteback,
         clientViewId,
       });
 
