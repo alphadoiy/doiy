@@ -108,7 +108,7 @@ export default function NoteViewer({ content, citationFocus, onCitationFocusCons
 
   return (
     <div ref={rootRef} className="flex-1 overflow-y-auto">
-      <div className="max-w-4xl mx-auto py-8 px-6">
+      <div className="notes-editor-page">
         {parseResult.ok ? (
           <div ref={editorHostRef} />
         ) : (

@@ -5,6 +5,7 @@ import type {
   RuntimeStatusChangedPayload,
   RuntimeStatusSnapshot,
 } from '@/shared/ipc'
+import { getCaughtErrorMessage, getErrorMessage } from './apiResult'
 
 interface RuntimeStoreState {
   runtimes: RuntimeStatusSnapshot[]
@@ -23,11 +24,6 @@ interface RuntimeStoreActions {
   provisionRuntime: (runtimeId: string, options: RuntimeProvisionOptions) => Promise<boolean>
   subscribeRuntimeStatus: () => () => void
   applyRuntimeStatusChanged: (payload: RuntimeStatusChangedPayload) => void
-}
-
-function getErrorMessage(error: { message: string } | string | null | undefined, fallback: string): string {
-  if (!error) return fallback
-  return typeof error === 'string' ? error : error.message
 }
 
 function upsertRuntime(list: RuntimeStatusSnapshot[], runtime: RuntimeStatusSnapshot): RuntimeStatusSnapshot[] {
@@ -70,7 +66,7 @@ export const useRuntimeStore = create<RuntimeStoreState & RuntimeStoreActions>((
     } catch (error) {
       set({
         isLoading: false,
-        error: error instanceof Error ? error.message : '加载 Runtime 状态失败',
+        error: getCaughtErrorMessage(error, '加载 Runtime 状态失败'),
       })
     }
   },
@@ -93,7 +89,7 @@ export const useRuntimeStore = create<RuntimeStoreState & RuntimeStoreActions>((
       }))
       return true
     } catch (error) {
-      set({ error: error instanceof Error ? error.message : 'Runtime 探测失败' })
+      set({ error: getCaughtErrorMessage(error, 'Runtime 探测失败') })
       return false
     }
   },
@@ -119,7 +115,7 @@ export const useRuntimeStore = create<RuntimeStoreState & RuntimeStoreActions>((
 
       return result.data.health
     } catch (error) {
-      set({ error: error instanceof Error ? error.message : 'Runtime 健康检查失败' })
+      set({ error: getCaughtErrorMessage(error, 'Runtime 健康检查失败') })
       return null
     }
   },
@@ -147,7 +143,7 @@ export const useRuntimeStore = create<RuntimeStoreState & RuntimeStoreActions>((
     } catch (error) {
       set({
         isProvisioning: false,
-        provisionError: error instanceof Error ? error.message : 'Runtime Provision 失败',
+        provisionError: getCaughtErrorMessage(error, 'Runtime Provision 失败'),
       })
       return false
     }

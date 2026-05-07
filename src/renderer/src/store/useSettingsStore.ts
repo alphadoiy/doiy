@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import type { EmbeddingSettings, ProviderSettings, SettingsChangedPayload } from '@/shared/ipc'
+import { getCaughtErrorMessage, getErrorMessage } from './apiResult'
 
 let releaseSettingsChangedSubscription: (() => void) | null = null
 
@@ -31,11 +32,6 @@ interface SettingsActions {
   setEmbeddingTokenInput: (value: string) => void
   setEmbeddingDimensions: (value: string) => void
   save: () => Promise<boolean>
-}
-
-function getErrorMessage(error: { message: string } | string | null | undefined, fallback: string): string {
-  if (!error) return fallback
-  return typeof error === 'string' ? error : error.message
 }
 
 function applyProviderSettings(set: (partial: Partial<SettingsState & SettingsActions>) => void, settings: ProviderSettings): void {
@@ -116,7 +112,7 @@ export const useSettingsStore = create<SettingsState & SettingsActions>((set, ge
 
       set({ tokenInput: '', embeddingTokenInput: '', isLoading: false, error: null })
     } catch (error) {
-      set({ isLoading: false, error: error instanceof Error ? error.message : '加载设置失败' })
+      set({ isLoading: false, error: getCaughtErrorMessage(error, '加载设置失败') })
     }
   },
 
@@ -188,7 +184,7 @@ export const useSettingsStore = create<SettingsState & SettingsActions>((set, ge
       })
       return true
     } catch (error) {
-      set({ isSaving: false, error: error instanceof Error ? error.message : '保存设置失败' })
+      set({ isSaving: false, error: getCaughtErrorMessage(error, '保存设置失败') })
       return false
     }
   },

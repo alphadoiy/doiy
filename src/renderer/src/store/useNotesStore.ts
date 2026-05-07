@@ -3,11 +3,10 @@ import type { IpcResponse, Note } from '@/shared/ipc'
 import { getLogger } from '../lib/logger'
 import { useKnowledgeStore } from './useKnowledgeStore'
 import { useKnowledgeActionsStore } from './useKnowledgeActionsStore'
+import { getErrorMessage } from './apiResult'
 export type { Note } from '@/shared/ipc'
 
 const logger = getLogger('notes.store')
-
-type NotesStoreError = { message: string }
 
 interface NotesState {
   notes: Note[]
@@ -35,11 +34,6 @@ export interface NotesStoreSnapshot {
   currentNoteId: string | null
   currentNote: Note | null
   persistedNote: Note | null
-}
-
-function getErrorMessage(error: string | NotesStoreError | null | undefined, fallback: string): string {
-  if (!error) return fallback
-  return typeof error === 'string' ? error : error.message
 }
 
 export function getNotesStateSnapshot(): NotesStoreSnapshot {

@@ -10,6 +10,7 @@ import { FtsSearchService } from './FtsSearchService'
 import { RetrievalRepository } from './RetrievalRepository'
 import { RerankService } from './RerankService'
 import { VectorSearchService } from './VectorSearchService'
+import { startAgentJob } from '../agent/AgentJobStarter'
 import type { IngestTrigger } from './types'
 
 let repository: RetrievalRepository | null = null
@@ -116,11 +117,10 @@ export async function scheduleDocumentIngest(documentId: string, trigger: Ingest
     prefetchSkipped: !shouldPrefetchVersion,
     indexedVersion: current?.indexedVersion,
   }, 'ingest scheduled')
-  const { getAgentOrchestrator } = await import('../agent')
   const idempotencyKey = targetContentVersion
     ? `ingest:${documentId}:${targetContentVersion}`
     : undefined
-  getAgentOrchestrator().startJob({
+  startAgentJob({
     taskType: 'ingest',
     payload: {
       documentId,

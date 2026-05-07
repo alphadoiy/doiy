@@ -11,6 +11,7 @@ import type { Document, SupportedFileType, TwitterImportPrepareResult, OpenWebDo
 import { getFolderById } from './FolderService'
 import { addToQueue as addThumbnailToQueue, deleteThumbnail } from '../thumbnail'
 import { getNote } from '../notes'
+import { extractFirstAbsoluteUrl, isTwitterUrl, makeWebDocumentNameFromUrl } from '../web/urlUtils'
 
 export type { Document } from '@/shared/ipc'
 
@@ -28,40 +29,6 @@ interface DocumentRow {
 }
 
 // ── Queries ───────────────────────────────────────────────────────────────────
-
-function isTwitterUrl(rawUrl: string): boolean {
-  try {
-    const { hostname } = new URL(rawUrl)
-    const host = hostname.toLowerCase()
-    return host === 'twitter.com' || host === 'www.twitter.com' || host === 'x.com' || host === 'www.x.com'
-  } catch {
-    return false
-  }
-}
-
-function sanitizeFileName(input: string): string {
-  const trimmed = input.trim()
-  if (!trimmed) return '网页内容'
-  return trimmed.replace(/[\\/:*?"<>|]+/g, '_')
-}
-
-function makeWebDocumentNameFromUrl(rawUrl: string): string {
-  try {
-    const parsed = new URL(rawUrl)
-    const host = parsed.hostname.replace(/^www\./, '')
-    const pathname = parsed.pathname && parsed.pathname !== '/' ? parsed.pathname : ''
-    const base = `${host}${pathname}`.replace(/\/+/g, '_')
-    const name = sanitizeFileName(base || '网页内容')
-    return name.endsWith('.md') ? name : `${name}.md`
-  } catch {
-    return '网页内容.md'
-  }
-}
-
-function extractFirstAbsoluteUrl(content: string): string | null {
-  const match = content.match(/https?:\/\/[^\s)]+/)
-  return match?.[0] ?? null
-}
 
 function extractWebDocumentUrl(document: Document): string {
   const filePath = getDocumentFilePath(document)

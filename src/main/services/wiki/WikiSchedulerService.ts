@@ -1,4 +1,5 @@
 import { getLogger } from '../logging/LoggerService'
+import { startAgentJobWithMeta } from '../agent/AgentJobStarter'
 import { type WikiSourceSnapshot, WikiSourceService, toWikiSourceSnapshot } from './WikiSourceService'
 
 const logger = getLogger('wiki.compile')
@@ -33,9 +34,7 @@ export async function scheduleWikiCompileForSource(sourceId: string, trigger: st
     ? `wiki_compile:${sourceId}:${contentHash}`
     : undefined
 
-  const { getAgentOrchestrator } = await import('../agent')
-  const orchestrator = getAgentOrchestrator()
-  const { job, deduped } = orchestrator.startJobWithMeta({
+  const { job, deduped } = startAgentJobWithMeta({
     taskType: 'wiki_compile',
     payload: {
       sourceId,
@@ -60,9 +59,7 @@ export async function scheduleWikiCompileForSource(sourceId: string, trigger: st
 export async function scheduleWikiCleanupForSource(sourceId: string, sourceName: string, trigger: string): Promise<string> {
   const normalizedTrigger = trigger.trim() || 'unknown'
   const normalizedName = sourceName.trim() || sourceId
-  const { getAgentOrchestrator } = await import('../agent')
-  const orchestrator = getAgentOrchestrator()
-  const { job } = orchestrator.startJobWithMeta({
+  const { job } = startAgentJobWithMeta({
     taskType: 'wiki_cleanup',
     payload: {
       sourceId,

@@ -2,12 +2,8 @@ import { readDocumentContent } from '../../knowledge'
 import { BaseParser } from './BaseParser'
 import { WebTrafilaturaParser } from './WebTrafilaturaParser'
 import { WebMarkdownNegotiationParser } from './WebMarkdownNegotiationParser'
+import { extractFirstAbsoluteUrl } from '../../web/urlUtils'
 import type { ParseInput, ParserExtractedData } from '../types'
-
-function extractFirstAbsoluteUrl(content: string): string | null {
-  const match = content.match(/https?:\/\/[^\s)]+/)
-  return match?.[0] ?? null
-}
 
 function isPlaceholder(content: string): boolean {
   return content.includes('当前版本仅保存链接占位内容')

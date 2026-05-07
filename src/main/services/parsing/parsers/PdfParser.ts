@@ -1,9 +1,7 @@
-import fs from 'node:fs'
-import path from 'node:path'
 import { createHash } from 'node:crypto'
-import { pathToFileURL } from 'node:url'
 import { getDocumentFilePath } from '../../knowledge'
 import { getLogger } from '../../logging/LoggerService'
+import { loadPdfDocumentFromFile } from '../../pdf/PdfDocumentLoader'
 import { normalizeText } from '../normalizers/TextNormalizer'
 import { BaseParser } from './BaseParser'
 import type { ParseInput, ParserExtractedData } from '../types'
@@ -26,20 +24,7 @@ export class PdfParser extends BaseParser {
     const sourcePath = getDocumentFilePath(input.document)
     logger.info({ documentId: input.document.id, sourcePath }, 'pdf text extraction started')
 
-    const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs')
-    const data = new Uint8Array(fs.readFileSync(sourcePath))
-    const standardFontsDir = path.join(process.cwd(), 'node_modules/pdfjs-dist/standard_fonts')
-    const standardFontDataUrl = fs.existsSync(standardFontsDir)
-      ? `${pathToFileURL(standardFontsDir).href}/`
-      : undefined
-
-    const loadingTask = pdfjsLib.getDocument({
-      data,
-      useSystemFonts: true,
-      ...(standardFontDataUrl ? { standardFontDataUrl } : {}),
-    })
-
-    const pdfDoc = await loadingTask.promise
+    const pdfDoc = await loadPdfDocumentFromFile(sourcePath)
     logger.info({ documentId: input.document.id, pageCount: pdfDoc.numPages }, 'pdf opened')
 
     const regions: RegionText[] = []

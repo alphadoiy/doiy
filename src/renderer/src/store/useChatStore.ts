@@ -10,6 +10,7 @@ import type {
 } from '@/shared/ipc'
 import { useTabStore } from './useTabStore'
 import { getLogger } from '../lib/logger'
+import { getCaughtErrorMessage, getErrorMessage } from './apiResult'
 
 const logger = getLogger('chat.store')
 let releaseSettingsChangedSubscription: (() => void) | null = null
@@ -65,11 +66,6 @@ interface ChatActions {
   setWikiWritebackEnabled: (enabled: boolean) => void
   applyChatStreamEvent: (event: ChatStreamEvent) => void
   subscribeChatStream: (handler?: (event: ChatStreamEvent) => void) => () => void
-}
-
-function getErrorMessage(error: { message: string } | string | null | undefined, fallback: string): string {
-  if (!error) return fallback
-  return typeof error === 'string' ? error : error.message
 }
 
 function mergeMessage(list: ChatMessage[], message: ChatMessage): ChatMessage[] {
@@ -391,7 +387,7 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       } catch (error) {
         set({
           isLoadingSessions: false,
-          error: error instanceof Error ? error.message : '加载会话失败',
+          error: getCaughtErrorMessage(error, '加载会话失败'),
         })
       }
     },
@@ -419,7 +415,7 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       } catch (error) {
         set({
           isLoadingMessages: false,
-          error: error instanceof Error ? error.message : '加载消息失败',
+          error: getCaughtErrorMessage(error, '加载消息失败'),
         })
       }
     },

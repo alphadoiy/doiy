@@ -1,6 +1,5 @@
 import path from 'node:path'
 import fs from 'node:fs'
-import { pathToFileURL } from 'node:url'
 import { createCanvas, GlobalFonts } from '@napi-rs/canvas'
 import sharp from 'sharp'
 import { BrowserWindow } from 'electron'
@@ -10,6 +9,8 @@ import { getDatabase } from '../database'
 import { getFullFilePath, type SupportedFileType } from '../files'
 import { notifyDocumentPipelineChanged } from '../knowledge/DocumentPipelineService'
 import { getNote } from '../notes'
+import { extractFirstAbsoluteUrl, normalizeHttpUrl } from '../web/urlUtils'
+import { loadPdfDocumentFromFile } from '../pdf/PdfDocumentLoader'
 
 import { THUMBNAIL_CONFIG } from '@/shared/config'
 
@@ -188,11 +189,6 @@ async function generateThumbnailByType(sourcePath: string, fileType: SupportedFi
   }
 }
 
-function extractFirstAbsoluteUrl(content: string): string | null {
-  const match = content.match(/https?:\/\/[^\s)]+/)
-  return match?.[0] ?? null
-}
-
 function delay(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms)
@@ -222,10 +218,7 @@ async function generateWebThumbnail(mdPath: string, outputPath: string): Promise
     throw new Error('WEB_DOCUMENT_URL_NOT_FOUND')
   }
 
-  const url = new URL(rawUrl)
-  if (url.protocol !== 'http:' && url.protocol !== 'https:') {
-    throw new Error(`Unsupported web url protocol: ${url.protocol}`)
-  }
+  const url = new URL(normalizeHttpUrl(rawUrl))
 
   const win = new BrowserWindow({
     show: false,
@@ -416,21 +409,7 @@ async function detectWebLoadingState(win: BrowserWindow): Promise<boolean> {
 
 async function generatePdfThumbnail(pdfPath: string, outputPath: string): Promise<void> {
   try {
-    // 动态导入以避免在主进程启动时加载 pdfjs-dist。
-    // legacy build 会在 Node 环境下自动使用其内置的 canvas/node 适配逻辑。
-    const pdfjsLib = await import('pdfjs-dist/legacy/build/pdf.mjs')
-
-    const data = new Uint8Array(fs.readFileSync(pdfPath))
-    const standardFontsPath = path.join(process.cwd(), 'node_modules/pdfjs-dist/standard_fonts')
-    const standardFontDataUrl = fs.existsSync(standardFontsPath)
-      ? `${pathToFileURL(standardFontsPath).href}/`
-      : undefined
-    const loadingTask = pdfjsLib.getDocument({
-      data,
-      useSystemFonts: true,
-      ...(standardFontDataUrl ? { standardFontDataUrl } : {})
-    })
-    const pdfDoc = await loadingTask.promise
+    const pdfDoc = await loadPdfDocumentFromFile(pdfPath)
     const page = await pdfDoc.getPage(1)
     const targetWidth = 800
     const viewport = page.getViewport({ scale: 1 })

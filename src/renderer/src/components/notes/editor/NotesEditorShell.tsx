@@ -544,7 +544,7 @@ export function NotesEditorShell({
     <ProseMirrorEditorProvider value={contextValue}>
       {toolbar}
       <div className="flex-1 overflow-y-auto relative">
-        <div className="max-w-4xl mx-auto py-8 px-6">
+        <div className="notes-editor-page">
           {displayError ? (
             <div className="mb-4 rounded-lg border border-[var(--kb-danger-fg)]/25 bg-[var(--kb-danger-bg)] p-3 text-sm text-[var(--kb-danger-fg)]">
               当前笔记内容无法在 ProseMirror 编辑器中打开：{displayError}

@@ -103,7 +103,7 @@ export default function MarkdownEditorShell({
 
   return (
     <div className="flex-1 overflow-y-auto relative">
-      <div className="max-w-4xl mx-auto py-8 px-6">
+      <div className="notes-editor-page">
         <div ref={contentRef} />
       </div>
     </div>
