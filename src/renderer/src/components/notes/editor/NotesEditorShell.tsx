@@ -554,10 +554,10 @@ export function NotesEditorShell({
         </div>
       </div>
       <AnimatePresence>
-        <AiClarifyCard />
-        <AiProgressBar />
-        <AiEditBar />
-        <AiDiffReviewBar />
+        <AiClarifyCard key="ai-clarify-card" />
+        <AiProgressBar key="ai-progress-bar" />
+        <AiEditBar key="ai-edit-bar" />
+        <AiDiffReviewBar key="ai-diff-review-bar" />
       </AnimatePresence>
     </ProseMirrorEditorProvider>
   )

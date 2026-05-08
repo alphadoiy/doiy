@@ -197,7 +197,7 @@ export default function NotesToolbar() {
           title="代码语言"
         >
           {CODE_LANGUAGE_OPTIONS.map((option) => (
-            <option key={option.value} value={option.value}>{option.label}</option>
+            <option key={option.value || 'plain-text'} value={option.value}>{option.label}</option>
           ))}
         </select>
       ) : null}
