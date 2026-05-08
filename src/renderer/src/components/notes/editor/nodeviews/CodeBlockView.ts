@@ -92,8 +92,9 @@ export class CodeBlockView implements NodeView {
   }
 
   ignoreMutation(mutation: { type: string; target: Node }): boolean {
-    if (!this.contentDOM.contains(mutation.target)) return true
-    return false
+    if (this.contentDOM.contains(mutation.target)) return false
+    if (mutation.target === this.dom) return false
+    return true
   }
 
   stopEvent(event: Event): boolean {
