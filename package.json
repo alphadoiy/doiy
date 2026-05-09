@@ -9,6 +9,9 @@
     "dev": "electron-vite dev",
     "dev:watch": "electron-vite dev -- -w",
     "build": "electron-vite build",
+    "ai-edit:eval": "tsx evals/ai-edit/src/runner.ts",
+    "ai-edit:eval:guards": "tsx evals/ai-edit/src/tool-guards.ts",
+    "ai-edit:eval:typecheck": "tsc --noEmit -p evals/ai-edit/tsconfig.json",
     "typecheck": "tsc --noEmit",
     "start": "electron-vite preview"
   },

@@ -1,30 +1,28 @@
 import { Type } from '@mariozechner/pi-ai'
 import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
-import type { AiEditClarifyRequest, AiEditClarifyResponse, PlanStep, PlanStepStatus } from '@/shared/ipc'
+import type {
+  AiEditPlan,
+  PlanStep,
+  PlanStepStatus,
+} from '@/shared/ipc'
 import { getLogger } from '../../logging/LoggerService'
+import type {
+  DiffSummary,
+  DocEditContext,
+  DocVerificationResult,
+  LocatedRange,
+  PatchAnchor,
+  PatchOperation,
+} from './docEditTypes'
+import { patchMatchesPlanScope } from './docEditPolicy'
 
 const logger = getLogger('ai-edit.tools')
-
-export interface DocEditContext {
-  workingMarkdown: string
-  editLog: Array<{ tool: string; description?: string; timestamp: number }>
-  hasReadDoc: boolean
-  hasPlan: boolean
-  planIntent: 'add' | 'modify' | 'rewrite' | null
-  planSteps: PlanStep[]
-  editRound: number
-  userCommand: string
-  emitPlanCreated: (steps: PlanStep[]) => void
-  emitPlanStepUpdate: (stepIndex: number, status: PlanStepStatus) => void
-  emitReviewDraft: (draftMarkdown: string) => void
-  requestClarification: (req: AiEditClarifyRequest) => Promise<AiEditClarifyResponse>
-  sessionPreferences: Map<string, string>
-}
 
 const MAX_EDIT_ROUNDS = 5
 const MIN_SEARCH_LENGTH = 10
 const REWRITE_CONFIRM_THRESHOLD = 200
 const SEARCH_SNIPPET_MAX = 80
+const INSPECT_CONTEXT_LINES = 4
 const REWRITE_KEYWORDS = ['重写', '重做', '从头再来', '全部替换', 'rewrite', 'redo', 'start over'] as const
 
 function addLineNumbers(text: string): string {
@@ -32,6 +30,150 @@ function addLineNumbers(text: string): string {
     .split('\n')
     .map((line, i) => `${i + 1}| ${line}`)
     .join('\n')
+}
+
+function getLines(text: string): string[] {
+  return text.split('\n')
+}
+
+function offsetForLine(text: string, line: number): number {
+  const safeLine = Math.max(1, Math.floor(line))
+  const lines = getLines(text)
+  let offset = 0
+  for (let i = 0; i < Math.min(safeLine - 1, lines.length); i += 1) {
+    offset += lines[i].length + 1
+  }
+  return offset
+}
+
+function lineForOffset(text: string, offset: number): number {
+  return text.slice(0, Math.max(0, offset)).split('\n').length
+}
+
+function previewRange(text: string, start: number, end: number): string {
+  return text.slice(start, end).slice(0, 300)
+}
+
+function parseOutline(text: string): Array<{ level: number; title: string; line: number; anchor: string }> {
+  return getLines(text)
+    .map((line, index) => {
+      const match = /^(#{1,6})\s+(.+?)\s*$/.exec(line)
+      if (!match) return null
+      const title = match[2].trim()
+      return {
+        level: match[1].length,
+        title,
+        line: index + 1,
+        anchor: `${match[1]} ${title}`,
+      }
+    })
+    .filter((item): item is { level: number; title: string; line: number; anchor: string } => item !== null)
+}
+
+function locateHeadingSection(text: string, heading: string): LocatedRange | null {
+  const lines = getLines(text)
+  const normalized = heading.replace(/^#{1,6}\s+/, '').trim().toLowerCase()
+  let startLine = -1
+  let level = 0
+
+  for (let i = 0; i < lines.length; i += 1) {
+    const match = /^(#{1,6})\s+(.+?)\s*$/.exec(lines[i])
+    if (!match) continue
+    const title = match[2].trim().toLowerCase()
+    const full = `${match[1]} ${match[2].trim()}`.toLowerCase()
+    if (title === normalized || full === heading.trim().toLowerCase()) {
+      startLine = i + 1
+      level = match[1].length
+      break
+    }
+  }
+
+  if (startLine < 0) return null
+
+  let endLine = lines.length + 1
+  for (let i = startLine; i < lines.length; i += 1) {
+    const match = /^(#{1,6})\s+/.exec(lines[i])
+    if (match && match[1].length <= level) {
+      endLine = i + 1
+      break
+    }
+  }
+
+  const start = offsetForLine(text, startLine)
+  const end = endLine > lines.length ? text.length : offsetForLine(text, endLine)
+  return {
+    start,
+    end,
+    startLine,
+    endLine: Math.max(startLine, endLine - 1),
+    preview: previewRange(text, start, end),
+  }
+}
+
+function locateAnchor(text: string, anchor: PatchAnchor): LocatedRange | null {
+  if (anchor.type === 'end') {
+    const line = getLines(text).length + 1
+    return { start: text.length, end: text.length, startLine: line, endLine: line, preview: '' }
+  }
+
+  if (anchor.type === 'line' && anchor.line != null) {
+    const lines = getLines(text)
+    if (anchor.line < 1 || anchor.line > lines.length + 1) return null
+    const start = offsetForLine(text, anchor.line)
+    const end = anchor.line > lines.length ? start : start + lines[anchor.line - 1].length
+    return {
+      start,
+      end,
+      startLine: anchor.line,
+      endLine: anchor.line,
+      preview: previewRange(text, start, end),
+    }
+  }
+
+  if (anchor.type === 'heading' && anchor.value) {
+    return locateHeadingSection(text, anchor.value)
+  }
+
+  if (anchor.value) {
+    const resolution = resolveUniqueSubstring(text, anchor.value)
+    if (!resolution.ok) return null
+    return {
+      start: resolution.index,
+      end: resolution.index + anchor.value.length,
+      startLine: lineForOffset(text, resolution.index),
+      endLine: lineForOffset(text, resolution.index + anchor.value.length),
+      preview: previewRange(text, resolution.index, resolution.index + anchor.value.length),
+    }
+  }
+
+  return null
+}
+
+function buildDiffSummary(before: string, after: string): DiffSummary {
+  const beforeLines = getLines(before)
+  const afterLines = getLines(after)
+  const beforeSet = new Map<string, number>()
+  const afterSet = new Map<string, number>()
+  for (const line of beforeLines) beforeSet.set(line, (beforeSet.get(line) ?? 0) + 1)
+  for (const line of afterLines) afterSet.set(line, (afterSet.get(line) ?? 0) + 1)
+
+  let removedLines = 0
+  for (const [line, count] of beforeSet) {
+    removedLines += Math.max(0, count - (afterSet.get(line) ?? 0))
+  }
+
+  let addedLines = 0
+  for (const [line, count] of afterSet) {
+    addedLines += Math.max(0, count - (beforeSet.get(line) ?? 0))
+  }
+
+  return {
+    addedLines,
+    removedLines,
+    changed: before !== after,
+    beforeLineCount: beforeLines.length,
+    afterLineCount: afterLines.length,
+  }
 }
 
 function findFuzzyMatches(haystack: string, needle: string, maxResults = 3): string[] {
@@ -113,6 +255,15 @@ function hasRewriteKeyword(command: string): boolean {
   return REWRITE_KEYWORDS.some((kw) => lower.includes(kw))
 }
 
+function isTranslationCommand(command: string): boolean {
+  const lower = command.toLowerCase()
+  return lower.includes('翻译') || lower.includes('translate') || lower.includes('translation')
+}
+
+function planAllowsRewrite(ctx: DocEditContext): boolean {
+  return ctx.plan?.steps.some((step) => step.operation === 'rewrite') === true
+}
+
 function requireReadAndPlan(ctx: DocEditContext, toolName: string): AgentToolResult<unknown> | null {
   if (!ctx.hasReadDoc) {
     logger.warn({ tool: toolName }, 'tool blocked: doc_read not called')
@@ -129,6 +280,204 @@ function requireReadAndPlan(ctx: DocEditContext, toolName: string): AgentToolRes
     )
   }
   return null
+}
+
+function getActivePlanStep(ctx: DocEditContext): PlanStep | null {
+  return ctx.planSteps.find((step) => step.status === 'in_progress') ?? null
+}
+
+function requireActivePlanOperation(
+  ctx: DocEditContext,
+  toolName: string,
+  allowedOperations: PatchOperation[],
+): AgentToolResult<unknown> | null {
+  const activeStep = getActivePlanStep(ctx)
+  if (!activeStep) {
+    logger.warn({ tool: toolName }, 'tool blocked: no in_progress plan step')
+    return toolResult(
+      `BLOCKED: ${toolName} requires an active plan step. Call doc_plan_update(step, "in_progress") before editing.`,
+      { error: 'active_step_required', allowedOperations },
+    )
+  }
+
+  if (!activeStep.operation || !allowedOperations.includes(activeStep.operation as PatchOperation)) {
+    logger.warn({
+      tool: toolName,
+      step: activeStep.index,
+      operation: activeStep.operation,
+      allowedOperations,
+    }, 'tool blocked: active step operation mismatch')
+    return toolResult(
+      `BLOCKED: active plan step ${activeStep.index} expects operation "${activeStep.operation ?? 'unknown'}", ` +
+      `but ${toolName} can only perform ${allowedOperations.join(' or ')}. Complete or skip the current step, then activate the correct step.`,
+      {
+        error: 'active_step_operation_mismatch',
+        step: activeStep.index,
+        stepId: activeStep.id,
+        expectedOperation: activeStep.operation,
+        allowedOperations,
+      },
+    )
+  }
+
+  return null
+}
+
+function resolvePatchPlanGuard(
+  ctx: DocEditContext,
+  params: { operation: PatchOperation; step?: number; stepId?: string },
+): AgentToolResult<unknown> | null {
+  let step = params.step != null
+    ? ctx.planSteps.find((candidate) => candidate.index === params.step)
+    : null
+
+  if (params.step != null && !step) {
+    return toolResult(
+      `BLOCKED: plan step ${params.step} does not exist. Use one of: ${ctx.planSteps.map((candidate) => candidate.index).join(', ')}.`,
+      { error: 'invalid_step', step: params.step, validSteps: ctx.planSteps.map((candidate) => candidate.index) },
+    )
+  }
+
+  if (!step && params.stepId) {
+    step = ctx.planSteps.find((candidate) => candidate.id === params.stepId) ?? null
+  }
+
+  if (params.stepId && !step) {
+    return toolResult(
+      `BLOCKED: plan step id "${params.stepId}" does not exist.`,
+      { error: 'invalid_step_id', stepId: params.stepId, validStepIds: ctx.planSteps.map((candidate) => candidate.id).filter(Boolean) },
+    )
+  }
+
+  if (step && step.status !== 'in_progress') {
+    return toolResult(
+      `BLOCKED: plan step ${step.index} is "${step.status}", not "in_progress". Call doc_plan_update(${step.index}, "in_progress") first.`,
+      { error: 'step_not_in_progress', step: step.index, stepId: step.id, status: step.status },
+    )
+  }
+
+  if (!step) {
+    const activeGuard = requireActivePlanOperation(ctx, 'doc_patch', [params.operation])
+    if (activeGuard) return activeGuard
+    step = getActivePlanStep(ctx)
+  }
+
+  if (!step?.operation || step.operation !== params.operation) {
+    return toolResult(
+      `BLOCKED: patch operation "${params.operation}" does not match plan step ${step?.index ?? 'unknown'} operation "${step?.operation ?? 'unknown'}".`,
+      {
+        error: 'patch_operation_step_mismatch',
+        operation: params.operation,
+        step: step?.index,
+        stepId: step?.id,
+        expectedOperation: step?.operation,
+      },
+    )
+  }
+
+  return null
+}
+
+function isNearRange(index: number, range: LocatedRange, tolerance = 500): boolean {
+  return index >= Math.max(0, range.start - tolerance) && index <= range.end + tolerance
+}
+
+function locateExpectedTextNearAnchor(text: string, expectedText: string, range: LocatedRange): LocatedRange | null {
+  const firstIndex = text.indexOf(expectedText)
+  if (firstIndex < 0) return null
+
+  let candidateIndex = firstIndex
+  while (candidateIndex >= 0) {
+    if (isNearRange(candidateIndex, range)) {
+      return {
+        start: candidateIndex,
+        end: candidateIndex + expectedText.length,
+        startLine: lineForOffset(text, candidateIndex),
+        endLine: lineForOffset(text, candidateIndex + expectedText.length),
+        preview: previewRange(text, candidateIndex, candidateIndex + expectedText.length),
+      }
+    }
+    candidateIndex = text.indexOf(expectedText, candidateIndex + 1)
+  }
+
+  return null
+}
+
+function requirePatchWithinPlanScope(
+  ctx: DocEditContext,
+  params: { operation: PatchOperation; anchor: PatchAnchor; expectedOldText?: string },
+  located: LocatedRange | null,
+): AgentToolResult<unknown> | null {
+  const scope = ctx.plan?.scope
+  if (!scope) return null
+
+  const candidateText = [
+    params.expectedOldText,
+    params.anchor.value,
+    located?.preview,
+  ].filter((value): value is string => typeof value === 'string' && value.trim().length > 0)
+
+  if (patchMatchesPlanScope(scope, params.operation, candidateText)) return null
+
+  return toolResult(
+    `BLOCKED: patch target does not match the accepted ${scope.kind} scope anchor. Re-locate the planned target before editing.`,
+    {
+      error: 'patch_outside_plan_scope',
+      scope: scope.kind,
+      scopeAnchor: scope.anchor,
+      anchor: params.anchor,
+      targetPreview: located?.preview,
+    },
+  )
+}
+
+export function verifyWorkingDocument(ctx: DocEditContext, notes?: string): DocVerificationResult {
+  const issues: string[] = []
+  const warnings: string[] = []
+  const diff = buildDiffSummary(ctx.originalMarkdown, ctx.workingMarkdown)
+
+  if (!ctx.hasPlan || !ctx.plan) {
+    issues.push('No accepted plan exists.')
+  }
+
+  if (ctx.plan?.steps.length && !diff.changed) {
+    issues.push('Document did not change.')
+  }
+
+  const unfinishedSteps = ctx.planSteps.filter((step) => step.status === 'pending' || step.status === 'in_progress')
+  if (unfinishedSteps.length > 0) {
+    warnings.push(`Plan has unfinished steps: ${unfinishedSteps.map((step) => `step ${step.index} (${step.status})`).join(', ')}`)
+  }
+
+  const hasRewrite = ctx.plan?.steps.some((step) => step.operation === 'rewrite') === true
+  if (!hasRewrite && diff.removedLines > Math.max(8, diff.beforeLineCount * 0.35)) {
+    issues.push('Large deletion detected outside a rewrite plan.')
+  }
+
+  if (ctx.plan?.scope.kind === 'append' && diff.removedLines > 0) {
+    issues.push('Append-scoped plan removed existing lines.')
+  }
+
+  const headingBefore = parseOutline(ctx.originalMarkdown).map((h) => h.anchor)
+  const headingAfter = parseOutline(ctx.workingMarkdown).map((h) => h.anchor)
+  if (!hasRewrite) {
+    const missingHeadings = headingBefore.filter((heading) => !headingAfter.includes(heading))
+    if (missingHeadings.length > 0) {
+      issues.push(`Headings removed unexpectedly: ${missingHeadings.slice(0, 3).join(', ')}`)
+    }
+  }
+
+  const result = {
+    passed: issues.length === 0,
+    issues,
+    warnings,
+    diff,
+    checklist: ctx.plan?.verificationChecklist ?? [],
+    notes,
+  }
+  ctx.hasVerified = true
+  ctx.lastVerification = result
+  return result
 }
 
 // ─── doc_read ────────────────────────────────────────────────────────────────
@@ -154,107 +503,268 @@ export function createDocReadTool(ctx: DocEditContext): AgentTool {
   }
 }
 
+// ─── doc_outline ─────────────────────────────────────────────────────────────
+
+export function createDocOutlineTool(ctx: DocEditContext): AgentTool {
+  return {
+    name: 'doc_outline',
+    label: '文档大纲',
+    description: 'Inspect the Markdown heading outline and basic document stats. Use during planning before choosing edit scope.',
+    parameters: Type.Object({}),
+    execute: async (): Promise<AgentToolResult<unknown>> => {
+      ctx.hasReadDoc = true
+      const outline = parseOutline(ctx.workingMarkdown)
+      const lines = getLines(ctx.workingMarkdown)
+      const result = {
+        lineCount: lines.length,
+        charCount: ctx.workingMarkdown.length,
+        hasHeadings: outline.length > 0,
+        outline,
+      }
+      return toolResult(
+        `Document outline:\n${JSON.stringify(result, null, 2)}`,
+        result,
+      )
+    },
+  }
+}
+
+// ─── doc_inspect ─────────────────────────────────────────────────────────────
+
+export function createDocInspectTool(ctx: DocEditContext): AgentTool {
+  return {
+    name: 'doc_inspect',
+    label: '检查片段',
+    description: 'Inspect a targeted part of the document by line range, heading, or exact text. Prefer this over reading the whole document repeatedly.',
+    parameters: Type.Object({
+      scope: Type.Union([
+        Type.Literal('full'),
+        Type.Literal('lines'),
+        Type.Literal('heading'),
+        Type.Literal('text'),
+      ]),
+      startLine: Type.Optional(Type.Number({ minimum: 1 })),
+      endLine: Type.Optional(Type.Number({ minimum: 1 })),
+      query: Type.Optional(Type.String({ description: 'Heading title or exact text to inspect.' })),
+      contextLines: Type.Optional(Type.Number({ minimum: 0, maximum: 12 })),
+    }),
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
+      ctx.hasReadDoc = true
+      const params = rawParams as {
+        scope: 'full' | 'lines' | 'heading' | 'text'
+        startLine?: number
+        endLine?: number
+        query?: string
+        contextLines?: number
+      }
+      const lines = getLines(ctx.workingMarkdown)
+      const contextLines = Math.floor(params.contextLines ?? INSPECT_CONTEXT_LINES)
+      let startLine = 1
+      let endLine = lines.length
+
+      if (params.scope === 'lines') {
+        startLine = Math.max(1, Math.floor(params.startLine ?? 1))
+        endLine = Math.min(lines.length, Math.max(startLine, Math.floor(params.endLine ?? startLine)))
+      } else if (params.scope === 'heading' && params.query) {
+        const located = locateHeadingSection(ctx.workingMarkdown, params.query)
+        if (!located) {
+          return toolResult(`Heading not found: ${params.query}`, { error: 'heading_not_found' })
+        }
+        startLine = located.startLine
+        endLine = located.endLine
+      } else if (params.scope === 'text' && params.query) {
+        const located = locateAnchor(ctx.workingMarkdown, { type: 'text', value: params.query })
+        if (!located) {
+          return toolResult(`Text not found or ambiguous: ${params.query}`, { error: 'text_not_found_or_ambiguous' })
+        }
+        startLine = Math.max(1, located.startLine - contextLines)
+        endLine = Math.min(lines.length, located.endLine + contextLines)
+      }
+
+      const content = lines.slice(startLine - 1, endLine).join('\n')
+      const numbered = addLineNumbers(content)
+      const result = { scope: params.scope, startLine, endLine, lineCount: endLine - startLine + 1, content }
+      return toolResult(
+        `Inspection (${startLine}-${endLine}):\n\n${numbered}`,
+        result,
+      )
+    },
+  }
+}
+
 // ─── doc_plan ────────────────────────────────────────────────────────────────
 
 export function createDocPlanTool(ctx: DocEditContext): AgentTool {
   return {
     name: 'doc_plan',
     label: '编辑计划',
-    description: `Output your editing plan BEFORE making any edits. This is REQUIRED after doc_read and before any editing tool.
+    description: `Create a reviewable AiEditPlan BEFORE making any edits. This is REQUIRED after doc_read and before any editing tool.
 
-You MUST include an intent_classification to answer:
-1. Is the user asking to【新增/add】,【修改/modify】, or【重写/rewrite】content?
-2. Where should new/changed content go in the document?
-3. Will existing content be affected? If so, which parts?
+The plan must separate exploration facts from editing decisions. It must say:
+1. What the user wants.
+2. The smallest safe scope for the edit.
+3. Which operation each step will use.
+4. What will not be changed.
+5. How the result should be verified.
 
-Default bias: **conservative editing**. Unless the user explicitly says "重写/rewrite/从头再来", always prefer doc_edit or doc_append over doc_rewrite.`,
+Default bias: conservative, local edits. If text is selected, default to selection scope. Full-document rewrite is only valid for translation or explicit rewrite requests.`,
     parameters: Type.Object({
-      intent_classification: Type.Object({
-        user_intent: Type.Union([
-          Type.Literal('add'),
-          Type.Literal('modify'),
-          Type.Literal('rewrite'),
-        ], { description: 'Is the user asking to add new content, modify existing content, or fully rewrite? Default to "modify" if ambiguous.' }),
-        target_position: Type.String({ description: 'Where in the document the changes should apply (e.g. "end of document", "paragraph 2", "throughout").' }),
-        affects_existing: Type.Boolean({ description: 'Will existing content be modified or deleted?' }),
-        affected_parts: Type.Optional(Type.String({ description: 'Which specific parts of existing content will be affected, if any.' })),
+      intent: Type.Union([
+        Type.Literal('polish'),
+        Type.Literal('summarize'),
+        Type.Literal('continue'),
+        Type.Literal('expand'),
+        Type.Literal('shorten'),
+        Type.Literal('translate'),
+        Type.Literal('restructure'),
+        Type.Literal('custom'),
+      ], { description: 'Classify the user request. Use custom only when no specific category fits.' }),
+      scope: Type.Object({
+        kind: Type.Union([
+          Type.Literal('selection'),
+          Type.Literal('paragraph'),
+          Type.Literal('section'),
+          Type.Literal('document'),
+          Type.Literal('append'),
+        ], { description: 'Smallest safe edit scope.' }),
+        anchor: Type.Optional(Type.String({ description: 'Exact selected text, heading, paragraph preview, or target anchor.' })),
+        reason: Type.String({ description: 'Why this scope is appropriate and what will not be touched.' }),
       }),
-      analysis: Type.String({ description: 'Your understanding of the document structure, content, and the user\'s intent.' }),
-      plan: Type.Array(
+      userGoal: Type.String({ description: 'Concise restatement of the user goal.' }),
+      assumptions: Type.Array(Type.String({ description: 'Assumptions made by the planner. Use an empty array if none.' })),
+      requiresApproval: Type.Boolean({
+        description: 'Whether this plan should pause for user approval before editing. Use false for simple, local, low-risk edits. Use true for destructive, broad, ambiguous, or multi-step edits.',
+      }),
+      approvalReason: Type.Optional(Type.String({ description: 'Why approval is needed, or why the plan can run directly.' })),
+      clarificationNeeded: Type.Boolean({ description: 'Whether the edit should pause to ask the user before changing the document.' }),
+      clarificationQuestion: Type.Optional(Type.String({ description: 'Question to ask if clarificationNeeded is true.' })),
+      steps: Type.Array(
         Type.Object({
-          step: Type.Number({ description: 'Step number.' }),
-          target: Type.String({ description: 'What this step does — e.g. "精炼第一段表达" or "在末尾追加总结".' }),
-          rationale: Type.String({ description: 'Why this change is needed.' }),
+          id: Type.String({ description: 'Stable step id, e.g. "step-1".' }),
+          title: Type.String({ description: 'Short user-visible title.' }),
+          target: Type.String({ description: 'Where this step applies.' }),
+          operation: Type.Union([
+            Type.Literal('replace'),
+            Type.Literal('insert_after'),
+            Type.Literal('insert_before'),
+            Type.Literal('append'),
+            Type.Literal('rewrite'),
+          ], { description: 'Planned edit operation.' }),
+          expectedChange: Type.String({ description: 'What should change in this step.' }),
+          acceptanceCriteria: Type.Array(Type.String({ description: 'Concrete checks for this step.' })),
         }),
       ),
+      risks: Type.Array(Type.String({ description: 'Potential issues or data loss risks. Use an empty array if none.' })),
+      verificationChecklist: Type.Array(Type.String({ description: 'Checks to perform after editing.' })),
     }),
     execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
-      const params = rawParams as {
-        intent_classification: {
-          user_intent: 'add' | 'modify' | 'rewrite'
-          target_position: string
-          affects_existing: boolean
-          affected_parts?: string
-        }
-        analysis: string
-        plan: Array<{ step: number; target: string; rationale: string }>
-      }
-
-      const { intent_classification: intent, plan } = params
+      const params = rawParams as AiEditPlan
+      const plan = params
 
       logger.info({
-        intent: intent.user_intent,
-        position: intent.target_position,
-        affectsExisting: intent.affects_existing,
-        affectedParts: intent.affected_parts,
-        analysis: params.analysis,
-        stepCount: plan.length,
-        plan: plan.map((s) => ({ step: s.step, target: s.target, rationale: s.rationale })),
+        intent: plan.intent,
+        scope: plan.scope,
+        clarificationNeeded: plan.clarificationNeeded,
+        stepCount: plan.steps.length,
+        risks: plan.risks,
+        checklist: plan.verificationChecklist,
+        steps: plan.steps.map((s) => ({ id: s.id, target: s.target, operation: s.operation })),
       }, 'doc_plan model output')
 
-      if (intent.user_intent === 'rewrite' && !hasRewriteKeyword(ctx.userCommand)) {
+      const hasRewriteOperation = plan.steps.some((step) => step.operation === 'rewrite')
+      if (hasRewriteOperation && !isTranslationCommand(ctx.userCommand) && !hasRewriteKeyword(ctx.userCommand)) {
         logger.warn({ command: ctx.userCommand.slice(0, 80) }, 'doc_plan rejected: rewrite intent without keyword in user command')
         return toolResult(
-          'PLAN REJECTED: You classified the intent as "rewrite" but the user\'s command does not contain rewrite keywords ' +
+          'PLAN REJECTED: You planned a rewrite operation but the user\'s command does not contain rewrite keywords ' +
           `(${REWRITE_KEYWORDS.join(', ')}). Re-classify the intent as "add" or "modify" and call doc_plan again.`,
           { error: 'rewrite_keyword_missing', checkedKeywords: REWRITE_KEYWORDS },
         )
       }
 
-      if (plan.length === 0) {
+      if (plan.steps.length === 0) {
         logger.warn({}, 'doc_plan rejected: empty plan')
         return toolResult(
-          'PLAN REJECTED: Your plan has no steps. Provide at least one step describing what to do, then call doc_plan again.',
+          'PLAN REJECTED: Your plan has no steps. Provide at least one executable step, then call doc_plan again.',
           { error: 'empty_plan' },
         )
       }
 
+      const missingAcceptance = plan.steps.filter((step) => step.acceptanceCriteria.length === 0)
+      if (missingAcceptance.length > 0) {
+        logger.warn({ missing: missingAcceptance.map((step) => step.id) }, 'doc_plan rejected: missing acceptance criteria')
+        return toolResult(
+          `PLAN REJECTED: Every step must include acceptanceCriteria. Missing: ${missingAcceptance.map((step) => step.id).join(', ')}.`,
+          { error: 'missing_acceptance_criteria', missing: missingAcceptance.map((step) => step.id) },
+        )
+      }
+
+      if (plan.verificationChecklist.length === 0) {
+        logger.warn({}, 'doc_plan rejected: empty verification checklist')
+        return toolResult(
+          'PLAN REJECTED: verificationChecklist cannot be empty. Add concrete checks, then call doc_plan again.',
+          { error: 'empty_verification_checklist' },
+        )
+      }
+
       ctx.hasPlan = true
-      ctx.planIntent = intent.user_intent
-      ctx.planSteps = plan.map((s) => ({
-        index: s.step,
+      ctx.planIntent = plan.intent
+      ctx.plan = plan
+      ctx.planSteps = plan.steps.map((s, index) => ({
+        index: index + 1,
+        id: s.id,
+        title: s.title,
         target: s.target,
-        rationale: s.rationale,
+        rationale: s.expectedChange,
+        operation: s.operation,
+        expectedChange: s.expectedChange,
+        acceptanceCriteria: s.acceptanceCriteria,
         status: 'pending' as PlanStepStatus,
       }))
-      ctx.emitPlanCreated(ctx.planSteps)
+      ctx.emitPlanCreated(plan, ctx.planSteps)
 
-      ctx.editLog.push({ tool: 'doc_plan', description: `${plan.length}-step plan (intent: ${intent.user_intent})`, timestamp: Date.now() })
+      ctx.editLog.push({ tool: 'doc_plan', description: `${plan.steps.length}-step plan (intent: ${plan.intent})`, timestamp: Date.now() })
       logger.info({
-        stepCount: plan.length,
-        intent: intent.user_intent,
+        stepCount: plan.steps.length,
+        intent: plan.intent,
         steps: ctx.planSteps.map((s) => `[${s.index}] ${s.target}`),
       }, 'doc_plan accepted, planSteps emitted to renderer')
 
-      let response = `Plan accepted (${plan.length} steps, intent: ${intent.user_intent}).`
-      if (intent.user_intent === 'add') {
-        response += ' Remember: use doc_append or doc_insert to add content. Do NOT modify existing text.'
-      } else if (intent.user_intent === 'modify') {
-        response += ' Remember: use doc_edit for in-place changes. Do NOT rewrite the entire document.'
+      if (plan.requiresApproval) {
+        const planId = `plan-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
+        logger.info({ planId, intent: plan.intent, scope: plan.scope.kind }, 'doc_plan waiting for user approval')
+        const decision = await ctx.requestPlanApproval({ planId, plan })
+
+        if (decision.action === 'cancel') {
+          logger.info({ planId }, 'doc_plan cancelled by user')
+          throw new Error('AI_EDIT_PLAN_CANCELLED: User cancelled the edit plan.')
+        }
+
+        if (decision.action === 'revise') {
+          ctx.hasPlan = false
+          ctx.planIntent = null
+          ctx.plan = null
+          ctx.planSteps = []
+          logger.info({ planId, hasFeedback: !!decision.feedback }, 'doc_plan revision requested by user')
+          return toolResult(
+            `PLAN REVISION REQUESTED: The user wants changes before editing. Feedback: ${decision.feedback || '(no feedback provided)'}. Call doc_plan again with a revised plan. Do not edit yet.`,
+            { action: 'revise', feedback: decision.feedback },
+          )
+        }
+
+        ctx.editLog.push({ tool: 'plan_approval', description: 'User approved plan', timestamp: Date.now() })
+      }
+
+      let response = `Plan accepted (${plan.steps.length} steps, intent: ${plan.intent}, scope: ${plan.scope.kind}).`
+      if (plan.clarificationNeeded) {
+        response += ' The plan says clarification is needed. Call clarify before editing.'
+      } else if (plan.scope.kind === 'append') {
+        response += ' Use doc_append or doc_insert. Do not modify existing text.'
+      } else if (!hasRewriteOperation) {
+        response += ' Use targeted edits. Do not rewrite the entire document.'
       }
       response += ' Proceed with your edits. Use doc_plan_update to mark each step as in_progress before starting it, and completed after finishing it.'
 
-      return toolResult(response, { stepCount: plan.length, intent: intent.user_intent })
+      return toolResult(response, { stepCount: plan.steps.length, intent: plan.intent, scope: plan.scope })
     },
   }
 }
@@ -460,6 +970,8 @@ Requirements:
     execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
       const guard = requireReadAndPlan(ctx, 'doc_edit')
       if (guard) return guard
+      const operationGuard = requireActivePlanOperation(ctx, 'doc_edit', ['replace'])
+      if (operationGuard) return operationGuard
 
       const params = rawParams as {
         operations: Array<{ search: string; replace: string }>
@@ -497,6 +1009,27 @@ Requirements:
             search: truncateSearch(op.search),
             reason: resolution.message,
             suggestions: 'suggestions' in resolution ? resolution.suggestions : undefined,
+          })
+          continue
+        }
+
+        const scopeGuard = requirePatchWithinPlanScope(
+          ctx,
+          { operation: 'replace', anchor: { type: 'text', value: op.search }, expectedOldText: op.search },
+          {
+            start: resolution.index,
+            end: resolution.index + op.search.length,
+            startLine: lineForOffset(ctx.workingMarkdown, resolution.index),
+            endLine: lineForOffset(ctx.workingMarkdown, resolution.index + op.search.length),
+            preview: previewRange(ctx.workingMarkdown, resolution.index, resolution.index + op.search.length),
+          },
+        )
+        if (scopeGuard) {
+          const reasonContent = scopeGuard.content[0]
+          results.push({
+            status: 'rejected',
+            search: truncateSearch(op.search),
+            reason: reasonContent?.type === 'text' ? reasonContent.text : 'Patch outside plan scope.',
           })
           continue
         }
@@ -555,6 +1088,175 @@ Requirements:
   }
 }
 
+// ─── doc_locate ──────────────────────────────────────────────────────────────
+
+export function createDocLocateTool(ctx: DocEditContext): AgentTool {
+  return {
+    name: 'doc_locate',
+    label: '定位锚点',
+    description: 'Resolve a heading, line, or exact text into a stable editable range. Use before doc_patch when the target may be ambiguous.',
+    parameters: Type.Object({
+      anchor: Type.Object({
+        type: Type.Union([
+          Type.Literal('selection'),
+          Type.Literal('heading'),
+          Type.Literal('paragraph'),
+          Type.Literal('text'),
+          Type.Literal('line'),
+          Type.Literal('end'),
+        ]),
+        value: Type.Optional(Type.String()),
+        line: Type.Optional(Type.Number({ minimum: 1 })),
+      }),
+    }),
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
+      const params = rawParams as { anchor: PatchAnchor }
+      const located = locateAnchor(ctx.workingMarkdown, params.anchor)
+      if (!located) {
+        return toolResult(
+          `Anchor not found or ambiguous: ${JSON.stringify(params.anchor)}`,
+          { error: 'anchor_not_found_or_ambiguous', anchor: params.anchor },
+        )
+      }
+
+      return toolResult(
+        `Anchor located at lines ${located.startLine}-${located.endLine}:\n${located.preview}`,
+        { anchor: params.anchor, range: located },
+      )
+    },
+  }
+}
+
+// ─── doc_patch ───────────────────────────────────────────────────────────────
+
+export function createDocPatchTool(ctx: DocEditContext): AgentTool {
+  return {
+    name: 'doc_patch',
+    label: '结构化补丁',
+    description: `Apply a guarded structured patch using a stable anchor. Prefer this over doc_edit/doc_insert/doc_append.
+
+Guardrails:
+- You must have an accepted plan.
+- operation must match the active in_progress plan step.
+- Pass step or stepId when possible so the tool can enforce the exact approved step.
+- replace requires expectedOldText unless the anchor itself is the exact text to replace.
+- rewrite is only allowed for translation or explicit rewrite plans.`,
+    parameters: Type.Object({
+      operation: Type.Union([
+        Type.Literal('replace'),
+        Type.Literal('insert_before'),
+        Type.Literal('insert_after'),
+        Type.Literal('append'),
+        Type.Literal('rewrite'),
+      ]),
+      anchor: Type.Object({
+        type: Type.Union([
+          Type.Literal('selection'),
+          Type.Literal('heading'),
+          Type.Literal('paragraph'),
+          Type.Literal('text'),
+          Type.Literal('line'),
+          Type.Literal('end'),
+        ]),
+        value: Type.Optional(Type.String()),
+        line: Type.Optional(Type.Number({ minimum: 1 })),
+      }),
+      expectedOldText: Type.Optional(Type.String({ description: 'Expected current content. Required for safe replacement when anchor is not exact text.' })),
+      newText: Type.String({ description: 'Markdown text to apply.' }),
+      step: Type.Optional(Type.Number({ minimum: 1, description: '1-based approved plan step number this patch implements.' })),
+      stepId: Type.Optional(Type.String({ description: 'Approved AiEditPlan step id this patch implements.' })),
+      description: Type.Optional(Type.String({ description: 'Brief description of the patch.' })),
+    }),
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
+      const guard = requireReadAndPlan(ctx, 'doc_patch')
+      if (guard) return guard
+
+      const params = rawParams as {
+        operation: PatchOperation
+        anchor: PatchAnchor
+        expectedOldText?: string
+        newText: string
+        step?: number
+        stepId?: string
+        description?: string
+      }
+
+      const planGuard = resolvePatchPlanGuard(ctx, params)
+      if (planGuard) return planGuard
+
+      if (params.operation === 'rewrite') {
+        if (!planAllowsRewrite(ctx) || (!isTranslationCommand(ctx.userCommand) && !hasRewriteKeyword(ctx.userCommand))) {
+          return toolResult(
+            'BLOCKED: rewrite is only allowed for translation or explicit rewrite plans.',
+            { error: 'rewrite_not_allowed' },
+          )
+        }
+        ctx.workingMarkdown = params.newText
+      } else if (params.operation === 'append') {
+        const separator = ctx.workingMarkdown.endsWith('\n') ? '\n' : '\n\n'
+        ctx.workingMarkdown = ctx.workingMarkdown + separator + params.newText
+      } else {
+        const located = locateAnchor(ctx.workingMarkdown, params.anchor)
+        if (!located) {
+          return toolResult(
+            `Anchor not found or ambiguous: ${JSON.stringify(params.anchor)}`,
+            { error: 'anchor_not_found_or_ambiguous', anchor: params.anchor },
+          )
+        }
+
+        const scopeGuard = requirePatchWithinPlanScope(ctx, params, located)
+        if (scopeGuard) return scopeGuard
+
+        if (params.expectedOldText && ctx.workingMarkdown.slice(located.start, located.end) !== params.expectedOldText) {
+          const exact = locateExpectedTextNearAnchor(ctx.workingMarkdown, params.expectedOldText, located)
+          if (!exact) {
+            return toolResult(
+              'BLOCKED: expectedOldText does not match the target range and could not be located near the planned anchor.',
+              {
+                error: 'expected_old_text_mismatch',
+                targetPreview: located.preview,
+              },
+            )
+          }
+          located.start = exact.start
+          located.end = exact.end
+          located.startLine = exact.startLine
+          located.endLine = exact.endLine
+          located.preview = exact.preview
+        }
+
+        if (params.operation === 'replace') {
+          const before = ctx.workingMarkdown.slice(0, located.start)
+          const after = ctx.workingMarkdown.slice(located.end)
+          ctx.workingMarkdown = before + params.newText + after
+        } else if (params.operation === 'insert_before') {
+          const before = ctx.workingMarkdown.slice(0, located.start)
+          const after = ctx.workingMarkdown.slice(located.start)
+          const suffix = params.newText.endsWith('\n') || after.startsWith('\n') ? '' : '\n'
+          ctx.workingMarkdown = before + params.newText + suffix + after
+        } else if (params.operation === 'insert_after') {
+          const before = ctx.workingMarkdown.slice(0, located.end)
+          const after = ctx.workingMarkdown.slice(located.end)
+          const prefix = before.endsWith('\n') || params.newText.startsWith('\n') ? '' : '\n'
+          const suffix = params.newText.endsWith('\n') || after.startsWith('\n') ? '' : '\n'
+          ctx.workingMarkdown = before + prefix + params.newText + suffix + after
+        }
+      }
+
+      ctx.editRound++
+      ctx.editLog.push({ tool: 'doc_patch', description: params.description, timestamp: Date.now() })
+      ctx.emitReviewDraft(ctx.workingMarkdown)
+
+      const diff = buildDiffSummary(ctx.originalMarkdown, ctx.workingMarkdown)
+      const lineCount = getLines(ctx.workingMarkdown).length
+      logger.info({ operation: params.operation, lineCount, diff }, 'doc_patch applied')
+      let response = `Patch applied (${params.operation}). Updated document has ${lineCount} lines.\nDiff summary: ${JSON.stringify(diff)}`
+      if (ctx.planSteps.length > 0) response += '\n\n' + planProgressSummary(ctx.planSteps)
+      return toolResult(response, { operation: params.operation, lineCount, diff })
+    },
+  }
+}
+
 // ─── doc_insert ──────────────────────────────────────────────────────────────
 
 export function createDocInsertTool(ctx: DocEditContext): AgentTool {
@@ -577,6 +1279,8 @@ Use exactly one positioning method. The same search constraints as doc_edit appl
     execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
       const guard = requireReadAndPlan(ctx, 'doc_insert')
       if (guard) return guard
+      const operationGuard = requireActivePlanOperation(ctx, 'doc_insert', ['insert_before', 'insert_after'])
+      if (operationGuard) return operationGuard
 
       const params = rawParams as {
         content: string
@@ -668,6 +1372,8 @@ export function createDocAppendTool(ctx: DocEditContext): AgentTool {
     execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
       const guard = requireReadAndPlan(ctx, 'doc_append')
       if (guard) return guard
+      const operationGuard = requireActivePlanOperation(ctx, 'doc_append', ['append'])
+      if (operationGuard) return operationGuard
 
       const params = rawParams as { content: string; description?: string }
       logger.debug({ contentLength: params.content.length, description: params.description }, 'doc_append invoked')
@@ -716,26 +1422,27 @@ Only use doc_rewrite for full translations or complete content replacement.`,
     execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
       const guard = requireReadAndPlan(ctx, 'doc_rewrite')
       if (guard) return guard
+      const operationGuard = requireActivePlanOperation(ctx, 'doc_rewrite', ['rewrite'])
+      if (operationGuard) return operationGuard
 
       const params = rawParams as { content: string; rationale: string; description?: string }
       logger.debug({ planIntent: ctx.planIntent, rationale: params.rationale?.slice(0, 100) }, 'doc_rewrite invoked')
 
-      if (ctx.planIntent !== 'rewrite') {
+      if (!planAllowsRewrite(ctx)) {
         logger.warn({ planIntent: ctx.planIntent }, 'doc_rewrite blocked: plan intent is not rewrite')
         return toolResult(
-          `BLOCKED: doc_rewrite rejected because your doc_plan classified the intent as "${ctx.planIntent}", not "rewrite". ` +
-          'You cannot use doc_rewrite unless the plan intent is "rewrite". ' +
+          'BLOCKED: doc_rewrite rejected because your accepted plan does not include a rewrite operation. ' +
           'Use doc_edit for modifications or doc_append for additions instead.',
           { error: 'intent_not_rewrite', planIntent: ctx.planIntent },
         )
       }
 
-      if (!hasRewriteKeyword(ctx.userCommand)) {
+      if (!isTranslationCommand(ctx.userCommand) && !hasRewriteKeyword(ctx.userCommand)) {
         logger.warn({ command: ctx.userCommand.slice(0, 80) }, 'doc_rewrite blocked: no rewrite keyword in user command')
         return toolResult(
           'BLOCKED: doc_rewrite rejected because the user\'s command does not contain explicit rewrite keywords. ' +
           `Checked for: ${REWRITE_KEYWORDS.join(', ')}. ` +
-          'The user likely wants targeted edits (doc_edit) or content addition (doc_append), not a full rewrite. ' +
+          'The user likely wants targeted edits (doc_edit) or content addition (doc_append), not a full rewrite. Translation is the exception. ' +
           'Re-evaluate the user\'s intent and use the appropriate tool.',
           { error: 'no_rewrite_keyword' },
         )
@@ -805,17 +1512,63 @@ function countCommonChars(a: string, b: string): number {
   return common
 }
 
+// ─── doc_diff ────────────────────────────────────────────────────────────────
+
+export function createDocDiffTool(ctx: DocEditContext): AgentTool {
+  return {
+    name: 'doc_diff',
+    label: '差异摘要',
+    description: 'Return a deterministic summary of changes between the original and current working document.',
+    parameters: Type.Object({}),
+    execute: async (): Promise<AgentToolResult<unknown>> => {
+      const diff = buildDiffSummary(ctx.originalMarkdown, ctx.workingMarkdown)
+      return toolResult(
+        `Diff summary:\n${JSON.stringify(diff, null, 2)}`,
+        diff,
+      )
+    },
+  }
+}
+
+// ─── doc_verify ──────────────────────────────────────────────────────────────
+
+export function createDocVerifyTool(ctx: DocEditContext): AgentTool {
+  return {
+    name: 'doc_verify',
+    label: '验证编辑',
+    description: 'Verify the current working document against the accepted plan using deterministic safety checks.',
+    parameters: Type.Object({
+      notes: Type.Optional(Type.String({ description: 'Brief model-side verification notes.' })),
+    }),
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
+      const params = rawParams as { notes?: string }
+      const result = verifyWorkingDocument(ctx, params.notes)
+
+      return toolResult(
+        `Verification ${result.passed ? 'passed' : 'failed'}:\n${JSON.stringify(result, null, 2)}`,
+        result,
+      )
+    },
+  }
+}
+
 // ─── build ───────────────────────────────────────────────────────────────────
 
 export function buildDocEditTools(ctx: DocEditContext): AgentTool[] {
   return [
     createDocReadTool(ctx),
+    createDocOutlineTool(ctx),
+    createDocInspectTool(ctx),
     createDocPlanTool(ctx),
     createDocPlanUpdateTool(ctx),
     createClarifyTool(ctx),
+    createDocLocateTool(ctx),
+    createDocPatchTool(ctx),
     createDocEditTool(ctx),
     createDocInsertTool(ctx),
     createDocAppendTool(ctx),
     createDocRewriteTool(ctx),
+    createDocDiffTool(ctx),
+    createDocVerifyTool(ctx),
   ]
 }

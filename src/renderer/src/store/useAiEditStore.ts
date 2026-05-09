@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { AiEditStreamEvent, AiEditClarifyRequest, PlanStep } from '@/shared/ipc'
+import type { AiEditPlan, AiEditPlanReviewRequest, AiEditStreamEvent, AiEditClarifyRequest, PlanStep } from '@/shared/ipc'
 import { pmJsonToMarkdown, plainTextOrMarkdownToPmJson } from '@/shared/editor/config'
 import { areAiSuggestionsEqual } from '../components/notes/editor/aiSuggestions'
 import { getLogger } from '../lib/logger'
@@ -37,6 +37,7 @@ interface AiEditState {
   streamId: string | null
   error: string | null
   agentSteps: AgentStep[]
+  plan: AiEditPlan | null
   planSteps: PlanStep[]
   originalDocJson: Record<string, unknown> | null
   originalMarkdown: string | null
@@ -46,6 +47,7 @@ interface AiEditState {
   suggestions: AiSuggestion[]
   showBar: boolean
   pendingClarify: AiEditClarifyRequest | null
+  pendingPlanReview: AiEditPlanReviewRequest | null
 }
 
 interface AiEditActions {
@@ -56,6 +58,7 @@ interface AiEditActions {
   handleStreamEvent: (event: AiEditStreamEvent) => void
   setSuggestions: (suggestions: AiSuggestion[]) => void
   respondClarify: (selectedOptionId: string, customInput?: string) => Promise<void>
+  respondPlanReview: (action: 'approve' | 'revise' | 'cancel', feedback?: string) => Promise<void>
   acceptAll: () => void
   rejectAll: () => void
   cancel: () => void
@@ -68,6 +71,7 @@ const INITIAL_STATE: AiEditState = {
   streamId: null,
   error: null,
   agentSteps: [],
+  plan: null,
   planSteps: [],
   originalDocJson: null,
   originalMarkdown: null,
@@ -77,6 +81,7 @@ const INITIAL_STATE: AiEditState = {
   suggestions: [],
   showBar: false,
   pendingClarify: null,
+  pendingPlanReview: null,
 }
 
 export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => ({
@@ -198,13 +203,26 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
         set({ pendingClarify: clarifyRequest })
         break
       }
+      case 'ai-edit.plan.review': {
+        const { reviewRequest } = event.payload
+        logger.info({
+          planId: reviewRequest.planId,
+          intent: reviewRequest.plan.intent,
+          scope: reviewRequest.plan.scope.kind,
+        }, 'stream: plan.review request received')
+        set({ pendingPlanReview: reviewRequest })
+        break
+      }
       case 'ai-edit.plan.created': {
         const steps = event.payload.steps
+        const plan = event.payload.plan ?? null
         logger.info({
+          intent: plan?.intent,
+          scope: plan?.scope.kind,
           stepCount: steps.length,
           steps: steps.map((s) => `[${s.index}] ${s.target} (${s.status})`),
         }, 'stream: plan.created received, switching to dynamic progress')
-        set({ planSteps: steps })
+        set({ plan, planSteps: steps })
         break
       }
       case 'ai-edit.plan.step_update': {
@@ -253,6 +271,7 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
               : modifiedDocJson,
             suggestions: state.suggestions.length > 0 ? [] : state.suggestions,
             pendingClarify: null,
+            pendingPlanReview: null,
           }))
 
           logger.info({}, 'ai-edit review mode')
@@ -293,7 +312,7 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
       }
       case 'ai-edit.error': {
         logger.error({ error: event.payload.error }, 'stream: ai-edit error')
-        set({ status: 'error', error: event.payload.error, pendingClarify: null, suggestions: [] })
+        set({ status: 'error', error: event.payload.error, pendingClarify: null, pendingPlanReview: null, suggestions: [] })
         break
       }
     }
@@ -319,6 +338,26 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
       })
     } catch (error) {
       logger.error({ err: error instanceof Error ? error.message : String(error) }, 'respondClarify error')
+    }
+  },
+
+  respondPlanReview: async (action, feedback) => {
+    const { pendingPlanReview } = get()
+    if (!pendingPlanReview) return
+
+    logger.info({ planId: pendingPlanReview.planId, action, hasFeedback: !!feedback }, 'respondPlanReview sending')
+    set(action === 'revise'
+      ? { pendingPlanReview: null, plan: null, planSteps: [] }
+      : { pendingPlanReview: null })
+
+    try {
+      await window.workbench?.respondAiEditPlanReview({
+        planId: pendingPlanReview.planId,
+        action,
+        feedback,
+      })
+    } catch (error) {
+      logger.error({ err: error instanceof Error ? error.message : String(error) }, 'respondPlanReview error')
     }
   },
 
@@ -358,6 +397,8 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
 
 export const selectAiEditStatus = (s: AiEditState) => s.status
 export const selectAiEditAgentSteps = (s: AiEditState) => s.agentSteps
+export const selectAiEditPlan = (s: AiEditState) => s.plan
 export const selectAiEditSuggestions = (s: AiEditState) => s.suggestions
 export const selectAiEditPendingClarify = (s: AiEditState) => s.pendingClarify
+export const selectAiEditPendingPlanReview = (s: AiEditState) => s.pendingPlanReview
 export const selectAiEditPlanSteps = (s: AiEditState) => s.planSteps

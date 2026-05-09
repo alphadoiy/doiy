@@ -16,3 +16,9 @@ pnpm-debug.log*
 
 # OS files
 .DS_Store
+
+# Local Codex desktop environment metadata
+.codex/
+
+# Runtime AI edit eval captures
+evals/ai-edit/results/*.json

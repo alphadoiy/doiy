@@ -341,6 +341,15 @@ img.ProseMirror-separator {
 
 /* ── Notes Editor Styles ── */
 
+.notes-editor-shell {
+  position: relative;
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
 .notes-editor-page {
   box-sizing: border-box;
   width: min(100%, 920px);
@@ -959,80 +968,6 @@ img.ProseMirror-separator {
   color: rgb(220, 38, 38);
 }
 
-/* ── AI Panel Base ── */
-
-.ai-panel {
-  background: var(--kb-menu-bg);
-  backdrop-filter: blur(20px);
-  -webkit-backdrop-filter: blur(20px);
-  border: 1px solid var(--kb-menu-border);
-  z-index: 50;
-}
-
-.ai-panel--shadow {
-  box-shadow: 0 4px 24px rgba(0, 0, 0, 0.08), 0 1px 4px rgba(0, 0, 0, 0.04);
-}
-
-/* ── AI Edit Floating Bar ── */
-
-.ai-edit-bar {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 16px 12px;
-  padding: 8px 12px;
-  border-radius: 10px;
-}
-
-.ai-diff-review-bar {
-  position: sticky;
-  bottom: 0;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin: 0 16px 12px;
-  padding: 8px 12px;
-  border-radius: 10px;
-}
-
-/* ── AI Progress Bar ── */
-
-.ai-progress-bar {
-  margin: 0 16px 6px;
-  padding: 8px 12px;
-  border-radius: 8px;
-}
-
-/* ── AI Clarify Card ── */
-
-.ai-clarify-card {
-  margin: 0 16px 6px;
-  padding: 12px 14px;
-  border-radius: 12px;
-  z-index: 51;
-}
-
-.ai-clarify-option {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  padding: 8px 28px 8px 10px;
-  border-radius: 8px;
-  border: 1px solid color-mix(in srgb, var(--on-surface, #000) 8%, transparent);
-  background: transparent;
-  text-align: left;
-  cursor: pointer;
-  transition: background-color 0.12s, border-color 0.12s;
-}
-
-.ai-clarify-option:hover {
-  background: var(--hover-bg);
-  border-color: color-mix(in srgb, var(--kb-accent) 30%, transparent);
-}
-
 @media (prefers-color-scheme: dark) {
   .ai-diff-insert {
     background: color-mix(in srgb, var(--kb-accent) 15%, transparent);
@@ -1044,7 +979,4 @@ img.ProseMirror-separator {
     opacity: 0.6;
   }
 
-  .ai-panel--shadow {
-    box-shadow: 0 4px 24px rgba(0, 0, 0, 0.2), 0 1px 4px rgba(0, 0, 0, 0.12);
-  }
 }

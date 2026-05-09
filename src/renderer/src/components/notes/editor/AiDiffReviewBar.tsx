@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { motion } from 'framer-motion'
-import { Check, X } from 'lucide-react'
+import { Check, FileCheck2, X } from 'lucide-react'
 import {
   useAiEditStore,
   selectAiEditStatus,
@@ -45,10 +45,10 @@ export function AiDiffReviewBar() {
   }
 
   const parts: string[] = []
-  if (insertCount > 0) parts.push(`${insertCount} 处新增`)
-  if (deleteCount > 0) parts.push(`${deleteCount} 处删除`)
-  if (replaceCount > 0) parts.push(`${replaceCount} 处替换`)
-  const summary = parts.length > 0 ? `AI 编辑了 ${parts.join('、')}` : 'AI 完成编辑'
+  if (insertCount > 0) parts.push(`+${insertCount}`)
+  if (deleteCount > 0) parts.push(`-${deleteCount}`)
+  if (replaceCount > 0) parts.push(`改写 ${replaceCount}`)
+  const summary = parts.length > 0 ? parts.join(' · ') : '无可见差异'
 
   return (
     <motion.div
@@ -59,29 +59,37 @@ export function AiDiffReviewBar() {
       transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
       className="ai-panel ai-panel--shadow ai-diff-review-bar"
     >
-      <span className="text-sm text-[var(--on-surface-variant)] truncate">
-        {summary}
-      </span>
+      <div className="ai-diff-review-bar__summary">
+        <span className="ai-diff-review-bar__icon" aria-hidden="true">
+          <FileCheck2 size={15} />
+        </span>
+        <div className="min-w-0">
+          <div className="ai-diff-review-bar__title">Review AI edits</div>
+          <div className="ai-diff-review-bar__meta">
+            {summary} · 在正文中逐处高亮，可单独接受或拒绝
+          </div>
+        </div>
+      </div>
 
-      <div className="flex items-center gap-1.5 shrink-0">
+      <div className="ai-diff-review-bar__actions">
         <button
           type="button"
           onClick={rejectAll}
-          className="flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium text-[var(--on-surface-variant)] hover:bg-[var(--hover-bg)] transition-colors"
+          className="ai-review-secondary-button"
         >
           <X size={13} />
           <span>拒绝</span>
-          <kbd className="ml-1 text-[10px] opacity-50">Esc</kbd>
+          <kbd>Esc</kbd>
         </button>
 
         <button
           type="button"
           onClick={acceptAll}
-          className="flex items-center gap-1 px-3 py-1.5 rounded-md text-xs font-medium text-white bg-[var(--kb-accent)] hover:opacity-90 transition-opacity"
+          className="ai-review-primary-button"
         >
           <Check size={13} />
           <span>接受</span>
-          <kbd className="ml-1 text-[10px] opacity-70">⌘↵</kbd>
+          <kbd>⌘↵</kbd>
         </button>
       </div>
     </motion.div>

@@ -1,14 +1,16 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { Sparkles, FileText, Languages, X } from 'lucide-react'
+import { ArrowUp, FileText, Languages, Sparkles, X } from 'lucide-react'
 import HypotrochoidLoader from '../../ui/HypotrochoidLoader'
 import {
   useAiEditStore,
   selectAiEditStatus,
   selectAiEditAgentSteps,
+  selectAiEditPlan,
   selectAiEditPlanSteps,
 } from '../../../store'
 import { useProseMirrorEditorContext } from './prosemirror-context'
+import { getAiEditToolLabel } from '@/shared/aiEditPresentation'
 
 const QUICK_ACTIONS = [
   { id: 'polish', label: '润色', icon: Sparkles, prompt: '[润色] 请润色文档内容，提升表达质量和可读性，保持原意不变。' },
@@ -20,6 +22,7 @@ export function AiEditBar() {
   const { view, editorState } = useProseMirrorEditorContext()
   const status = useAiEditStore(selectAiEditStatus)
   const agentSteps = useAiEditStore(selectAiEditAgentSteps)
+  const plan = useAiEditStore(selectAiEditPlan)
   const planSteps = useAiEditStore(selectAiEditPlanSteps)
   const showBar = useAiEditStore((s) => s.showBar)
   const startAiEdit = useAiEditStore((s) => s.startAiEdit)
@@ -78,23 +81,25 @@ export function AiEditBar() {
 
   const lastTool = agentSteps[agentSteps.length - 1]
   const toolRunning = lastTool?.status === 'running' ? lastTool.toolName : null
+  const toolLabel = getAiEditToolLabel(toolRunning)
 
   let runningLabel = 'AI 思考中...'
   if (planSteps.length > 0) {
     const completed = planSteps.filter((s) => s.status === 'completed').length
     const active = planSteps.find((s) => s.status === 'in_progress')
     if (active) {
-      runningLabel = toolRunning
-        ? `${active.target} · ${toolRunning}...（${completed}/${planSteps.length}）`
-        : `${active.target}（${completed}/${planSteps.length}）`
+      runningLabel = `${active.target}（${completed}/${planSteps.length}）`
     } else if (completed === planSteps.length) {
       runningLabel = `已完成全部 ${planSteps.length} 步`
     } else {
-      runningLabel = toolRunning ? `${toolRunning}...` : `计划就绪（${planSteps.length} 步）`
+      const planLabel = plan ? `${plan.intent} · ${plan.scope.kind}` : `${planSteps.length} 步`
+      runningLabel = `计划就绪（${planLabel}）`
     }
   } else if (toolRunning) {
-    runningLabel = `${toolRunning}...`
+    runningLabel = toolLabel ? `${toolLabel}中...` : 'AI 思考中...'
   }
+
+  const canSubmit = inputValue.trim().length > 0 && !isRunning
 
   if (!showBar) return null
 
@@ -107,69 +112,92 @@ export function AiEditBar() {
       transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
       className="ai-panel ai-panel--shadow ai-edit-bar"
     >
-        <div className="flex items-center gap-2 flex-1 min-w-0">
-          <Sparkles size={14} className="shrink-0 text-[var(--kb-accent)]" />
-
-          {hasSelection && !isRunning && (
-            <span className="shrink-0 rounded px-1.5 py-0.5 text-[10px] font-medium bg-[var(--kb-accent)]/10 text-[var(--kb-accent)]">
-              选区
-            </span>
-          )}
-
+      <div className="ai-edit-bar__leading">
+        <div className="ai-edit-bar__orb" aria-hidden="true">
           {isRunning ? (
-            <div className="flex items-center gap-2 text-sm text-[var(--on-surface-variant)] flex-1">
-              <HypotrochoidLoader size={14} className="!gap-0 shrink-0 text-[var(--kb-accent)]" />
-              <span className="truncate">{runningLabel}</span>
-            </div>
+            <HypotrochoidLoader size={15} className="!gap-0 text-[var(--kb-accent)]" />
           ) : (
-            <input
-              ref={inputRef}
-              type="text"
-              value={inputValue}
-              onChange={(e) => setInputValue(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder="输入编辑指令..."
-              className="flex-1 bg-transparent border-none outline-none text-sm text-[var(--on-surface)] placeholder-[var(--on-surface-variant)]/50"
-            />
+            <Sparkles size={15} />
           )}
         </div>
 
-        <div className="flex items-center gap-0.5 shrink-0">
-          {!isRunning &&
-            QUICK_ACTIONS.map((action) => (
-              <button
-                key={action.id}
-                type="button"
-                onClick={() => handleSubmit(action.prompt)}
-                title={action.label}
-                className="flex items-center gap-1 px-2 py-1 rounded text-xs text-[var(--on-surface-variant)] hover:bg-[var(--hover-bg)] transition-colors"
-              >
-                <action.icon size={13} />
-                <span>{action.label}</span>
-              </button>
-            ))}
-
+        <div className="ai-edit-bar__main">
           {isRunning ? (
+            <div className="ai-edit-bar__running">
+              <span className="ai-edit-bar__eyebrow">{toolLabel ? `工具调用 · ${toolLabel}` : 'AI 正在编辑'}</span>
+              <span className="ai-edit-bar__status">{runningLabel}</span>
+            </div>
+          ) : (
+            <>
+              <div className="ai-edit-bar__input-row">
+                {hasSelection && (
+                  <span className="ai-edit-bar__scope">
+                    选区
+                  </span>
+                )}
+                <input
+                  ref={inputRef}
+                  type="text"
+                  value={inputValue}
+                  onChange={(e) => setInputValue(e.target.value)}
+                  onKeyDown={handleKeyDown}
+                  placeholder={hasSelection ? '让 AI 修改选中的内容...' : 'Ask AI to edit this note...'}
+                  className="ai-edit-bar__input"
+                />
+              </div>
+
+              <div className="ai-edit-bar__chips" aria-label="AI quick actions">
+                {QUICK_ACTIONS.map((action) => (
+                  <button
+                    key={action.id}
+                    type="button"
+                    onClick={() => handleSubmit(action.prompt)}
+                    title={action.label}
+                    className="ai-edit-chip"
+                  >
+                    <action.icon size={12} />
+                    <span>{action.label}</span>
+                  </button>
+                ))}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+
+      <div className="ai-edit-bar__actions">
+        {isRunning ? (
+          <button
+            type="button"
+            onClick={cancel}
+            title="取消"
+            className="ai-edit-ghost-button"
+          >
+            <X size={14} />
+            <span>取消</span>
+          </button>
+        ) : (
+          <>
             <button
               type="button"
-              onClick={cancel}
-              title="取消"
-              className="flex items-center gap-1 px-2 py-1 rounded text-xs text-[var(--on-surface-variant)] hover:bg-[var(--hover-bg)] transition-colors"
+              onClick={() => handleSubmit(inputValue)}
+              disabled={!canSubmit}
+              title="发送"
+              className="ai-edit-send-button"
             >
-              <X size={13} />
-              <span>取消</span>
+              <ArrowUp size={15} />
             </button>
-          ) : (
             <button
               type="button"
               onClick={closeBar}
               title="关闭"
-              className="p-1 rounded text-[var(--on-surface-variant)] hover:bg-[var(--hover-bg)] transition-colors"
+              className="ai-edit-icon-button"
             >
-              <X size={13} />
+              <X size={14} />
             </button>
-          )}
-        </div>
+          </>
+        )}
+      </div>
     </motion.div>
   )
 }

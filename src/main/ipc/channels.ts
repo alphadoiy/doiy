@@ -111,5 +111,6 @@ export const IPC_CHANNELS = {
   aiEditStart: 'ai-edit:start',
   aiEditCancel: 'ai-edit:cancel',
   aiEditClarifyResponse: 'ai-edit:clarify-response',
+  aiEditPlanReviewResponse: 'ai-edit:plan-review-response',
   aiEditStreamEvent: 'ai-edit:stream-event',
 } as const

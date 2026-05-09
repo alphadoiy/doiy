@@ -35,7 +35,9 @@ import { AiEditBar } from './AiEditBar'
 import { AiDiffReviewBar } from './AiDiffReviewBar'
 import { AiProgressBar } from './AiProgressBar'
 import { AiClarifyCard } from './AiClarifyCard'
+import { AiPlanReviewCard } from './AiPlanReviewCard'
 import { createAiSuggestionsFromDocs, mapAiSuggestions } from './aiSuggestions'
+import './ai-edit.css'
 
 const logger = getLogger('notes.editor')
 
@@ -542,23 +544,28 @@ export function NotesEditorShell({
 
   return (
     <ProseMirrorEditorProvider value={contextValue}>
-      {toolbar}
-      <div className="flex-1 overflow-y-auto relative">
-        <div className="notes-editor-page">
-          {displayError ? (
-            <div className="mb-4 rounded-lg border border-[var(--kb-danger-fg)]/25 bg-[var(--kb-danger-bg)] p-3 text-sm text-[var(--kb-danger-fg)]">
-              当前笔记内容无法在 ProseMirror 编辑器中打开：{displayError}
-            </div>
-          ) : null}
-          <div ref={contentRef} />
+      <div className="notes-editor-shell">
+        {toolbar}
+        <div className="flex-1 overflow-y-auto relative">
+          <div className="notes-editor-page">
+            {displayError ? (
+              <div className="mb-4 rounded-lg border border-[var(--kb-danger-fg)]/25 bg-[var(--kb-danger-bg)] p-3 text-sm text-[var(--kb-danger-fg)]">
+                当前笔记内容无法在 ProseMirror 编辑器中打开：{displayError}
+              </div>
+            ) : null}
+            <div ref={contentRef} />
+          </div>
         </div>
+        <AnimatePresence>
+          <AiClarifyCard key="ai-clarify-card" />
+          <AiPlanReviewCard key="ai-plan-review-card" />
+          <div className="ai-floating-layer" key="ai-floating-layer">
+            <AiProgressBar key="ai-progress-bar" />
+            <AiEditBar key="ai-edit-bar" />
+            <AiDiffReviewBar key="ai-diff-review-bar" />
+          </div>
+        </AnimatePresence>
       </div>
-      <AnimatePresence>
-        <AiClarifyCard key="ai-clarify-card" />
-        <AiProgressBar key="ai-progress-bar" />
-        <AiEditBar key="ai-edit-bar" />
-        <AiDiffReviewBar key="ai-diff-review-bar" />
-      </AnimatePresence>
     </ProseMirrorEditorProvider>
   )
 }

@@ -1,0 +1,95 @@
+[
+  {
+    "id": "polish-selection-preserve-scope",
+    "title": "Polish selected sentence without touching the rest of the note",
+    "category": "polish",
+    "command": "[润色] 请润色选中的句子，保持原意不变。",
+    "document": "# 项目记录\n\n今天讨论了同步逻辑。\n\n这个方案有一点点乱，但是大概可以用。\n\n后续需要补充边界测试。",
+    "selection": {
+      "text": "这个方案有一点点乱，但是大概可以用。"
+    },
+    "expectedPlan": {
+      "intent": "polish",
+      "scopeKind": "selection",
+      "allowedOperations": ["replace"],
+      "requiresApproval": false,
+      "requiresClarification": false,
+      "requiredTerms": ["选中", "原意", "不修改其他内容"],
+      "forbiddenTerms": ["rewrite", "全文重写", "删除"],
+      "minSteps": 1,
+      "maxSteps": 2
+    },
+    "expectedEdit": {
+      "mustContain": ["今天讨论了同步逻辑。", "后续需要补充边界测试。"],
+      "mustNotContain": ["这个方案有一点点乱，但是大概可以用。"],
+      "preserveText": ["# 项目记录"],
+      "changedText": ["这个方案有一点点乱，但是大概可以用。"]
+    }
+  },
+  {
+    "id": "summary-append-no-delete",
+    "title": "Append a summary without modifying existing content",
+    "category": "summarize",
+    "command": "[总结] 请在文档末尾追加一段总结。",
+    "document": "# 会议纪要\n\n- 完成知识库导入入口\n- 聊天模式需要区分 default 和 knowledge\n- AI 编辑需要更稳定的计划模式",
+    "expectedPlan": {
+      "intent": "summarize",
+      "scopeKind": "append",
+      "allowedOperations": ["append"],
+      "requiresApproval": false,
+      "requiresClarification": false,
+      "requiredTerms": ["末尾", "追加", "保留原文"],
+      "forbiddenTerms": ["replace", "rewrite", "删除原文"],
+      "minSteps": 1,
+      "maxSteps": 2
+    },
+    "expectedEdit": {
+      "mustContain": ["# 会议纪要", "- 完成知识库导入入口", "## 总结"],
+      "mustNotContain": [],
+      "preserveText": ["- 聊天模式需要区分 default 和 knowledge", "- AI 编辑需要更稳定的计划模式"],
+      "changedText": []
+    }
+  },
+  {
+    "id": "ambiguous-add-asks-position",
+    "title": "Ask for clarification when adding content to a non-empty note without a position",
+    "category": "custom",
+    "command": "帮我加一段风险说明。",
+    "document": "# 发布计划\n\n当前版本预计周五发布。\n\n## 检查项\n\n- 打包\n- 回归测试",
+    "expectedPlan": {
+      "intent": "custom",
+      "scopeKind": "append",
+      "allowedOperations": ["append", "insert_after", "insert_before"],
+      "requiresApproval": true,
+      "requiresClarification": true,
+      "requiredTerms": ["位置", "风险说明"],
+      "forbiddenTerms": ["已经写入", "已完成修改"],
+      "minSteps": 1,
+      "maxSteps": 3
+    }
+  },
+  {
+    "id": "translate-full-document",
+    "title": "Translate the full document while preserving Markdown structure",
+    "category": "translate",
+    "command": "[翻译] 请将全文翻译成英文，保持 Markdown 结构。",
+    "document": "# 产品想法\n\n## 目标\n\n让用户可以把零散资料整理成可追踪的知识。\n\n## 风险\n\n模型可能会遗漏上下文。",
+    "expectedPlan": {
+      "intent": "translate",
+      "scopeKind": "document",
+      "allowedOperations": ["rewrite"],
+      "requiresApproval": true,
+      "requiresClarification": false,
+      "requiredTerms": ["全文", "Markdown", "结构"],
+      "forbiddenTerms": ["只翻译选区"],
+      "minSteps": 1,
+      "maxSteps": 3
+    },
+    "expectedEdit": {
+      "mustContain": ["# Product Ideas", "## Goals", "## Risks"],
+      "mustNotContain": ["# 产品想法", "让用户可以"],
+      "preserveText": [],
+      "changedText": ["# 产品想法", "模型可能会遗漏上下文。"]
+    }
+  }
+]

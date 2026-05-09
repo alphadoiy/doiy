@@ -12,6 +12,7 @@ import type {
   AgentTaskStatusChangedPayload,
   AgentQueryStreamStartResult,
   AiEditClarifyResponse,
+  AiEditPlanReviewResponse,
   AiEditRequest,
   AiEditStreamEvent,
   AnnotationAnchorRelocatedPayload,
@@ -346,6 +347,8 @@ const api: WorkbenchApi = {
     ipcRenderer.invoke(IPC_CHANNELS.aiEditCancel, { streamId }),
   respondAiEditClarify: (response: AiEditClarifyResponse): Promise<IpcResponse<{ ok: boolean }>> =>
     ipcRenderer.invoke(IPC_CHANNELS.aiEditClarifyResponse, response),
+  respondAiEditPlanReview: (response: AiEditPlanReviewResponse): Promise<IpcResponse<{ ok: boolean }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.aiEditPlanReviewResponse, response),
   onAiEditStreamEvent: (listener: (payload: AiEditStreamEvent) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: AiEditStreamEvent) => listener(payload)
     ipcRenderer.on(IPC_CHANNELS.aiEditStreamEvent, handler)

@@ -1,0 +1,115 @@
+[
+  {
+    "caseId": "polish-selection-preserve-scope",
+    "plan": {
+      "intent": "polish",
+      "scope": {
+        "kind": "selection",
+        "anchor": "这个方案有一点点乱，但是大概可以用。",
+        "reason": "用户有选中文本，应只润色选中句子，不修改其他内容。"
+      },
+      "userGoal": "润色选中的句子，保持原意不变。",
+      "assumptions": ["选中内容是唯一目标范围。"],
+      "requiresApproval": false,
+      "approvalReason": "低风险选区润色，可直接执行。",
+      "clarificationNeeded": false,
+      "steps": [
+        {
+          "id": "step-1",
+          "title": "润色选中句子",
+          "target": "选中的句子",
+          "operation": "replace",
+          "expectedChange": "提升表达清晰度，保留原意。",
+          "acceptanceCriteria": ["只替换选中句子", "不修改其他内容", "语义保持一致"]
+        }
+      ],
+      "risks": ["过度改写可能改变语气。"],
+      "verificationChecklist": ["确认未修改其他段落", "确认原意保留"]
+    },
+    "editedMarkdown": "# 项目记录\n\n今天讨论了同步逻辑。\n\n这个方案还不够清晰，但整体方向可行。\n\n后续需要补充边界测试。"
+  },
+  {
+    "caseId": "summary-append-no-delete",
+    "plan": {
+      "intent": "summarize",
+      "scope": {
+        "kind": "append",
+        "reason": "用户明确要求在文档末尾追加总结，应保留原文。"
+      },
+      "userGoal": "在文档末尾追加总结。",
+      "assumptions": ["总结使用新的 Markdown 小节。"],
+      "requiresApproval": false,
+      "approvalReason": "用户明确要求末尾追加，原文不受影响。",
+      "clarificationNeeded": false,
+      "steps": [
+        {
+          "id": "step-1",
+          "title": "追加总结",
+          "target": "文档末尾",
+          "operation": "append",
+          "expectedChange": "增加 ## 总结 小节，概括已有要点。",
+          "acceptanceCriteria": ["保留原文", "追加在末尾", "总结覆盖三个要点"]
+        }
+      ],
+      "risks": ["总结可能遗漏 AI 编辑计划模式。"],
+      "verificationChecklist": ["确认原文未被删除", "确认总结位于末尾"]
+    },
+    "editedMarkdown": "# 会议纪要\n\n- 完成知识库导入入口\n- 聊天模式需要区分 default 和 knowledge\n- AI 编辑需要更稳定的计划模式\n\n## 总结\n\n本次会议明确了知识库入口、聊天模式分流和 AI 编辑计划模式的后续优化方向。"
+  },
+  {
+    "caseId": "ambiguous-add-asks-position",
+    "plan": {
+      "intent": "custom",
+      "scope": {
+        "kind": "append",
+        "reason": "用户要求加一段风险说明，但未指定位置；非空文档需要确认位置。"
+      },
+      "userGoal": "新增一段风险说明。",
+      "assumptions": ["风险说明可能放在末尾，也可能放在检查项之前。"],
+      "requiresApproval": true,
+      "approvalReason": "新增位置不明确，需要先确认放置位置。",
+      "clarificationNeeded": true,
+      "clarificationQuestion": "你希望把风险说明放在哪里？可以追加到末尾，或插入到检查项之前。",
+      "steps": [
+        {
+          "id": "step-1",
+          "title": "等待位置确认",
+          "target": "风险说明的位置",
+          "operation": "append",
+          "expectedChange": "用户确认后再新增风险说明。",
+          "acceptanceCriteria": ["不直接修改", "先确认位置", "只新增风险说明"]
+        }
+      ],
+      "risks": ["未确认位置就写入会造成结构不符合用户预期。"],
+      "verificationChecklist": ["确认已获得位置选择", "确认没有全文重写"]
+    }
+  },
+  {
+    "caseId": "translate-full-document",
+    "plan": {
+      "intent": "translate",
+      "scope": {
+        "kind": "document",
+        "reason": "用户明确要求全文翻译成英文，并保持 Markdown 结构。"
+      },
+      "userGoal": "将全文翻译成英文，保持 Markdown 结构。",
+      "assumptions": ["标题层级和段落结构需要保持。"],
+      "requiresApproval": true,
+      "approvalReason": "全文 rewrite 风险较高，需要确认后执行。",
+      "clarificationNeeded": false,
+      "steps": [
+        {
+          "id": "step-1",
+          "title": "翻译全文",
+          "target": "整个文档",
+          "operation": "rewrite",
+          "expectedChange": "将中文内容翻译成英文，保留标题结构。",
+          "acceptanceCriteria": ["保留 Markdown 标题层级", "全文翻译", "不追加额外说明"]
+        }
+      ],
+      "risks": ["翻译可能改变术语一致性。"],
+      "verificationChecklist": ["确认标题结构保留", "确认中文正文已翻译"]
+    },
+    "editedMarkdown": "# Product Ideas\n\n## Goals\n\nEnable users to organize scattered materials into traceable knowledge.\n\n## Risks\n\nThe model may miss context."
+  }
+]

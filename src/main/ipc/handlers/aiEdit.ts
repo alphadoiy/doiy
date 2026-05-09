@@ -1,7 +1,15 @@
 import type { App, IpcMain, WebContents } from 'electron'
 import { IPC_CHANNELS } from '../channels'
-import { initAiEditService, startAiEdit, cancelAiEdit, respondClarify } from '../../services/aiEdit/AiEditService'
-import type { AiEditRequest, AiEditStreamEvent, AiEditClarifyResponse, IpcResponse, StartAiEditResult, CancelAiEditResult } from '@/shared/ipc'
+import { initAiEditService, startAiEdit, cancelAiEdit, respondClarify, respondPlanReview } from '../../services/aiEdit/AiEditService'
+import type {
+  AiEditRequest,
+  AiEditStreamEvent,
+  AiEditClarifyResponse,
+  AiEditPlanReviewResponse,
+  IpcResponse,
+  StartAiEditResult,
+  CancelAiEditResult,
+} from '@/shared/ipc'
 
 export function registerAiEditHandlers(ipcMain: IpcMain, app: App): void {
   initAiEditService(app)
@@ -36,6 +44,11 @@ export function registerAiEditHandlers(ipcMain: IpcMain, app: App): void {
 
   ipcMain.handle(IPC_CHANNELS.aiEditClarifyResponse, async (_event, input: AiEditClarifyResponse): Promise<IpcResponse<{ ok: boolean }>> => {
     const success = respondClarify(input.questionId, input)
+    return { ok: true, data: { ok: success }, error: null }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.aiEditPlanReviewResponse, async (_event, input: AiEditPlanReviewResponse): Promise<IpcResponse<{ ok: boolean }>> => {
+    const success = respondPlanReview(input.planId, input)
     return { ok: true, data: { ok: success }, error: null }
   })
 }

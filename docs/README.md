@@ -13,6 +13,7 @@
 - [references/](./references/)
   - [IPC Contract（当前实现）](./references/ipc-contract.md)
   - [模块职责边界](./references/module-responsibilities.md)
+  - [AI Edit Architecture](./references/ai-edit-architecture.md)
 
 ### 2) 过程层
 

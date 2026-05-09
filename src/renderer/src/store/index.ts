@@ -131,8 +131,10 @@ export {
   useAiEditStore,
   selectAiEditStatus,
   selectAiEditAgentSteps,
+  selectAiEditPlan,
   selectAiEditSuggestions,
   selectAiEditPendingClarify,
+  selectAiEditPendingPlanReview,
   selectAiEditPlanSteps,
 } from './useAiEditStore'
 export type { AiSuggestion } from './useAiEditStore'

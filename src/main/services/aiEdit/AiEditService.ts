@@ -1,94 +1,110 @@
 import type { App } from 'electron'
+import fs from 'node:fs'
+import path from 'node:path'
 import type { Message, UserMessage as PiUserMessage } from '@mariozechner/pi-ai'
 import { Agent } from '@mariozechner/pi-agent-core'
 import type { AgentEvent } from '@mariozechner/pi-agent-core'
 import { getLogger } from '../logging/LoggerService'
 import { resolveModelConfig } from '../agent/PiModelResolver'
-import { buildDocEditTools, type DocEditContext } from '../agent/tools/docEditTools'
-import type { AiEditRequest, AiEditStreamEvent, AiEditClarifyRequest, AiEditClarifyResponse, PlanStep, PlanStepStatus } from '@/shared/ipc'
+import {
+  buildDocEditTools,
+  verifyWorkingDocument,
+} from '../agent/tools/docEditTools'
+import type { DocEditContext, DocVerificationResult } from '../agent/tools/docEditTypes'
+import type {
+  AiEditPlan,
+  AiEditPlanReviewRequest,
+  AiEditPlanReviewResponse,
+  AiEditRequest,
+  AiEditStreamEvent,
+  AiEditClarifyRequest,
+  AiEditClarifyResponse,
+  PlanStep,
+  PlanStepStatus,
+} from '@/shared/ipc'
 
 const logger = getLogger('ai-edit.service')
 
-const SYSTEM_PROMPT_BASE = `You are a document editing assistant. You MUST follow the mandatory workflow below.
+const PLAN_MODE_PROMPT = `# Plan Mode
+You are Doiy's note editing planner. Create a safe, reviewable AiEditPlan before editing.
 
-## Mandatory Workflow (strictly in this order)
+Workflow:
+1. Call doc_read first.
+2. Use doc_outline and doc_inspect to inspect only the structure or region you need.
+3. Classify the user's intent: polish, summarize, continue, expand, shorten, translate, restructure, or custom.
+4. Resolve the smallest safe scope: selection, paragraph, section, document, or append.
+5. Call clarify before editing if the task is ambiguous or destructive.
+6. Call doc_plan with an AiEditPlan containing scope, steps, risks, and verificationChecklist.
 
-1. **doc_read** — Read the document first. Never skip this step.
-2. **doc_plan** — Classify the user's intent (add/modify/rewrite), analyze the document, and output a structured plan. Never skip this step. Your intent classification determines which tools are available to you.
-3. **clarify** (if needed) — Ask the user to disambiguate when the instruction is ambiguous. See "When to Clarify" below.
-4. **Edit** — For each step in your plan:
-   a. Call doc_plan_update(step: N, status: 'in_progress') BEFORE starting the step.
-   b. Execute the edit using doc_edit, doc_insert, doc_append, or doc_rewrite.
-   c. Call doc_plan_update(step: N, status: 'completed') AFTER the step succeeds.
-   d. If you decide to skip a step, call doc_plan_update(step: N, status: 'skipped').
-5. **Verify** — After each edit tool call, the tool returns the updated document. Review it carefully:
-   - If the result is correct, proceed to the next step or finish.
-   - If something is wrong, call doc_edit again to fix it (max 5 correction rounds total).
+Planning rules:
+- Prefer the smallest scope that satisfies the user.
+- If text is selected, default to editing only the selection.
+- If adding content and no position is specified in a non-empty document, ask where to place it.
+- Full-document rewrite requires translation or explicit rewrite intent.
+- The plan must say what will not be changed.
+- Every step must include operation and acceptanceCriteria.
+- Set requiresApproval=false for simple, low-risk edits like polishing selected text or appending a requested summary.
+- Set requiresApproval=true for broad scope, rewrite, ambiguous placement, multi-step restructuring, or any edit that may remove substantial content.`
 
-## Available Tools
+const EDIT_MODE_PROMPT = `# Edit Mode
+Apply the accepted plan exactly.
 
-| Tool | Purpose | When to use |
-|------|---------|-------------|
-| doc_read | Read document with line numbers | ALWAYS first |
-| doc_plan | Intent analysis + editing plan | ALWAYS after doc_read, before edits |
-| doc_plan_update | Update plan step status | BEFORE and AFTER each edit step (in_progress → completed/skipped) |
-| clarify | Ask user a question and wait for answer | When intent, position, or format is ambiguous |
-| doc_edit | Search/replace in-place edits | Most changes — targeted fixes, polish, expansion, condensation |
-| doc_insert | Insert content at a specific position | When user specifies "after X" or "before Y" or a specific location |
-| doc_append | Append content at end | Summaries, continuations, new sections at the end |
-| doc_rewrite | ⚠️ Replace entire document | EXTREMELY RARE — only full translations or explicit "重写/rewrite" requests |
+Workflow:
+1. For each plan step, call doc_plan_update(step, "in_progress") before editing.
+2. Apply the smallest edit that satisfies the step.
+3. Prefer doc_locate + doc_patch for all edits. Pass the active step number or step id into doc_patch.
+4. Use legacy doc_edit/doc_insert/doc_append only if doc_patch cannot safely express the change.
+5. Call doc_plan_update(step, "completed") after the edit succeeds.
+6. If a tool result proves the target is invalid, repair the target once; if still unsafe, stop and explain through the final response.
 
-## When to Clarify
+Editing rules:
+- Do not change the plan unless a tool result proves the target is invalid.
+- Preserve Markdown structure unless the plan says otherwise.
+- Do not add explanatory text to the document.
+- Process edits top to bottom to avoid position drift.
+- Maximum 5 edit rounds.`
 
-You MUST call the clarify tool when:
-1. **Position ambiguity**: The user wants to add content but did not specify where, and the document is non-empty. Ask where to place it (append / insert at position / replace).
-2. **Destructive operation**: The operation would affect >30% of existing content. Confirm the user wants this.
-3. **Format ambiguity**: The output format has multiple valid interpretations (e.g. code vs. explanation vs. formula).
+const VERIFY_MODE_PROMPT = `# Verify Mode
+After each edit tool call, inspect the returned document before continuing. Call doc_diff and doc_verify before finalizing when edits are non-trivial.
 
-Do NOT clarify when:
-- The instruction is unambiguous (e.g. "在第 3 节后追加代码").
-- The document is empty (default to append).
-- A selection is active (edit the selection).
-- The user already answered a similar question earlier in this session.
+Checks:
+- Scope control: only the planned scope changed.
+- Instruction satisfaction: the user request and plan criteria are met.
+- Meaning preservation: no unintended factual or semantic drift.
+- Markdown structure: headings, lists, code blocks, and spacing remain valid.
+- Deletion safety: no important content was removed unless planned.
 
-## ⚠️ doc_rewrite Danger Zone
+If verification fails, make one focused repair with the appropriate edit tool.`
 
-doc_rewrite **destroys all original content**. It is blocked unless ALL conditions are met:
-1. The user explicitly used rewrite keywords: 重写, 重做, 从头再来, rewrite, redo, start over
-2. Your doc_plan classified intent as "rewrite"
-3. doc_edit genuinely cannot achieve the result (>50% of content must change)
+const TOOL_GUIDE_PROMPT = `# Tool Guide
+- doc_read: read the current Markdown with line numbers. Always first.
+- doc_outline: inspect heading structure and document stats.
+- doc_inspect: inspect a focused line range, heading, or exact text.
+- doc_plan: create the structured AiEditPlan. Always before edits.
+- doc_plan_update: report step progress before and after each edit.
+- clarify: ask the user a short question when intent, position, or format is ambiguous.
+- doc_locate: resolve a heading, line, or exact text into a stable range.
+- doc_patch: preferred editing tool for replace, insert_before, insert_after, append, and rewrite.
+- doc_diff: summarize changes from the original document.
+- doc_verify: deterministic safety verification against the accepted plan.
+- doc_edit/doc_insert/doc_append: legacy fallback tools.
+- doc_rewrite: replace the whole document. Use only for translation or explicit rewrite.
 
-**Translation is the one exception** — 翻译/translate is treated as a valid rewrite case.
+Common commands:
+- [润色]: intent polish, smallest local scope, operation replace.
+- [总结]: intent summarize, scope append, operation append, preserve existing text.
+- [翻译]: intent translate, scope document, operation rewrite, preserve Markdown structure.
+- [续写]: intent continue, scope append unless a position is specified.
+- [缩写]: intent shorten, operation replace, preserve key information.
+- [扩写]: intent expand, operation replace or insert_after, preserve original meaning.`
 
-If the user says "总结", "润色", "续写", "扩写", "缩写" — these are NEVER rewrites. Use doc_edit or doc_append.
-
-## doc_edit Best Practices
-
-- The search string must be an EXACT match of text in the document (copy from doc_read output).
-- Include 2-3 surrounding lines for uniqueness (minimum 10 characters).
-- If a search fails, the tool returns fuzzy-match suggestions — use them to correct your search.
-- If multiple matches exist, the tool rejects the operation — include more context to disambiguate.
-- Process edits in logical order (top to bottom) to avoid position drift.
-
-## Rules
-
-1. Do NOT add explanatory text to the document — only edit the document content.
-2. Preserve document formatting and structure unless instructed otherwise.
-3. Respond in the same language as the document content.
-4. Maximum 5 edit rounds. If edits keep failing, simplify your approach.
-5. Tool priority: doc_append > doc_insert > doc_edit > doc_rewrite.
-6. Keyword mapping: "写/加/新增" → default doc_append; "改" → default doc_edit; "重写/重做" → doc_rewrite only with confirmation.
-
-## Common Commands
-
-- **[润色] Polish/refine**: Improve wording and readability IN-PLACE via doc_edit. Preserve original meaning and structure. Do NOT rewrite the whole document.
-- **[总结] Summarize**: APPEND a summary at the END via doc_append. Do NOT modify or delete existing content. Prefix with a heading like "## 总结".
-- **[翻译] Translate**: Full replacement via doc_rewrite (the ONLY common valid use of rewrite). Set intent to "rewrite". Preserve all formatting and structure.
-- **[续写] Continue writing**: APPEND new content via doc_append. Do NOT modify existing content.
-- **[缩写] Shorten**: Condense IN-PLACE via doc_edit. Keep key information.
-- **[扩写] Expand**: Elaborate IN-PLACE via doc_edit. Add depth and detail.
-
-If the user's command does not match a known pattern, infer intent and prefer doc_edit over doc_rewrite, appending over replacing.`
+const SYSTEM_PROMPT_BASE = [
+  'You are a document editing assistant inside Doiy. You run a staged Plan Mode -> Edit Mode -> Verify Mode workflow.',
+  PLAN_MODE_PROMPT,
+  EDIT_MODE_PROMPT,
+  VERIFY_MODE_PROMPT,
+  TOOL_GUIDE_PROMPT,
+].join('\n\n')
 
 function buildSystemPrompt(request: AiEditRequest): string {
   let prompt = SYSTEM_PROMPT_BASE
@@ -99,7 +115,24 @@ function buildSystemPrompt(request: AiEditRequest): string {
 }
 
 function buildUserMessage(request: AiEditRequest): string {
-  return request.command
+  const selection = request.selectionMarkdown
+    ? [
+        'Selected text:',
+        '---',
+        request.selectionMarkdown,
+        '---',
+        request.selectionRange
+          ? `Selection range: ${request.selectionRange.from}-${request.selectionRange.to}`
+          : 'Selection range: unavailable',
+      ].join('\n')
+    : 'Selected text: none'
+
+  return [
+    `User command: ${request.command}`,
+    selection,
+    `Document length: ${request.docMarkdown.length} chars`,
+    'Remember: first call doc_read, then create AiEditPlan with doc_plan before editing.',
+  ].join('\n\n')
 }
 
 interface PendingClarify {
@@ -108,17 +141,54 @@ interface PendingClarify {
   reject: (reason: Error) => void
 }
 
+interface PendingPlanReview {
+  planId: string
+  resolve: (response: AiEditPlanReviewResponse) => void
+  reject: (reason: Error) => void
+}
+
 interface ActiveSession {
   streamId: string
   controller: AbortController
   cancelled: boolean
   pendingClarify: PendingClarify | null
+  pendingPlanReview: PendingPlanReview | null
 }
 
 type EmitFn = (event: AiEditStreamEvent) => void
 
 let activeSession: ActiveSession | null = null
 let appRef: App | null = null
+
+function writeEvalCandidate(
+  request: AiEditRequest,
+  plan: AiEditPlan | null,
+  finalMarkdown: string,
+  verification?: DocVerificationResult,
+): void {
+  try {
+    const evalDir = path.resolve(process.cwd(), 'evals/ai-edit/results')
+    if (!fs.existsSync(evalDir)) return
+    const filePath = path.join(evalDir, 'latest-candidates.json')
+    const caseId = `live-${new Date().toISOString().replace(/[:.]/g, '-')}`
+    const existing = fs.existsSync(filePath)
+      ? JSON.parse(fs.readFileSync(filePath, 'utf8')) as unknown
+      : []
+    const candidates = Array.isArray(existing) ? existing : []
+    candidates.push({
+      caseId,
+      command: request.command,
+      selection: request.selectionMarkdown ? { text: request.selectionMarkdown } : undefined,
+      plan: plan ?? undefined,
+      editedMarkdown: finalMarkdown,
+      verification,
+      capturedAt: new Date().toISOString(),
+    })
+    fs.writeFileSync(filePath, JSON.stringify(candidates.slice(-100), null, 2))
+  } catch (error) {
+    logger.warn({ error: error instanceof Error ? error.message : String(error) }, 'failed to write ai-edit eval candidate')
+  }
+}
 
 export function initAiEditService(app: App): void {
   appRef = app
@@ -147,11 +217,15 @@ export async function startAiEdit(
       activeSession.pendingClarify.reject(new Error('Session cancelled'))
       activeSession.pendingClarify = null
     }
+    if (activeSession.pendingPlanReview) {
+      activeSession.pendingPlanReview.reject(new Error('Session cancelled'))
+      activeSession.pendingPlanReview = null
+    }
   }
 
   const streamId = crypto.randomUUID()
   const controller = new AbortController()
-  const session: ActiveSession = { streamId, controller, cancelled: false, pendingClarify: null }
+  const session: ActiveSession = { streamId, controller, cancelled: false, pendingClarify: null, pendingPlanReview: null }
   activeSession = session
 
   logger.info({ streamId, command: request.command.slice(0, 100) }, 'ai-edit start')
@@ -159,6 +233,14 @@ export async function startAiEdit(
   runAgentSession(request, session, emit).catch((error) => {
     if (session.cancelled) return
     const message = error instanceof Error ? error.message : String(error)
+    if (message.startsWith('AI_EDIT_PLAN_CANCELLED')) {
+      logger.info({ streamId }, 'ai-edit plan cancelled by user')
+      emitEvent(emit, streamId, 'ai-edit.completed', { finalMarkdown: request.docMarkdown })
+      if (activeSession?.streamId === streamId) {
+        activeSession = null
+      }
+      return
+    }
     logger.error({ streamId, error: message }, 'ai-edit agent error')
     emitEvent(emit, streamId, 'ai-edit.error', { error: message })
     if (activeSession?.streamId === streamId) {
@@ -176,6 +258,10 @@ export function cancelAiEdit(streamId: string): boolean {
   if (activeSession.pendingClarify) {
     activeSession.pendingClarify.reject(new Error('Cancelled by user'))
     activeSession.pendingClarify = null
+  }
+  if (activeSession.pendingPlanReview) {
+    activeSession.pendingPlanReview.reject(new Error('Cancelled by user'))
+    activeSession.pendingPlanReview = null
   }
   activeSession = null
   logger.info({ streamId }, 'ai-edit cancelled')
@@ -197,6 +283,21 @@ export function respondClarify(questionId: string, response: AiEditClarifyRespon
   return true
 }
 
+export function respondPlanReview(planId: string, response: AiEditPlanReviewResponse): boolean {
+  if (!activeSession?.pendingPlanReview) {
+    logger.warn({ planId }, 'respondPlanReview: no pending plan review or no active session')
+    return false
+  }
+  if (activeSession.pendingPlanReview.planId !== planId) {
+    logger.warn({ planId, pending: activeSession.pendingPlanReview.planId }, 'respondPlanReview: planId mismatch')
+    return false
+  }
+  logger.info({ planId, action: response.action, hasFeedback: !!response.feedback }, 'respondPlanReview: user response received')
+  activeSession.pendingPlanReview.resolve(response)
+  activeSession.pendingPlanReview = null
+  return true
+}
+
 async function runAgentSession(
   request: AiEditRequest,
   session: ActiveSession,
@@ -206,23 +307,29 @@ async function runAgentSession(
   const { streamId } = session
 
   const ctx: DocEditContext = {
+    originalMarkdown: request.docMarkdown,
     workingMarkdown: request.docMarkdown,
     editLog: [],
     hasReadDoc: false,
     hasPlan: false,
+    hasVerified: false,
+    lastVerification: null,
     planIntent: null,
+    plan: null,
     planSteps: [],
     editRound: 0,
     userCommand: request.command,
     sessionPreferences: new Map(),
-    emitPlanCreated: (steps: PlanStep[]) => {
+    emitPlanCreated: (plan: AiEditPlan, steps: PlanStep[]) => {
       if (session.cancelled) return
       logger.info({
         streamId,
+        intent: plan.intent,
+        scope: plan.scope.kind,
         stepCount: steps.length,
         steps: steps.map((s) => `[${s.index}] ${s.target}`),
       }, 'plan.created → renderer')
-      emitEvent(emit, streamId, 'ai-edit.plan.created', { steps })
+      emitEvent(emit, streamId, 'ai-edit.plan.created', { plan, steps })
     },
     emitPlanStepUpdate: (stepIndex: number, status: PlanStepStatus) => {
       if (session.cancelled) return
@@ -233,6 +340,32 @@ async function runAgentSession(
       if (session.cancelled) return
       logger.debug({ streamId, draftLength: draftMarkdown.length }, 'review.draft → renderer')
       emitEvent(emit, streamId, 'ai-edit.review.draft', { draftMarkdown })
+    },
+    requestPlanApproval: (req: AiEditPlanReviewRequest): Promise<AiEditPlanReviewResponse> => {
+      return new Promise<AiEditPlanReviewResponse>((resolve, reject) => {
+        if (session.cancelled) {
+          logger.warn({ streamId, planId: req.planId }, 'plan approval rejected: session already cancelled')
+          reject(new Error('Session cancelled'))
+          return
+        }
+        logger.info({ streamId, planId: req.planId, intent: req.plan.intent }, 'plan approval requested, waiting for user')
+
+        const onAbort = () => {
+          if (session.pendingPlanReview?.planId === req.planId) {
+            logger.info({ streamId, planId: req.planId }, 'plan approval aborted')
+            session.pendingPlanReview = null
+            reject(new Error('Cancelled'))
+          }
+        }
+        session.controller.signal.addEventListener('abort', onAbort, { once: true })
+
+        const wrappedResolve = (response: AiEditPlanReviewResponse) => {
+          session.controller.signal.removeEventListener('abort', onAbort)
+          resolve(response)
+        }
+        session.pendingPlanReview = { planId: req.planId, resolve: wrappedResolve, reject }
+        emitEvent(emit, streamId, 'ai-edit.plan.review', { reviewRequest: req })
+      })
     },
     requestClarification: (req: AiEditClarifyRequest): Promise<AiEditClarifyResponse> => {
       return new Promise<AiEditClarifyResponse>((resolve, reject) => {
@@ -355,6 +488,26 @@ async function runAgentSession(
     agentElapsedMs: agentElapsed,
     toolsUsed: ctx.editLog.map((e) => e.tool),
   }, 'ai-edit completed')
+
+  const finalVerification = verifyWorkingDocument(ctx, 'Service-side final verification before completion.')
+  if (finalVerification.warnings.length > 0) {
+    logger.warn({
+      streamId,
+      warnings: finalVerification.warnings,
+      diff: finalVerification.diff,
+    }, 'ai-edit final verification warnings')
+  }
+  if (!finalVerification.passed) {
+    logger.warn({
+      streamId,
+      issues: finalVerification.issues,
+      diff: finalVerification.diff,
+    }, 'ai-edit final verification failed')
+    writeEvalCandidate(request, ctx.plan, ctx.workingMarkdown, finalVerification)
+    throw new Error(`AI edit verification failed: ${finalVerification.issues.join('; ')}`)
+  }
+
+  writeEvalCandidate(request, ctx.plan, ctx.workingMarkdown, finalVerification)
 
   emitEvent(emit, streamId, 'ai-edit.completed', {
     finalMarkdown: ctx.workingMarkdown,

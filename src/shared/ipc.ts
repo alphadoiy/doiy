@@ -850,10 +850,56 @@ export type AiEditRequest = {
 
 export type PlanStepStatus = 'pending' | 'in_progress' | 'completed' | 'skipped'
 
+export type AiEditIntent =
+  | 'polish'
+  | 'summarize'
+  | 'continue'
+  | 'expand'
+  | 'shorten'
+  | 'translate'
+  | 'restructure'
+  | 'custom'
+
+export type AiEditScopeKind = 'selection' | 'paragraph' | 'section' | 'document' | 'append'
+
+export type AiEditOperation = 'replace' | 'insert_after' | 'insert_before' | 'append' | 'rewrite'
+
+export type AiEditPlanStep = {
+  id: string
+  title: string
+  target: string
+  operation: AiEditOperation
+  expectedChange: string
+  acceptanceCriteria: string[]
+}
+
+export type AiEditPlan = {
+  intent: AiEditIntent
+  scope: {
+    kind: AiEditScopeKind
+    anchor?: string
+    reason: string
+  }
+  userGoal: string
+  assumptions: string[]
+  requiresApproval: boolean
+  approvalReason?: string
+  clarificationNeeded: boolean
+  clarificationQuestion?: string
+  steps: AiEditPlanStep[]
+  risks: string[]
+  verificationChecklist: string[]
+}
+
 export type PlanStep = {
   index: number
+  id?: string
   target: string
   rationale: string
+  title?: string
+  operation?: AiEditOperation
+  expectedChange?: string
+  acceptanceCriteria?: string[]
   status: PlanStepStatus
 }
 
@@ -878,6 +924,17 @@ export type AiEditClarifyResponse = {
   customInput?: string
 }
 
+export type AiEditPlanReviewRequest = {
+  planId: string
+  plan: AiEditPlan
+}
+
+export type AiEditPlanReviewResponse = {
+  planId: string
+  action: 'approve' | 'revise' | 'cancel'
+  feedback?: string
+}
+
 export type AiEditStreamEventKind =
   | 'ai-edit.tool.start'
   | 'ai-edit.tool.complete'
@@ -887,6 +944,7 @@ export type AiEditStreamEventKind =
   | 'ai-edit.error'
   | 'ai-edit.clarify'
   | 'ai-edit.plan.created'
+  | 'ai-edit.plan.review'
   | 'ai-edit.plan.step_update'
 
 type AiEditEventBase = { streamId: string }
@@ -899,7 +957,8 @@ export type AiEditStreamEventPayloadMap = {
   'ai-edit.completed': { finalMarkdown: string }
   'ai-edit.error': { error: string }
   'ai-edit.clarify': { clarifyRequest: AiEditClarifyRequest }
-  'ai-edit.plan.created': { steps: PlanStep[] }
+  'ai-edit.plan.created': { steps: PlanStep[]; plan?: AiEditPlan }
+  'ai-edit.plan.review': { reviewRequest: AiEditPlanReviewRequest }
   'ai-edit.plan.step_update': { stepIndex: number; status: PlanStepStatus }
 }
 
@@ -1017,5 +1076,6 @@ export interface WorkbenchApi {
   startAiEdit: (input: AiEditRequest) => Promise<IpcResponse<StartAiEditResult>>
   cancelAiEdit: (streamId: string) => Promise<IpcResponse<CancelAiEditResult>>
   respondAiEditClarify: (response: AiEditClarifyResponse) => Promise<IpcResponse<{ ok: boolean }>>
+  respondAiEditPlanReview: (response: AiEditPlanReviewResponse) => Promise<IpcResponse<{ ok: boolean }>>
   onAiEditStreamEvent: (listener: (payload: AiEditStreamEvent) => void) => (() => void)
 }
