@@ -35,10 +35,10 @@ function scopeLabel(scope: string): string {
 function planToEditableText(plan: AiEditPlan): string {
   return [
     `目标：${plan.userGoal}`,
-    `范围：${scopeLabel(plan.scope.kind)} - ${plan.scope.anchor || plan.scope.reason}`,
+    `范围：${scopeLabel(plan.scope.kind)} - ${plan.scope.displayText || plan.scope.anchor || plan.scope.reason}`,
     `不会改：${plan.assumptions.join('；') || '未说明'}`,
     '步骤：',
-    ...plan.steps.map((step, index) => `${index + 1}. ${step.title}｜${step.operation}｜${step.expectedChange}`),
+    ...plan.steps.map((step, index) => `${index + 1}. ${step.displayText || step.title}｜${step.operation}｜${step.expectedChange}`),
     `验收：${plan.verificationChecklist.join('；')}`,
   ].join('\n')
 }
@@ -98,7 +98,7 @@ export function AiPlanReviewCard() {
             {plan.userGoal}
           </div>
           <div className="mt-1 text-[10px] text-[var(--on-surface-variant)] truncate">
-            范围：{plan.scope.anchor || plan.scope.reason}
+            范围：{plan.scope.displayText || plan.scope.anchor || plan.scope.reason}
           </div>
           {assumptions.length > 0 && (
             <div className="mt-1 text-[10px] text-[var(--on-surface-variant)] truncate">
@@ -114,7 +114,7 @@ export function AiPlanReviewCard() {
                 {index + 1}
               </span>
               <div className="min-w-0 flex-1">
-                <div className="truncate text-[var(--on-surface)]">{step.title}</div>
+                <div className="truncate text-[var(--on-surface)]">{step.displayText || step.title}</div>
                 <div className="truncate text-[10px] text-[var(--on-surface-variant)]">
                   {step.operation} · {step.expectedChange}
                 </div>

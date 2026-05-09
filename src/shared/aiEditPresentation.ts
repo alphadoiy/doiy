@@ -19,3 +19,32 @@ export function getAiEditToolLabel(toolName: string | null | undefined): string 
   if (!toolName) return null
   return AI_EDIT_TOOL_LABELS[toolName] ?? '处理文档'
 }
+
+export const AI_EDIT_INTENT_LABELS: Record<string, string> = {
+  polish: '润色',
+  summarize: '总结',
+  continue: '续写',
+  expand: '扩写',
+  shorten: '精简',
+  translate: '翻译',
+  restructure: '整理结构',
+  custom: '编辑',
+}
+
+export const AI_EDIT_SCOPE_LABELS: Record<string, string> = {
+  selection: '选区',
+  paragraph: '段落',
+  section: '章节',
+  document: '全文',
+  append: '追加',
+}
+
+export function getAiEditIntentLabel(intent: string | null | undefined): string {
+  if (!intent) return '编辑'
+  return AI_EDIT_INTENT_LABELS[intent] ?? '编辑'
+}
+
+export function getAiEditScopeLabel(scope: string | null | undefined): string {
+  if (!scope) return '内容'
+  return AI_EDIT_SCOPE_LABELS[scope] ?? '内容'
+}

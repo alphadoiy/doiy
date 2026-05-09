@@ -10,7 +10,11 @@ import {
   selectAiEditPlanSteps,
 } from '../../../store'
 import { useProseMirrorEditorContext } from './prosemirror-context'
-import { getAiEditToolLabel } from '@/shared/aiEditPresentation'
+import {
+  getAiEditIntentLabel,
+  getAiEditScopeLabel,
+  getAiEditToolLabel,
+} from '@/shared/aiEditPresentation'
 
 const QUICK_ACTIONS = [
   { id: 'polish', label: '润色', icon: Sparkles, prompt: '[润色] 请润色文档内容，提升表达质量和可读性，保持原意不变。' },
@@ -84,18 +88,25 @@ export function AiEditBar() {
   const toolLabel = getAiEditToolLabel(toolRunning)
 
   let runningLabel = 'AI 思考中...'
+  let runningPrefix = 'AI 正在编辑'
   if (planSteps.length > 0) {
     const completed = planSteps.filter((s) => s.status === 'completed').length
     const active = planSteps.find((s) => s.status === 'in_progress')
     if (active) {
-      runningLabel = `${active.target}（${completed}/${planSteps.length}）`
+      runningPrefix = '正在执行'
+      runningLabel = `${active.displayText || active.title || active.target} · ${completed}/${planSteps.length}`
     } else if (completed === planSteps.length) {
-      runningLabel = `已完成全部 ${planSteps.length} 步`
+      runningPrefix = '正在收尾'
+      runningLabel = `已完成 ${planSteps.length} 步，准备审阅`
     } else {
-      const planLabel = plan ? `${plan.intent} · ${plan.scope.kind}` : `${planSteps.length} 步`
-      runningLabel = `计划就绪（${planLabel}）`
+      runningPrefix = '计划就绪'
+      const planLabel = plan
+        ? `${getAiEditIntentLabel(plan.intent)} · ${getAiEditScopeLabel(plan.scope.kind)}`
+        : `${planSteps.length} 步`
+      runningLabel = planLabel
     }
   } else if (toolRunning) {
+    runningPrefix = toolLabel ? '正在处理' : 'AI 正在编辑'
     runningLabel = toolLabel ? `${toolLabel}中...` : 'AI 思考中...'
   }
 
@@ -124,7 +135,7 @@ export function AiEditBar() {
         <div className="ai-edit-bar__main">
           {isRunning ? (
             <div className="ai-edit-bar__running">
-              <span className="ai-edit-bar__eyebrow">{toolLabel ? `工具调用 · ${toolLabel}` : 'AI 正在编辑'}</span>
+              <span className="ai-edit-bar__eyebrow">{runningPrefix}</span>
               <span className="ai-edit-bar__status">{runningLabel}</span>
             </div>
           ) : (

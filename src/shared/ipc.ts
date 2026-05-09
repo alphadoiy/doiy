@@ -868,6 +868,7 @@ export type AiEditPlanStep = {
   id: string
   title: string
   target: string
+  displayText?: string
   operation: AiEditOperation
   expectedChange: string
   acceptanceCriteria: string[]
@@ -878,6 +879,7 @@ export type AiEditPlan = {
   scope: {
     kind: AiEditScopeKind
     anchor?: string
+    displayText?: string
     reason: string
   }
   userGoal: string
@@ -895,6 +897,7 @@ export type PlanStep = {
   index: number
   id?: string
   target: string
+  displayText?: string
   rationale: string
   title?: string
   operation?: AiEditOperation

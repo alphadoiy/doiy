@@ -38,6 +38,12 @@ Required plan fields include:
 - `verificationChecklist`: checks expected after editing.
 - `requiresApproval`: whether to pause for user approval before edits.
 
+Display boundary:
+
+- Keep execution anchors in plan data (`scope.anchor`, `step.target`) for tool matching and guardrails.
+- Provide user-facing display text separately (`scope.displayText`, `step.displayText`).
+- Renderer must prefer `displayText` and must not parse or sanitize markdown anchors itself.
+
 The plan is emitted to the renderer through `ai-edit.plan.created`. If approval is required, `ai-edit.plan.review` pauses the agent until the user approves, revises, or cancels.
 
 ## Tool Guardrails
@@ -84,14 +90,20 @@ The editor UI is centered within the right-side editor panel, not the whole app 
 
 Key files:
 
-- `AiEditBar.tsx`: composer, quick actions, current tool status.
+- `AiEditBar.tsx`: composer, quick actions, lightweight running status.
 - `AiProgressBar.tsx`: collapsible plan/task stack.
 - `AiPlanReviewCard.tsx`: editable approval card for risky plans.
-- `AiDiffReviewBar.tsx`: accept/reject review actions.
+- `AiDiffReviewBar.tsx`: accept/reject review actions in review mode.
 - `ai-edit.css`: AI edit UI styles.
 - `useAiEditStore.ts`: streaming state, pending approvals, suggestions, accept/reject behavior.
 
 Do not show raw tool names such as `doc_patch` in primary user-facing text. Use `getAiEditToolLabel` from `src/shared/aiEditPresentation.ts`.
+
+Interaction rules:
+
+- Plan card shows only user task steps, not internal tool call traces.
+- Internal tool calls are considered diagnostic telemetry, not primary UX content.
+- Bottom review bar appears only after editing finishes and store status is `reviewing`.
 
 ## Evaluation
 

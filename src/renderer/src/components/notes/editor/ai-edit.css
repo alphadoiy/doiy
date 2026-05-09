@@ -331,6 +331,21 @@
   z-index: 1;
 }
 
+.ai-task-card::before {
+  position: absolute;
+  top: 50px;
+  bottom: 14px;
+  left: 28px;
+  width: 1px;
+  background: linear-gradient(
+    180deg,
+    color-mix(in srgb, var(--on-surface-variant) 18%, transparent),
+    color-mix(in srgb, var(--on-surface-variant) 6%, transparent)
+  );
+  content: '';
+  pointer-events: none;
+}
+
 .ai-task-card__header {
   display: flex;
   align-items: center;
@@ -411,9 +426,9 @@
 
 .ai-task-card__steps {
   display: grid;
-  gap: 5px;
+  gap: 2px;
   margin: 0;
-  padding: 0 8px 10px;
+  padding: 0 10px 12px;
   max-height: min(40vh, 320px);
   overflow-y: auto;
   list-style: none;
@@ -421,35 +436,54 @@
 
 .ai-task-step {
   display: grid;
-  grid-template-columns: 22px minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 9px;
-  padding: 8px 8px;
-  border-radius: 13px;
-  background: color-mix(in srgb, var(--on-surface) 3.2%, transparent);
+  grid-template-columns: 36px minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 8px;
+  padding: 9px 8px;
+  border-radius: 14px;
+  background: transparent;
 }
 
 .ai-task-step--active {
   background:
-    linear-gradient(90deg, color-mix(in srgb, var(--kb-accent) 10%, transparent), transparent 75%),
-    color-mix(in srgb, var(--on-surface) 3.2%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--kb-accent) 15%, transparent);
+    linear-gradient(90deg, color-mix(in srgb, var(--kb-accent) 8%, transparent), transparent 82%);
 }
 
-.ai-task-step__index {
+.ai-task-step__rail {
+  position: relative;
   display: grid;
   place-items: center;
-  width: 22px;
-  height: 22px;
-  border-radius: 8px;
+  width: 36px;
+  min-height: 24px;
+  z-index: 1;
+}
+
+.ai-task-step__dot {
+  display: grid;
+  place-items: center;
+  width: 18px;
+  height: 18px;
+  margin-top: 1px;
+  border-radius: 999px;
   color: var(--on-surface-variant);
-  background: color-mix(in srgb, var(--on-surface) 5%, transparent);
-  font-size: 11px;
-  font-weight: 700;
+  background: color-mix(in srgb, var(--kb-menu-bg) 92%, white 8%);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--on-surface-variant) 16%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--kb-menu-bg) 86%, transparent);
+}
+
+.ai-task-step--completed .ai-task-step__dot,
+.ai-task-step--active .ai-task-step__dot {
+  color: white;
+  background: color-mix(in srgb, var(--kb-accent) 78%, var(--on-surface) 8%);
+  box-shadow:
+    0 0 0 1px color-mix(in srgb, var(--kb-accent) 28%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--kb-accent) 10%, transparent);
 }
 
 .ai-task-step__copy {
   min-width: 0;
+  padding-top: 1px;
 }
 
 .ai-task-step__title {
@@ -475,12 +509,11 @@
   display: inline-flex;
   align-items: center;
   justify-content: flex-end;
-  gap: 5px;
-  min-width: 68px;
-  padding: 4px 7px;
+  min-width: 54px;
+  padding: 4px 8px;
   border-radius: 999px;
   color: var(--on-surface-variant);
-  background: color-mix(in srgb, var(--on-surface) 4.5%, transparent);
+  background: color-mix(in srgb, var(--on-surface) 4%, transparent);
   font-size: 11px;
   font-weight: 650;
 }

@@ -457,7 +457,7 @@ export function NotesEditorShell({
     const diffPayload: AiDiffSyncPayload = {
       suggestions,
       isReviewing: true,
-      canResolve: aiEditStatus === 'running' || aiEditStatus === 'reviewing',
+      canResolve: aiEditStatus === 'reviewing',
     }
 
     let tr = view.state.tr.setMeta(aiDiffPluginKey, diffPayload).setMeta('addToHistory', false)

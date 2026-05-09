@@ -25,6 +25,20 @@ const SEARCH_SNIPPET_MAX = 80
 const INSPECT_CONTEXT_LINES = 4
 const REWRITE_KEYWORDS = ['重写', '重做', '从头再来', '全部替换', 'rewrite', 'redo', 'start over'] as const
 
+function toDisplayText(value: string | null | undefined): string | undefined {
+  if (!value) return undefined
+  const display = value
+    .replace(/(^|\n)\s{0,3}#{1,6}\s+/g, '$1')
+    .replace(/\s+#+\s*$/g, '')
+    .replace(/\*\*(.*?)\*\*/g, '$1')
+    .replace(/__(.*?)__/g, '$1')
+    .replace(/`([^`]+)`/g, '$1')
+    .replace(/\s+/g, ' ')
+    .trim()
+
+  return display || undefined
+}
+
 function addLineNumbers(text: string): string {
   return text
     .split('\n')
@@ -706,6 +720,12 @@ Default bias: conservative, local edits. If text is selected, default to selecti
         )
       }
 
+      plan.scope.displayText = toDisplayText(plan.scope.anchor) ?? toDisplayText(plan.scope.reason)
+      plan.steps = plan.steps.map((step) => ({
+        ...step,
+        displayText: toDisplayText(step.title) ?? toDisplayText(step.target),
+      }))
+
       ctx.hasPlan = true
       ctx.planIntent = plan.intent
       ctx.plan = plan
@@ -714,6 +734,7 @@ Default bias: conservative, local edits. If text is selected, default to selecti
         id: s.id,
         title: s.title,
         target: s.target,
+        displayText: s.displayText,
         rationale: s.expectedChange,
         operation: s.operation,
         expectedChange: s.expectedChange,

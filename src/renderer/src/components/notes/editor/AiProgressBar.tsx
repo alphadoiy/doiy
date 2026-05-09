@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, ChevronDown, Circle, CircleDashed, Clock3, Sparkles } from 'lucide-react'
+import { Check, ChevronDown, Circle, CircleDashed, Sparkles } from 'lucide-react'
 import {
   useAiEditStore,
   selectAiEditStatus,
@@ -9,6 +9,10 @@ import {
 } from '../../../store'
 import HypotrochoidLoader from '../../ui/HypotrochoidLoader'
 import type { PlanStep, PlanStepStatus } from '@/shared/ipc'
+import {
+  getAiEditIntentLabel,
+  getAiEditScopeLabel,
+} from '@/shared/aiEditPresentation'
 
 function statusLabel(status: PlanStepStatus): string {
   switch (status) {
@@ -39,11 +43,12 @@ function StatusIcon({ status }: { status: PlanStepStatus }) {
 function stepDescription(step: PlanStep): string {
   if (step.expectedChange) return step.expectedChange
   if (step.rationale) return step.rationale
-  return step.target
+  return step.displayText || step.target
 }
 
 function StepRow({ step, index }: { step: PlanStep; index: number }) {
   const isActive = step.status === 'in_progress'
+  const title = step.displayText || step.title || step.target
 
   return (
     <motion.li
@@ -54,13 +59,16 @@ function StepRow({ step, index }: { step: PlanStep; index: number }) {
       transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
       className={isActive ? 'ai-task-step ai-task-step--active' : `ai-task-step ai-task-step--${step.status}`}
     >
-      <div className="ai-task-step__index">{index + 1}</div>
+      <div className="ai-task-step__rail">
+        <div className="ai-task-step__dot">
+          <StatusIcon status={step.status} />
+        </div>
+      </div>
       <div className="ai-task-step__copy">
-        <div className="ai-task-step__title">{step.title || step.target}</div>
+        <div className="ai-task-step__title">{title || `任务 ${index + 1}`}</div>
         <div className="ai-task-step__description">{stepDescription(step)}</div>
       </div>
       <div className={`ai-task-step__status ai-task-step__status--${step.status}`}>
-        <StatusIcon status={step.status} />
         <span>{statusLabel(step.status)}</span>
       </div>
     </motion.li>
@@ -76,9 +84,9 @@ export function AiProgressBar() {
   const summary = useMemo(() => {
     const completed = planSteps.filter((step) => step.status === 'completed').length
     const activeStep = planSteps.find((step) => step.status === 'in_progress')
-    if (activeStep) return `正在处理：${activeStep.title || activeStep.target}`
+    if (activeStep) return activeStep.displayText || activeStep.title || activeStep.target
     if (completed === planSteps.length && planSteps.length > 0) return '所有任务已完成，正在整理审阅结果'
-    if (plan) return `${plan.intent} · ${plan.scope.kind}`
+    if (plan) return `${getAiEditIntentLabel(plan.intent)} · ${getAiEditScopeLabel(plan.scope.kind)}`
     return `${planSteps.length} 个任务`
   }, [plan, planSteps])
 
@@ -106,11 +114,10 @@ export function AiProgressBar() {
           <Sparkles size={14} />
         </span>
         <span className="ai-task-card__copy">
-          <span className="ai-task-card__eyebrow">AI 编辑计划</span>
+          <span className="ai-task-card__eyebrow">AI 正在编辑</span>
           <span className="ai-task-card__title">{summary}</span>
         </span>
         <span className="ai-task-card__meta">
-          <Clock3 size={12} />
           {completed}/{planSteps.length}
         </span>
         <ChevronDown className={collapsed ? 'ai-task-card__chevron' : 'ai-task-card__chevron ai-task-card__chevron--open'} size={14} />
