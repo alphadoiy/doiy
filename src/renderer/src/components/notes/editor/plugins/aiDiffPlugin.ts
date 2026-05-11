@@ -1,7 +1,9 @@
 import { Plugin, PluginKey } from 'prosemirror-state'
 import { Decoration, DecorationSet } from 'prosemirror-view'
+import { DOMSerializer, Fragment } from 'prosemirror-model'
 import { mapAiSuggestions } from '../aiSuggestions'
 import type { AiSuggestion } from '../../../../store/useAiEditStore'
+import { notesSchema } from '@/shared/editor/config'
 
 export interface AiDiffSyncPayload {
   suggestions: AiSuggestion[]
@@ -24,10 +26,26 @@ export type AiSuggestionActionDetail = {
 export const AI_SUGGESTION_ACTION_EVENT = 'ai-suggestion-action'
 export const EMPTY_AI_DIFF_PAYLOAD: AiDiffSyncPayload = { suggestions: [], isReviewing: false, canResolve: false }
 
-function createDeletionWidget(text: string): HTMLElement {
+function createDeletionWidget(text: string, deletedSlice?: unknown): HTMLElement {
+  if (Array.isArray(deletedSlice) && deletedSlice.length > 0) {
+    try {
+      const wrapper = document.createElement('div')
+      wrapper.className = 'ai-diff-delete ai-diff-delete--block'
+      const fragment = Fragment.fromJSON(notesSchema, deletedSlice)
+      const rendered = DOMSerializer.fromSchema(notesSchema).serializeFragment(fragment)
+      wrapper.appendChild(rendered)
+      if (wrapper.childNodes.length > 0) return wrapper
+    } catch {
+      // Fall back to text rendering when the deleted JSON no longer matches the schema.
+    }
+  }
+
   const span = document.createElement('span')
   span.className = 'ai-diff-delete'
   span.textContent = text
+  if (text.includes('\n') || text.length > 120) {
+    span.classList.add('ai-diff-delete--multiline')
+  }
   return span
 }
 
@@ -87,9 +105,10 @@ function buildDecorations(
       )
     }
 
-    if ((suggestion.kind === 'delete' || suggestion.kind === 'replace') && suggestion.deletedText) {
+    const hasDeletedSlice = Array.isArray(suggestion.deletedSlice) && suggestion.deletedSlice.length > 0
+    if ((suggestion.kind === 'delete' || suggestion.kind === 'replace') && (suggestion.deletedText || hasDeletedSlice)) {
       decorations.push(
-        Decoration.widget(suggestion.from, () => createDeletionWidget(suggestion.deletedText), {
+        Decoration.widget(suggestion.from, () => createDeletionWidget(suggestion.deletedText, suggestion.deletedSlice), {
           side: -1,
           key: `${suggestion.id}-delete`,
         }),

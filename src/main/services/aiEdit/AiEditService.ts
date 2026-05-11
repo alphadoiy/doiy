@@ -26,15 +26,15 @@ import type {
 const logger = getLogger('ai-edit.service')
 
 const PLAN_MODE_PROMPT = `# Plan Mode
-You are Doiy's note editing planner. Create a safe, reviewable AiEditPlan before editing.
+You may create an AiEditPlan when it improves safety or clarity.
 
 Workflow:
 1. Call doc_read first.
 2. Use doc_outline and doc_inspect to inspect only the structure or region you need.
 3. Classify the user's intent: polish, summarize, continue, expand, shorten, translate, restructure, or custom.
 4. Resolve the smallest safe scope: selection, paragraph, section, document, or append.
-5. Call clarify before editing if the task is ambiguous or destructive.
-6. Call doc_plan with an AiEditPlan containing scope, steps, risks, and verificationChecklist.
+5. For simple, low-risk, local edits, you may skip planning and edit directly.
+6. For broad, destructive, ambiguous, or multi-step edits, call clarify and then doc_plan with scope, steps, risks, and verificationChecklist before editing.
 
 Planning rules:
 - Prefer the smallest scope that satisfies the user.
@@ -47,14 +47,14 @@ Planning rules:
 - Set requiresApproval=true for broad scope, rewrite, ambiguous placement, multi-step restructuring, or any edit that may remove substantial content.`
 
 const EDIT_MODE_PROMPT = `# Edit Mode
-Apply the accepted plan exactly.
+If a plan exists, apply it exactly. If no plan exists, still keep edits minimal and reversible.
 
 Workflow:
-1. For each plan step, call doc_plan_update(step, "in_progress") before editing.
+1. If plan steps exist, call doc_plan_update(step, "in_progress") before editing that step.
 2. Apply the smallest edit that satisfies the step.
 3. Prefer doc_locate + doc_patch for all edits. Pass the active step number or step id into doc_patch.
 4. Use legacy doc_edit/doc_insert/doc_append only if doc_patch cannot safely express the change.
-5. Call doc_plan_update(step, "completed") after the edit succeeds.
+5. If plan steps exist, call doc_plan_update(step, "completed") after the edit succeeds.
 6. If a tool result proves the target is invalid, repair the target once; if still unsafe, stop and explain through the final response.
 
 Editing rules:
@@ -80,8 +80,8 @@ const TOOL_GUIDE_PROMPT = `# Tool Guide
 - doc_read: read the current Markdown with line numbers. Always first.
 - doc_outline: inspect heading structure and document stats.
 - doc_inspect: inspect a focused line range, heading, or exact text.
-- doc_plan: create the structured AiEditPlan. Always before edits.
-- doc_plan_update: report step progress before and after each edit.
+- doc_plan: create a structured AiEditPlan when the task is broad/risky/ambiguous/multi-step.
+- doc_plan_update: report step progress before and after each edit when plan mode is active.
 - clarify: ask the user a short question when intent, position, or format is ambiguous.
 - doc_locate: resolve a heading, line, or exact text into a stable range.
 - doc_patch: preferred editing tool for replace, insert_before, insert_after, append, and rewrite.
@@ -99,7 +99,7 @@ Common commands:
 - [扩写]: intent expand, operation replace or insert_after, preserve original meaning.`
 
 const SYSTEM_PROMPT_BASE = [
-  'You are a document editing assistant inside Doiy. You run a staged Plan Mode -> Edit Mode -> Verify Mode workflow.',
+  'You are a document editing assistant inside Doiy. Decide whether Plan Mode is needed based on task risk and complexity.',
   PLAN_MODE_PROMPT,
   EDIT_MODE_PROMPT,
   VERIFY_MODE_PROMPT,
@@ -131,7 +131,7 @@ function buildUserMessage(request: AiEditRequest): string {
     `User command: ${request.command}`,
     selection,
     `Document length: ${request.docMarkdown.length} chars`,
-    'Remember: first call doc_read, then create AiEditPlan with doc_plan before editing.',
+    'Remember: call doc_read first. Enter plan mode only when the task is broad, risky, ambiguous, or multi-step.',
   ].join('\n\n')
 }
 

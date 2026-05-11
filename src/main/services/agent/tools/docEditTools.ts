@@ -278,19 +278,12 @@ function planAllowsRewrite(ctx: DocEditContext): boolean {
   return ctx.plan?.steps.some((step) => step.operation === 'rewrite') === true
 }
 
-function requireReadAndPlan(ctx: DocEditContext, toolName: string): AgentToolResult<unknown> | null {
+function requireRead(ctx: DocEditContext, toolName: string): AgentToolResult<unknown> | null {
   if (!ctx.hasReadDoc) {
     logger.warn({ tool: toolName }, 'tool blocked: doc_read not called')
     return toolResult(
       'ERROR: You must call doc_read first to understand the document before editing. Call doc_read now.',
       { error: 'doc_read_required' },
-    )
-  }
-  if (!ctx.hasPlan) {
-    logger.warn({ tool: toolName }, 'tool blocked: doc_plan not called')
-    return toolResult(
-      'ERROR: You must call doc_plan first to outline your editing strategy. Call doc_plan now.',
-      { error: 'doc_plan_required' },
     )
   }
   return null
@@ -305,6 +298,8 @@ function requireActivePlanOperation(
   toolName: string,
   allowedOperations: PatchOperation[],
 ): AgentToolResult<unknown> | null {
+  if (!ctx.hasPlan) return null
+
   const activeStep = getActivePlanStep(ctx)
   if (!activeStep) {
     logger.warn({ tool: toolName }, 'tool blocked: no in_progress plan step')
@@ -341,6 +336,16 @@ function resolvePatchPlanGuard(
   ctx: DocEditContext,
   params: { operation: PatchOperation; step?: number; stepId?: string },
 ): AgentToolResult<unknown> | null {
+  if (!ctx.hasPlan) {
+    if (params.step != null || params.stepId) {
+      return toolResult(
+        'BLOCKED: step/stepId was provided but no plan is active. Call doc_plan first or remove step references.',
+        { error: 'plan_not_active' },
+      )
+    }
+    return null
+  }
+
   let step = params.step != null
     ? ctx.planSteps.find((candidate) => candidate.index === params.step)
     : null
@@ -451,7 +456,7 @@ export function verifyWorkingDocument(ctx: DocEditContext, notes?: string): DocV
   const diff = buildDiffSummary(ctx.originalMarkdown, ctx.workingMarkdown)
 
   if (!ctx.hasPlan || !ctx.plan) {
-    issues.push('No accepted plan exists.')
+    warnings.push('No plan was used; verification falls back to generic safety checks.')
   }
 
   if (ctx.plan?.steps.length && !diff.changed) {
@@ -612,7 +617,7 @@ export function createDocPlanTool(ctx: DocEditContext): AgentTool {
   return {
     name: 'doc_plan',
     label: '编辑计划',
-    description: `Create a reviewable AiEditPlan BEFORE making any edits. This is REQUIRED after doc_read and before any editing tool.
+    description: `Create a reviewable AiEditPlan before making complex edits. Use this for broad, risky, ambiguous, or multi-step tasks.
 
 The plan must separate exploration facts from editing decisions. It must say:
 1. What the user wants.
@@ -910,7 +915,7 @@ export function createDocPlanUpdateTool(ctx: DocEditContext): AgentTool {
     label: '更新计划进度',
     description: `Update the status of a step in your editing plan. Call this BEFORE starting a step (set to "in_progress") and AFTER completing it (set to "completed"). If you decide to skip a step, set it to "skipped".
 
-This tool is the ONLY way to advance your plan progress. The system tracks and displays progress to the user based on your updates.`,
+Use this tool only when plan mode is active. The system tracks and displays progress to the user based on your updates.`,
     parameters: Type.Object({
       step: Type.Number({ description: 'Step number (1-based, matching the step number from doc_plan).' }),
       status: Type.Union([
@@ -989,7 +994,7 @@ Requirements:
       ),
     }),
     execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
-      const guard = requireReadAndPlan(ctx, 'doc_edit')
+      const guard = requireRead(ctx, 'doc_edit')
       if (guard) return guard
       const operationGuard = requireActivePlanOperation(ctx, 'doc_edit', ['replace'])
       if (operationGuard) return operationGuard
@@ -1157,9 +1162,8 @@ export function createDocPatchTool(ctx: DocEditContext): AgentTool {
     description: `Apply a guarded structured patch using a stable anchor. Prefer this over doc_edit/doc_insert/doc_append.
 
 Guardrails:
-- You must have an accepted plan.
-- operation must match the active in_progress plan step.
-- Pass step or stepId when possible so the tool can enforce the exact approved step.
+- If a plan is active, operation must match the active in_progress plan step.
+- If a plan is active, pass step or stepId when possible so the tool can enforce the exact approved step.
 - replace requires expectedOldText unless the anchor itself is the exact text to replace.
 - rewrite is only allowed for translation or explicit rewrite plans.`,
     parameters: Type.Object({
@@ -1189,7 +1193,7 @@ Guardrails:
       description: Type.Optional(Type.String({ description: 'Brief description of the patch.' })),
     }),
     execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
-      const guard = requireReadAndPlan(ctx, 'doc_patch')
+      const guard = requireRead(ctx, 'doc_patch')
       if (guard) return guard
 
       const params = rawParams as {
@@ -1298,7 +1302,7 @@ Use exactly one positioning method. The same search constraints as doc_edit appl
       description: Type.Optional(Type.String({ description: 'Brief description of the inserted content.' })),
     }),
     execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
-      const guard = requireReadAndPlan(ctx, 'doc_insert')
+      const guard = requireRead(ctx, 'doc_insert')
       if (guard) return guard
       const operationGuard = requireActivePlanOperation(ctx, 'doc_insert', ['insert_before', 'insert_after'])
       if (operationGuard) return operationGuard
@@ -1391,7 +1395,7 @@ export function createDocAppendTool(ctx: DocEditContext): AgentTool {
       ),
     }),
     execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
-      const guard = requireReadAndPlan(ctx, 'doc_append')
+      const guard = requireRead(ctx, 'doc_append')
       if (guard) return guard
       const operationGuard = requireActivePlanOperation(ctx, 'doc_append', ['append'])
       if (operationGuard) return operationGuard
@@ -1441,8 +1445,16 @@ Only use doc_rewrite for full translations or complete content replacement.`,
       ),
     }),
     execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
-      const guard = requireReadAndPlan(ctx, 'doc_rewrite')
+      const guard = requireRead(ctx, 'doc_rewrite')
       if (guard) return guard
+
+      if (!ctx.hasPlan) {
+        return toolResult(
+          'BLOCKED: doc_rewrite requires plan mode. Call doc_plan first and include a rewrite step before rewriting the full document.',
+          { error: 'doc_plan_required_for_rewrite' },
+        )
+      }
+
       const operationGuard = requireActivePlanOperation(ctx, 'doc_rewrite', ['rewrite'])
       if (operationGuard) return operationGuard
 

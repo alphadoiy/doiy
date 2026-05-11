@@ -1,6 +1,6 @@
 import { create } from 'zustand'
 import type { AiEditPlan, AiEditPlanReviewRequest, AiEditStreamEvent, AiEditClarifyRequest, PlanStep } from '@/shared/ipc'
-import { pmJsonToMarkdown, plainTextOrMarkdownToPmJson } from '@/shared/editor/config'
+import { hasSamePmBlockStructure, notesSchema, pmJsonToMarkdown, plainTextOrMarkdownToPmJson } from '@/shared/editor/config'
 import { areAiSuggestionsEqual } from '../components/notes/editor/aiSuggestions'
 import { getLogger } from '../lib/logger'
 
@@ -9,6 +9,20 @@ const logger = getLogger('ai-edit.store')
 function parseMarkdownToDocJson(markdown: string): Record<string, unknown> {
   const docJsonString = plainTextOrMarkdownToPmJson(markdown)
   return JSON.parse(docJsonString) as Record<string, unknown>
+}
+
+function shouldPreserveBlockStructure(plan: AiEditPlan | null): boolean {
+  if (!plan) return false
+  if (plan.intent === 'restructure' || plan.intent === 'custom') return false
+  if (plan.scope.kind !== 'document') return false
+  return plan.steps.some((step) => step.operation === 'rewrite' || step.operation === 'replace')
+}
+
+function hasBlockStructureChanged(originalDocJson: Record<string, unknown>, modifiedDocJson: Record<string, unknown>): boolean {
+  return !hasSamePmBlockStructure(
+    notesSchema.nodeFromJSON(originalDocJson),
+    notesSchema.nodeFromJSON(modifiedDocJson),
+  )
 }
 
 export interface AiSuggestion {
@@ -20,6 +34,7 @@ export interface AiSuggestion {
   originalTo: number
   insertedText: string
   deletedText: string
+  deletedSlice?: unknown
 }
 
 interface AgentStep {
@@ -259,8 +274,14 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
         }
 
         try {
-          const { modifiedDocJson: currentModifiedDocJson } = get()
+          const { originalDocJson, modifiedDocJson: currentModifiedDocJson, plan } = get()
           const modifiedDocJson = parseMarkdownToDocJson(finalMarkdown)
+          if (originalDocJson && shouldPreserveBlockStructure(plan) && hasBlockStructureChanged(originalDocJson, modifiedDocJson)) {
+            logger.error({}, 'ai-edit.completed: parsed result changed the block structure')
+            set({ status: 'error', error: 'AI 返回结果改变了原有 Markdown 块结构，已阻止应用。请重试并要求保留标题、段落、列表等结构。' })
+            return
+          }
+
           const nextModifiedDocJsonString = JSON.stringify(modifiedDocJson)
           const currentModifiedDocJsonString = currentModifiedDocJson ? JSON.stringify(currentModifiedDocJson) : null
 
@@ -295,7 +316,13 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
         }
 
         try {
+          const { originalDocJson, plan } = get()
           const modifiedDocJson = parseMarkdownToDocJson(draftMarkdown)
+          if (originalDocJson && shouldPreserveBlockStructure(plan) && hasBlockStructureChanged(originalDocJson, modifiedDocJson)) {
+            logger.warn({}, 'ai-edit.review.draft: parsed draft changed the block structure')
+            break
+          }
+
           const nextModifiedDocJsonString = JSON.stringify(modifiedDocJson)
           const currentModifiedDocJsonString = currentModifiedDocJson ? JSON.stringify(currentModifiedDocJson) : null
           if (nextModifiedDocJsonString === currentModifiedDocJsonString) break

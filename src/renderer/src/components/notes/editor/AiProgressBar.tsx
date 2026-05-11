@@ -6,6 +6,7 @@ import {
   selectAiEditStatus,
   selectAiEditPlan,
   selectAiEditPlanSteps,
+  selectAiEditPendingPlanReview,
 } from '../../../store'
 import HypotrochoidLoader from '../../ui/HypotrochoidLoader'
 import type { PlanStep, PlanStepStatus } from '@/shared/ipc'
@@ -79,6 +80,7 @@ export function AiProgressBar() {
   const status = useAiEditStore(selectAiEditStatus)
   const plan = useAiEditStore(selectAiEditPlan)
   const planSteps = useAiEditStore(selectAiEditPlanSteps)
+  const pendingPlanReview = useAiEditStore(selectAiEditPendingPlanReview)
   const [collapsed, setCollapsed] = useState(false)
 
   const summary = useMemo(() => {
@@ -90,7 +92,7 @@ export function AiProgressBar() {
     return `${planSteps.length} 个任务`
   }, [plan, planSteps])
 
-  if (status !== 'running' || planSteps.length === 0) return null
+  if (status !== 'running' || planSteps.length === 0 || pendingPlanReview) return null
 
   const completed = planSteps.filter((step) => step.status === 'completed').length
 

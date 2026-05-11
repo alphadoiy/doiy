@@ -15,9 +15,20 @@ export const AI_EDIT_TOOL_LABELS: Record<string, string> = {
   doc_verify: '验证结果',
 }
 
+export const AI_EDIT_TOOL_STATUS_BLACKLIST: Record<string, string> = {
+  // doc_read only reads in-memory markdown and usually finishes in a few ms.
+  // Showing it creates a blink with low user value.
+  doc_read: '瞬时预读步骤，展示价值低且易造成闪烁感',
+}
+
 export function getAiEditToolLabel(toolName: string | null | undefined): string | null {
   if (!toolName) return null
   return AI_EDIT_TOOL_LABELS[toolName] ?? '处理文档'
+}
+
+export function shouldShowAiEditToolStatus(toolName: string | null | undefined): boolean {
+  if (!toolName) return false
+  return !(toolName in AI_EDIT_TOOL_STATUS_BLACKLIST)
 }
 
 export const AI_EDIT_INTENT_LABELS: Record<string, string> = {

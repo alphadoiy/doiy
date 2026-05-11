@@ -64,7 +64,7 @@ export function AiDiffReviewBar() {
           <FileCheck2 size={15} />
         </span>
         <div className="min-w-0">
-          <div className="ai-diff-review-bar__title">Review AI edits</div>
+          <div className="ai-diff-review-bar__title">审阅 AI 修改</div>
           <div className="ai-diff-review-bar__meta">
             {summary} · 在正文中逐处高亮，可单独接受或拒绝
           </div>
@@ -75,21 +75,21 @@ export function AiDiffReviewBar() {
         <button
           type="button"
           onClick={rejectAll}
+          title="拒绝全部修改（Esc）"
           className="ai-review-secondary-button"
         >
           <X size={13} />
           <span>拒绝</span>
-          <kbd>Esc</kbd>
         </button>
 
         <button
           type="button"
           onClick={acceptAll}
+          title="接受全部修改（⌘↵）"
           className="ai-review-primary-button"
         >
           <Check size={13} />
           <span>接受</span>
-          <kbd>⌘↵</kbd>
         </button>
       </div>
     </motion.div>

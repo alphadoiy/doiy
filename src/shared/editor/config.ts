@@ -4,7 +4,7 @@
 
 const LOG_TAG = '[editor.config]'
 
-import { Schema } from 'prosemirror-model'
+import { Fragment, Schema } from 'prosemirror-model'
 import type { MarkSpec, Node as ProseMirrorNode, NodeSpec } from 'prosemirror-model'
 import { schema as basicSchema } from 'prosemirror-schema-basic'
 import { addListNodes } from 'prosemirror-schema-list'
@@ -209,10 +209,11 @@ const markdownTokens = {
   hr: { node: 'horizontal_rule' },
   image: { node: 'image', getAttrs: (token: Token) => {
     const attrs = new Map(token.attrs ?? [])
+    const alt = token.content?.trim() || attrs.get('alt') || null
     return {
       src: attrs.get('src') ?? '',
       title: attrs.get('title') ?? null,
-      alt: attrs.get('alt') ?? null,
+      alt,
     }
   } },
   s: { mark: 'strike' },
@@ -274,38 +275,27 @@ function normalizeTaskItemsFromMarkdown(doc: ProseMirrorNode): ProseMirrorNode {
   return tr.doc
 }
 
-function applyTaskMarkersForSerialize(doc: ProseMirrorNode): ProseMirrorNode {
-  const tr = new Transform(doc)
-  const updates: Array<{ pos: number; marker: string; needsInsert: boolean }> = []
-
-  doc.descendants((node, pos) => {
-    if (node.type !== notesSchema.nodes.list_item || !node.attrs.task) return
-    const first = node.firstChild
-    if (!first || first.type !== notesSchema.nodes.paragraph) return
-    const firstText = first.textContent
-    if (TASK_PREFIX.test(firstText)) return
-    updates.push({
-      pos,
-      marker: node.attrs.checked ? '[x] ' : '[ ] ',
-      needsInsert: true,
-    })
-  })
-
-  for (const update of updates.sort((a, b) => b.pos - a.pos)) {
-    if (!update.needsInsert) continue
-    const node = tr.doc.nodeAt(update.pos)
-    if (!node || node.type !== notesSchema.nodes.list_item) continue
-    const paragraphStart = update.pos + 1
-    const contentStart = paragraphStart + 1
-    tr.insert(contentStart, notesSchema.text(update.marker))
-  }
-
-  return tr.doc
-}
-
 const notesMarkdownSerializer = new MarkdownSerializer(
   {
     ...defaultMarkdownSerializer.nodes,
+    bullet_list(state, node) {
+      state.renderList(node, '  ', () => '- ')
+    },
+    list_item(state, node) {
+      if (!node.attrs.task || node.childCount === 0 || node.firstChild?.type !== notesSchema.nodes.paragraph) {
+        state.renderContent(node)
+        return
+      }
+
+      const marker = node.attrs.checked ? '[x] ' : '[ ] '
+      state.write(marker)
+      state.renderInline(node.firstChild, false)
+      state.closeBlock(node.firstChild)
+
+      for (let i = 1; i < node.childCount; i += 1) {
+        state.render(node.child(i), node, i)
+      }
+    },
     code_block(state, node) {
       state.write('```')
       const language = typeof node.attrs.language === 'string' && node.attrs.language.trim() ? node.attrs.language.trim() : ''
@@ -412,11 +402,69 @@ export function plainTextOrMarkdownToPmJson(markdownOrText: string): string {
 export function pmJsonToMarkdown(pmJson: string): string {
   try {
     const parsedDoc = parsePmDocJson(pmJson)
-    const doc = applyTaskMarkersForSerialize(parsedDoc)
-    return notesMarkdownSerializer.serialize(doc)
+    return notesMarkdownSerializer.serialize(parsedDoc)
   } catch (error) {
     throw new Error(`ProseMirror to Markdown conversion failed: ${error instanceof Error ? error.message : String(error)}`)
   }
+}
+
+export function pmNodeToMarkdown(node: ProseMirrorNode): string {
+  const doc = node.type === notesSchema.nodes.doc
+    ? node
+    : notesSchema.nodes.doc.create(null, Fragment.from(node))
+  return notesMarkdownSerializer.serialize(doc)
+}
+
+export function pmSliceToMarkdown(pmJson: string, from: number, to: number): string {
+  try {
+    const parsedDoc = parsePmDocJson(pmJson)
+    const start = Math.max(0, Math.min(from, parsedDoc.content.size))
+    const end = Math.max(start, Math.min(to, parsedDoc.content.size))
+    if (end <= start) return ''
+
+    const slice = parsedDoc.slice(start, end)
+    if (slice.content.childCount === 0) return parsedDoc.textBetween(start, end, '\n')
+
+    const sliceDoc = notesSchema.nodes.doc.create(null, slice.content)
+    return pmNodeToMarkdown(sliceDoc).trim()
+  } catch (error) {
+    console.warn(LOG_TAG, 'pmSliceToMarkdown: slice serialization failed', { from, to, err: error instanceof Error ? error.message : String(error) })
+    return ''
+  }
+}
+
+export type BlockStructureEntry = {
+  depth: number
+  type: string
+  attrs?: Record<string, unknown>
+}
+
+export function getPmBlockStructure(doc: ProseMirrorNode): BlockStructureEntry[] {
+  const structure: BlockStructureEntry[] = []
+
+  const visit = (node: ProseMirrorNode, depth: number) => {
+    if (node.isBlock && node.type !== notesSchema.nodes.doc) {
+      const entry: BlockStructureEntry = {
+        depth,
+        type: node.type.name,
+      }
+      if (Object.keys(node.attrs).length > 0) {
+        entry.attrs = node.attrs as Record<string, unknown>
+      }
+      structure.push(entry)
+    }
+
+    node.forEach((child) => {
+      visit(child, child.isBlock ? depth + 1 : depth)
+    })
+  }
+
+  visit(doc, -1)
+  return structure
+}
+
+export function hasSamePmBlockStructure(left: ProseMirrorNode, right: ProseMirrorNode): boolean {
+  return JSON.stringify(getPmBlockStructure(left)) === JSON.stringify(getPmBlockStructure(right))
 }
 
 export function parseNoteContent(content?: string): NoteContentParseResult {

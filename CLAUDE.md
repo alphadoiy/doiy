@@ -173,3 +173,4 @@ src/
 - ❌ 在渲染层直接使用 `ipcRenderer`
 - ❌ 在 `App.tsx` 中堆积业务逻辑
 - ❌ 用硬编码 `setTimeout` 代替可用的事件回调/状态订阅机制
+- ❌ AI Edit suggestion 生成依赖不可解释的兜底路径（优先使用确定性算法，并用测试覆盖降级场景）

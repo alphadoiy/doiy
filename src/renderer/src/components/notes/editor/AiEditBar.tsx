@@ -14,7 +14,9 @@ import {
   getAiEditIntentLabel,
   getAiEditScopeLabel,
   getAiEditToolLabel,
+  shouldShowAiEditToolStatus,
 } from '@/shared/aiEditPresentation'
+import { pmSliceToMarkdown } from '@/shared/editor/config'
 
 const QUICK_ACTIONS = [
   { id: 'polish', label: '润色', icon: Sparkles, prompt: '[润色] 请润色文档内容，提升表达质量和可读性，保持原意不变。' },
@@ -54,7 +56,8 @@ export function AiEditBar() {
 
       if (hasSelection) {
         const { from, to } = editorState.selection
-        selectionMarkdown = editorState.doc.textBetween(from, to, '\n')
+        const docJsonString = JSON.stringify(docJson)
+        selectionMarkdown = pmSliceToMarkdown(docJsonString, from, to) || editorState.doc.textBetween(from, to, '\n')
         selectionRange = { from, to }
       }
 
@@ -84,7 +87,8 @@ export function AiEditBar() {
   const isRunning = status === 'running'
 
   const lastTool = agentSteps[agentSteps.length - 1]
-  const toolRunning = lastTool?.status === 'running' ? lastTool.toolName : null
+  const currentRunningTool = lastTool?.status === 'running' ? lastTool.toolName : null
+  const toolRunning = shouldShowAiEditToolStatus(currentRunningTool) ? currentRunningTool : null
   const toolLabel = getAiEditToolLabel(toolRunning)
 
   let runningLabel = 'AI 思考中...'
@@ -112,7 +116,7 @@ export function AiEditBar() {
 
   const canSubmit = inputValue.trim().length > 0 && !isRunning
 
-  if (!showBar) return null
+  if (!showBar || status === 'reviewing') return null
 
   return (
     <motion.div
