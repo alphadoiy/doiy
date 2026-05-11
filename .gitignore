@@ -3,6 +3,7 @@ node_modules/
 
 # Build outputs (single build system: electron-vite)
 out/
+ladle-build/
 
 # Legacy outputs from old build systems
 dist/

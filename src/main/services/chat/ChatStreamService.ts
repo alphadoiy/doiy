@@ -15,7 +15,7 @@ import type {
 } from '@/shared/ipc'
 import { loadChatModelSettings } from '../preferences/PreferenceService'
 import { ChatMessageService } from './ChatMessageService'
-import { ChatSessionService } from './ChatSessionService'
+import { ChatSessionService, DEFAULT_CHAT_SESSION_TITLE } from './ChatSessionService'
 import { getLogger } from '../logging/LoggerService'
 import { resolvePipeline } from './pipelines'
 
@@ -105,6 +105,20 @@ function pickLatestUserQuestion(messages: ChatModelMessage[]): string {
     return JSON.stringify(message.content)
   }
   return ''
+}
+
+function isFirstConversationTurn(messages: ChatModelMessage[]): boolean {
+  return messages.filter((message) => message.role === 'user' || message.role === 'assistant').length === 1
+}
+
+function deriveSessionTitleFromQuestion(question: string): string {
+  const normalized = question
+    .replace(/\s+/g, ' ')
+    .replace(/^["'“”‘’「」『』]+|["'“”‘’「」『』。.!?！？:：,，;；]+$/g, '')
+    .trim()
+
+  if (!normalized) return DEFAULT_CHAT_SESSION_TITLE
+  return normalized.length > 18 ? `${normalized.slice(0, 18)}…` : normalized
 }
 
 function upsertToolPart(
@@ -237,6 +251,28 @@ export class ChatStreamService {
     const trimmedConversation = conversationMessages.slice(-MAX_CONTEXT_MESSAGES)
 
     return [...systemMessages, ...trimmedConversation]
+  }
+
+  private maybeUpdateFirstTurnTitle(
+    active: ActiveChatStream,
+    sessionId: string,
+    contextMessages: ChatModelMessage[],
+  ): void {
+    if (!isFirstConversationTurn(contextMessages)) return
+
+    const currentSession = this.sessionService.getSession(sessionId)
+    if (!currentSession || currentSession.titleSource !== 'auto') return
+    if (currentSession.title.trim() !== DEFAULT_CHAT_SESSION_TITLE) return
+
+    const question = pickLatestUserQuestion(contextMessages)
+    if (!question) return
+
+    const updatedSession = this.sessionService.updateAutoTitle(sessionId, deriveSessionTitleFromQuestion(question))
+    if (!updatedSession || active.cancelled) return
+
+    this.emit(active, 'chat.session.updated', 'update', {
+      session: updatedSession,
+    })
   }
 
   async startStream(input: StartChatStreamInput): Promise<{
@@ -445,13 +481,8 @@ export class ChatStreamService {
       )
       const normalizedAnswer = result.answer.trim()
       const toolParts = (current?.parts ?? []).filter((part): part is ChatMessageToolPart => part.type === 'tool')
-      const fallbackText = (() => {
-        if (normalizedAnswer) {
-          return result.answer
-        }
-        if (toolParts.length === 0) {
-          return ''
-        }
+      const toolOnlySummary = (() => {
+        if (normalizedAnswer || toolParts.length === 0) return ''
         const lastTool = toolParts[toolParts.length - 1]
         if (lastTool.status === 'error') {
           return `工具 ${lastTool.toolName} 调用失败：${lastTool.output ?? '请展开工具卡片查看详情。'}`
@@ -459,12 +490,13 @@ export class ChatStreamService {
         return `已完成工具 ${lastTool.toolName} 调用。`
       })()
 
-      if (!hasTextContent && fallbackText) {
-        this.messageService.updateMessageParts(active.messageId, [{ type: 'text', text: fallbackText }], 'streaming')
+      if (!hasTextContent && (normalizedAnswer || toolOnlySummary)) {
+        const visibleText = normalizedAnswer ? result.answer : toolOnlySummary
+        this.messageService.updateMessageParts(active.messageId, [{ type: 'text', text: visibleText }], 'streaming')
         this.emit(active, 'chat.stream.delta', 'update', {
           partType: 'text',
-          delta: fallbackText,
-          fullText: fallbackText,
+          delta: visibleText,
+          fullText: visibleText,
         })
       }
 
@@ -482,6 +514,7 @@ export class ChatStreamService {
         throw new Error('Assistant message not found after stream.')
       }
 
+      this.maybeUpdateFirstTurnTitle(active, sessionId, contextMessages)
       this.sessionService.touchSession(sessionId)
       this.emit(active, 'chat.stream.completed', 'complete', {
         message: finalMessage,

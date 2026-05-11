@@ -820,6 +820,9 @@ export type ChatStreamEventPayloadMap = {
       totalTokens?: number
     }
   }
+  'chat.session.updated': {
+    session: ChatSession
+  }
   'chat.stream.completed': {
     message: ChatMessage
     finishReason: 'stop' | 'length' | 'cancelled' | 'error'

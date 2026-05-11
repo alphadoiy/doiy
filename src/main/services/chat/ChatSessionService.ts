@@ -2,6 +2,8 @@ import { randomUUID } from 'node:crypto'
 import type { ChatSession, ChatSessionTitleSource } from '@/shared/ipc'
 import { getDatabase } from '../database'
 
+export const DEFAULT_CHAT_SESSION_TITLE = '新对话'
+
 type ChatSessionRow = {
   id: string
   title: string
@@ -52,7 +54,7 @@ export class ChatSessionService {
   createSession(input?: { title?: string; titleSource?: ChatSessionTitleSource }): ChatSession {
     const db = getDatabase()
     const now = Date.now()
-    const title = input?.title?.trim() || '新对话'
+    const title = input?.title?.trim() || DEFAULT_CHAT_SESSION_TITLE
     const titleSource: ChatSessionTitleSource = input?.titleSource ?? 'auto'
     const session: ChatSession = {
       id: randomUUID(),
@@ -80,27 +82,40 @@ export class ChatSessionService {
     return session
   }
 
-  renameSession(sessionId: string, title: string): ChatSession | null {
+  private updateSessionTitle(
+    sessionId: string,
+    title: string,
+    titleSource: ChatSessionTitleSource,
+    expectedTitleSource?: ChatSessionTitleSource,
+  ): ChatSession | null {
     const nextTitle = title.trim()
     if (!nextTitle) return null
 
-    const existing = this.getSession(sessionId)
-    if (!existing) return null
-
     const updatedAt = Date.now()
     const db = getDatabase()
-    db.prepare(`
-      UPDATE chat_sessions
-      SET title = ?, title_source = ?, updated_at = ?
-      WHERE id = ?
-    `).run(nextTitle, 'manual', updatedAt, sessionId)
+    const row = expectedTitleSource
+      ? db.prepare(`
+        UPDATE chat_sessions
+        SET title = ?, updated_at = ?
+        WHERE id = ? AND title_source = ? AND archived_at IS NULL
+        RETURNING *
+      `).get(nextTitle, updatedAt, sessionId, expectedTitleSource) as ChatSessionRow | undefined
+      : db.prepare(`
+        UPDATE chat_sessions
+        SET title = ?, title_source = ?, updated_at = ?
+        WHERE id = ? AND archived_at IS NULL
+        RETURNING *
+      `).get(nextTitle, titleSource, updatedAt, sessionId) as ChatSessionRow | undefined
 
-    return {
-      ...existing,
-      title: nextTitle,
-      titleSource: 'manual',
-      updatedAt,
-    }
+    return row ? toSession(row) : null
+  }
+
+  renameSession(sessionId: string, title: string): ChatSession | null {
+    return this.updateSessionTitle(sessionId, title, 'manual')
+  }
+
+  updateAutoTitle(sessionId: string, title: string): ChatSession | null {
+    return this.updateSessionTitle(sessionId, title, 'auto', 'auto')
   }
 
   deleteSession(sessionId: string): boolean {
