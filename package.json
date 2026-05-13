@@ -13,7 +13,9 @@
     "ai-edit:eval:guards": "tsx evals/ai-edit/src/tool-guards.ts",
     "ai-edit:eval:typecheck": "tsc --noEmit -p evals/ai-edit/tsconfig.json",
     "typecheck": "tsc --noEmit",
-    "start": "electron-vite preview"
+    "start": "electron-vite preview",
+    "ui:dev": "ladle serve --host 127.0.0.1",
+    "ui:build": "ladle build"
   },
   "dependencies": {
     "@mariozechner/pi-agent-core": "^0.67.3",
@@ -73,7 +75,8 @@
     "tailwindcss": "^4.2.2",
     "tsx": "^4.21.0",
     "typescript": "^5.9.2",
-    "vite": "^6.0.0"
+    "vite": "^6.0.0",
+    "@ladle/react": "^5.1.1"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

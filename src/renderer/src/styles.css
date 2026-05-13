@@ -1,4 +1,6 @@
 @import "tailwindcss";
+@source ".";
+@source "../../../.ladle";
 
 /* ── Design Tokens ── */
 
@@ -40,6 +42,26 @@
     --chat-writeback-focus-ring: rgba(0, 0, 0, 0.4);
     --kb-danger-fg: #dc2626;
     --kb-danger-bg: rgba(220, 38, 38, 0.12);
+
+    /* UI library semantic tokens */
+    --ui-bg: var(--surface);
+    --ui-surface: var(--surface-container);
+    --ui-card: var(--kb-card);
+    --ui-control: var(--kb-card);
+    --ui-text: var(--on-surface);
+    --ui-muted: var(--on-surface-variant);
+    --ui-border: var(--kb-border);
+    --ui-border-strong: var(--kb-card-border-hover);
+    --ui-hover: var(--kb-hover);
+    --ui-active: var(--kb-active);
+    --ui-accent: var(--kb-accent);
+    --ui-focus: rgba(99, 102, 241, 0.28);
+    --ui-menu-bg: var(--kb-menu-bg);
+    --ui-menu-border: var(--kb-menu-border);
+    --ui-danger: var(--kb-danger-fg);
+    --ui-danger-bg: var(--kb-danger-bg);
+    --ui-success: #15803d;
+    --ui-warning: #a16207;
 }
 
 @media (prefers-color-scheme: dark) {
@@ -78,6 +100,9 @@
         --chat-writeback-focus-ring: rgba(255, 255, 255, 0.45);
         --kb-danger-fg: #f87171;
         --kb-danger-bg: rgba(248, 113, 113, 0.16);
+        --ui-focus: rgba(129, 140, 248, 0.36);
+        --ui-success: #86efac;
+        --ui-warning: #facc15;
     }
 }
 
