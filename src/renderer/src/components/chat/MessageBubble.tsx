@@ -8,15 +8,8 @@ import {
   ChevronDown,
   ChevronRight,
   AlertCircle,
-  Wrench,
-  FileText,
-  FolderSearch,
-  Search,
-  Globe,
   RotateCcw,
   Quote,
-  Calendar,
-  TerminalSquare,
 } from 'lucide-react'
 import ReactMarkdown from 'react-markdown'
 import type {
@@ -34,6 +27,7 @@ import { useChatStore } from '../../store/useChatStore'
 import { useDocumentViewerStore } from '../../store/useDocumentViewerStore'
 import { useTabStore } from '../../store/useTabStore'
 import HypotrochoidLoader from '../ui/HypotrochoidLoader'
+import { ToolCallCard } from './ToolCallCard'
 
 // ── Part Renderers ──────────────────────────────────────────────────────────
 
@@ -98,82 +92,7 @@ function ThinkingPartView({ part }: { part: ChatMessageThinkingPart }) {
 }
 
 function ToolPartView({ part }: { part: ChatMessageToolPart }) {
-  const [expanded, setExpanded] = useState(false)
-  const toolName = part.toolName.toLowerCase()
-  const ToolIcon = toolName.includes('calendar')
-    ? Calendar
-    : toolName.includes('read')
-      ? FileText
-      : toolName.includes('glob')
-        ? FolderSearch
-        : toolName.includes('rg') || toolName.includes('search')
-          ? Search
-          : toolName.includes('web') || toolName.includes('fetch')
-            ? Globe
-            : toolName.includes('bash') || toolName.includes('shell') || toolName.includes('command')
-              ? TerminalSquare
-              : Wrench
-
-  return (
-    <div className="rounded-lg border border-(--chat-tool-border) bg-(--chat-tool-bg) overflow-hidden">
-      <button
-        type="button"
-        className="w-full flex items-center gap-2 px-3 py-2 text-[12px] font-medium text-(--on-surface-variant) hover:bg-(--hover-bg) transition-colors duration-100 cursor-pointer border-0 bg-transparent text-left"
-        onClick={() => setExpanded(!expanded)}
-      >
-        <ToolIcon size={13} strokeWidth={2} />
-        <span className="flex-1">{part.toolName}</span>
-        {part.status === 'running' && (
-          <span className="inline-flex items-center gap-1 text-[11px] text-(--outline-variant)">
-            <HypotrochoidLoader size={11} className="!gap-0 text-(--kb-accent)" />
-            运行中…
-          </span>
-        )}
-        {part.status === 'done' && <span className="text-[11px] text-emerald-600 dark:text-emerald-400">完成</span>}
-        {part.status === 'error' && (
-          <span className="inline-flex items-center gap-1 text-[11px] text-(--kb-danger-fg)">
-            <AlertCircle size={11} strokeWidth={2} />
-            失败
-          </span>
-        )}
-        {expanded ? (
-          <ChevronDown size={12} strokeWidth={2} />
-        ) : (
-          <ChevronRight size={12} strokeWidth={2} />
-        )}
-      </button>
-      <AnimatePresence>
-        {expanded && (
-          <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.2 }}
-            className="overflow-hidden"
-          >
-            <div className="border-t border-(--chat-tool-border) px-3 py-2 space-y-2">
-              {part.input && (
-                <div>
-                  <div className="text-[11px] font-medium text-(--outline-variant) mb-1">输入</div>
-                  <pre className="text-[12px] text-(--on-surface-variant) bg-(--kb-card) rounded p-2 overflow-x-auto whitespace-pre-wrap m-0 font-mono">
-                    {part.input}
-                  </pre>
-                </div>
-              )}
-              {part.output && (
-                <div>
-                  <div className="text-[11px] font-medium text-(--outline-variant) mb-1">输出</div>
-                  <pre className="text-[12px] text-(--on-surface-variant) bg-(--kb-card) rounded p-2 overflow-x-auto whitespace-pre-wrap m-0 font-mono">
-                    {part.output}
-                  </pre>
-                </div>
-              )}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </div>
-  )
+  return <ToolCallCard part={part} />
 }
 
 function CitationPartView({

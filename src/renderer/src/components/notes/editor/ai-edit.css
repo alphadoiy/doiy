@@ -57,8 +57,8 @@
   height: 28px;
   flex: 0 0 auto;
   border-radius: 10px;
-  color: var(--kb-accent);
-  background: color-mix(in srgb, var(--kb-accent) 10%, transparent);
+  color: var(--on-surface);
+  background: color-mix(in srgb, var(--on-surface) 6%, transparent);
 }
 
 .ai-edit-bar__main {
@@ -77,8 +77,8 @@
   flex: 0 0 auto;
   padding: 2px 6px;
   border-radius: 999px;
-  color: var(--kb-accent);
-  background: color-mix(in srgb, var(--kb-accent) 10%, transparent);
+  color: var(--on-surface);
+  background: color-mix(in srgb, var(--on-surface) 7%, transparent);
   font-size: 11px;
   font-weight: 600;
   line-height: 1.2;
@@ -132,7 +132,7 @@
 
 .ai-edit-chip:hover {
   color: var(--on-surface);
-  background: color-mix(in srgb, var(--kb-accent) 10%, transparent);
+  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
   transform: translateY(-1px);
 }
 
@@ -143,7 +143,7 @@
 }
 
 .ai-edit-bar__eyebrow {
-  color: var(--kb-accent);
+  color: var(--on-surface-variant);
   font-size: 11px;
   font-weight: 650;
   line-height: 1.2;
@@ -176,8 +176,8 @@
 }
 
 .ai-edit-send-button {
-  color: white;
-  background: var(--kb-accent);
+  color: var(--surface);
+  background: var(--on-surface);
 }
 
 .ai-edit-send-button:disabled {
@@ -246,8 +246,8 @@
   height: 28px;
   flex: 0 0 auto;
   border-radius: 10px;
-  color: var(--kb-accent);
-  background: color-mix(in srgb, var(--kb-accent) 10%, transparent);
+  color: var(--on-surface);
+  background: color-mix(in srgb, var(--on-surface) 6%, transparent);
 }
 
 .ai-diff-review-bar__title {
@@ -297,8 +297,8 @@
 }
 
 .ai-review-primary-button {
-  color: white;
-  background: var(--kb-accent);
+  color: var(--surface);
+  background: var(--on-surface);
 }
 
 .ai-review-primary-button:hover {
@@ -309,8 +309,8 @@
 /* ── AI Edit Diff Decorations ── */
 
 .ai-diff-insert {
-  background: color-mix(in srgb, var(--kb-accent) 12%, transparent);
-  border-bottom: 1.5px solid color-mix(in srgb, var(--kb-accent) 40%, transparent);
+  background: color-mix(in srgb, var(--on-surface) 7%, transparent);
+  border-bottom: 1.5px solid color-mix(in srgb, var(--on-surface) 30%, transparent);
   border-radius: 2px;
 }
 
@@ -381,8 +381,8 @@
 }
 
 .ai-suggestion-action--accept:hover {
-  background: color-mix(in srgb, var(--kb-accent) 14%, transparent);
-  color: var(--kb-accent);
+  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
+  color: var(--on-surface);
 }
 
 .ai-suggestion-action--reject:hover {
@@ -411,7 +411,7 @@
   position: absolute;
   top: 50px;
   bottom: 14px;
-  left: 28px;
+  left: 36px;
   width: 1px;
   background: linear-gradient(
     180deg,
@@ -446,8 +446,8 @@
   height: 26px;
   flex: 0 0 auto;
   border-radius: 10px;
-  color: var(--kb-accent);
-  background: color-mix(in srgb, var(--kb-accent) 10%, transparent);
+  color: var(--on-surface);
+  background: color-mix(in srgb, var(--on-surface) 6%, transparent);
 }
 
 .ai-task-card__copy {
@@ -458,10 +458,10 @@
 }
 
 .ai-task-card__eyebrow {
-  color: var(--kb-accent);
+  color: var(--on-surface-variant);
   font-size: 10px;
   font-weight: 750;
-  letter-spacing: 0.02em;
+  letter-spacing: 0;
   line-height: 1.25;
   text-transform: uppercase;
 }
@@ -522,7 +522,7 @@
 
 .ai-task-step--active {
   background:
-    linear-gradient(90deg, color-mix(in srgb, var(--kb-accent) 8%, transparent), transparent 82%);
+    linear-gradient(90deg, color-mix(in srgb, var(--on-surface) 6%, transparent), transparent 82%);
 }
 
 .ai-task-step__rail {
@@ -550,11 +550,11 @@
 
 .ai-task-step--completed .ai-task-step__dot,
 .ai-task-step--active .ai-task-step__dot {
-  color: white;
-  background: color-mix(in srgb, var(--kb-accent) 78%, var(--on-surface) 8%);
+  color: var(--surface);
+  background: var(--on-surface);
   box-shadow:
-    0 0 0 1px color-mix(in srgb, var(--kb-accent) 28%, transparent),
-    0 0 0 4px color-mix(in srgb, var(--kb-accent) 10%, transparent);
+    0 0 0 1px color-mix(in srgb, var(--on-surface) 20%, transparent),
+    0 0 0 4px color-mix(in srgb, var(--on-surface) 6%, transparent);
 }
 
 .ai-task-step__copy {
@@ -584,24 +584,34 @@
 .ai-task-step__status {
   display: inline-flex;
   align-items: center;
-  justify-content: flex-end;
-  min-width: 54px;
-  padding: 4px 8px;
+  justify-content: space-between;
+  width: 76px;
+  min-height: 28px;
+  padding: 4px 9px;
   border-radius: 999px;
   color: var(--on-surface-variant);
   background: color-mix(in srgb, var(--on-surface) 4%, transparent);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: 650;
+  line-height: 16px;
+}
+
+.ai-task-step__status-icon {
+  display: inline-grid;
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  place-items: center;
 }
 
 .ai-task-step__status--completed {
-  color: var(--kb-accent);
-  background: color-mix(in srgb, var(--kb-accent) 10%, transparent);
+  color: var(--on-surface);
+  background: color-mix(in srgb, var(--on-surface) 7%, transparent);
 }
 
 .ai-task-step__status--in_progress {
-  color: var(--kb-accent);
-  background: color-mix(in srgb, var(--kb-accent) 13%, transparent);
+  color: var(--on-surface);
+  background: color-mix(in srgb, var(--on-surface) 8%, transparent);
 }
 
 .ai-task-step__status--skipped {
@@ -632,7 +642,7 @@
 
 .ai-clarify-option:hover {
   background: var(--hover-bg);
-  border-color: color-mix(in srgb, var(--kb-accent) 30%, transparent);
+  border-color: color-mix(in srgb, var(--on-surface) 22%, transparent);
 }
 
 @media (prefers-color-scheme: dark) {
@@ -643,8 +653,8 @@
   }
 
   .ai-diff-insert {
-    background: color-mix(in srgb, var(--kb-accent) 15%, transparent);
-    border-bottom-color: color-mix(in srgb, var(--kb-accent) 50%, transparent);
+    background: color-mix(in srgb, var(--on-surface) 9%, transparent);
+    border-bottom-color: color-mix(in srgb, var(--on-surface) 34%, transparent);
   }
 
   .ai-diff-delete {

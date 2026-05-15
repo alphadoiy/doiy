@@ -40,7 +40,7 @@ export function AiClarifyCard() {
       className="ai-panel ai-panel--shadow ai-clarify-card"
     >
         <div className="flex items-start gap-2 mb-3">
-          <HelpCircle size={16} className="shrink-0 mt-0.5 text-[var(--kb-accent)]" />
+          <HelpCircle size={16} className="shrink-0 mt-0.5 text-[var(--on-surface)]" />
           <div className="flex-1 min-w-0">
             <p className="text-sm font-medium text-[var(--on-surface)]">
               {pendingClarify.question}
@@ -62,11 +62,11 @@ export function AiClarifyCard() {
               className="ai-clarify-option group"
             >
               <div className="flex items-center gap-2 flex-1 min-w-0">
-                <span className="text-xs font-medium text-[var(--on-surface)] group-hover:text-[var(--kb-accent)] transition-colors">
+                <span className="text-xs font-medium text-[var(--on-surface)] transition-colors">
                   {option.label}
                 </span>
                 {option.isDefault && (
-                  <span className="shrink-0 rounded px-1 py-px text-[9px] font-medium bg-[var(--kb-accent)]/10 text-[var(--kb-accent)]">
+                  <span className="shrink-0 rounded px-1 py-px text-[9px] font-medium bg-[var(--on-surface)]/7 text-[var(--on-surface)]">
                     推荐
                   </span>
                 )}
@@ -76,7 +76,7 @@ export function AiClarifyCard() {
                   {option.description}
                 </p>
               )}
-              <Check size={12} className="absolute right-2.5 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-60 text-[var(--kb-accent)] transition-opacity" />
+              <Check size={12} className="absolute right-2.5 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-60 text-[var(--on-surface)] transition-opacity" />
             </button>
           ))}
         </div>
@@ -102,7 +102,7 @@ export function AiClarifyCard() {
                   type="button"
                   onClick={handleCustomSubmit}
                   disabled={!customValue.trim()}
-                  className="px-2 py-0.5 rounded text-[10px] font-medium text-[var(--kb-accent)] hover:bg-[var(--kb-accent)]/10 transition-colors disabled:opacity-30"
+                  className="px-2 py-0.5 rounded text-[10px] font-medium text-[var(--on-surface)] hover:bg-[var(--hover-bg)] transition-colors disabled:opacity-30"
                 >
                   确定
                 </button>

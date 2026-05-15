@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { Check, ChevronDown, Circle, CircleDashed, Sparkles } from 'lucide-react'
+import { Check, ChevronDown, CircleDashed, Clock3, Sparkles } from 'lucide-react'
 import {
   useAiEditStore,
   selectAiEditStatus,
@@ -10,10 +10,7 @@ import {
 } from '../../../store'
 import HypotrochoidLoader from '../../ui/HypotrochoidLoader'
 import type { PlanStep, PlanStepStatus } from '@/shared/ipc'
-import {
-  getAiEditIntentLabel,
-  getAiEditScopeLabel,
-} from '@/shared/aiEditPresentation'
+import { getAiProgressSummary } from './aiEditViewModel'
 
 function statusLabel(status: PlanStepStatus): string {
   switch (status) {
@@ -28,16 +25,29 @@ function statusLabel(status: PlanStepStatus): string {
   }
 }
 
-function StatusIcon({ status }: { status: PlanStepStatus }) {
+function StatusIcon({ status, size = 12 }: { status: PlanStepStatus; size?: number }) {
   switch (status) {
     case 'completed':
-      return <Check size={12} strokeWidth={2.6} />
+      return <Check size={size} strokeWidth={2.6} />
     case 'in_progress':
-      return <HypotrochoidLoader size={12} className="!gap-0 text-[var(--kb-accent)]" />
+      return <HypotrochoidLoader size={size} className="!gap-0 text-[var(--on-surface)]" />
     case 'skipped':
-      return <CircleDashed size={12} strokeWidth={2.2} />
+      return <CircleDashed size={size} strokeWidth={2.2} />
     default:
-      return <Circle size={8} strokeWidth={2.4} />
+      return <Clock3 size={size} strokeWidth={2.2} />
+  }
+}
+
+function statusBadgeIconSize(status: PlanStepStatus): number {
+  switch (status) {
+    case 'completed':
+      return 13
+    case 'in_progress':
+      return 14
+    case 'pending':
+      return 13
+    default:
+      return 13
   }
 }
 
@@ -70,31 +80,32 @@ function StepRow({ step, index }: { step: PlanStep; index: number }) {
         <div className="ai-task-step__description">{stepDescription(step)}</div>
       </div>
       <div className={`ai-task-step__status ai-task-step__status--${step.status}`}>
+        <span className="ai-task-step__status-icon" aria-hidden="true">
+          <StatusIcon status={step.status} size={statusBadgeIconSize(step.status)} />
+        </span>
         <span>{statusLabel(step.status)}</span>
       </div>
     </motion.li>
   )
 }
 
-export function AiProgressBar() {
-  const status = useAiEditStore(selectAiEditStatus)
-  const plan = useAiEditStore(selectAiEditPlan)
-  const planSteps = useAiEditStore(selectAiEditPlanSteps)
-  const pendingPlanReview = useAiEditStore(selectAiEditPendingPlanReview)
-  const [collapsed, setCollapsed] = useState(false)
+export interface AiProgressBarViewProps {
+  plan: ReturnType<typeof selectAiEditPlan>
+  planSteps: PlanStep[]
+  collapsed: boolean
+  onCollapsedChange: (collapsed: boolean) => void
+}
 
-  const summary = useMemo(() => {
-    const completed = planSteps.filter((step) => step.status === 'completed').length
-    const activeStep = planSteps.find((step) => step.status === 'in_progress')
-    if (activeStep) return activeStep.displayText || activeStep.title || activeStep.target
-    if (completed === planSteps.length && planSteps.length > 0) return '所有任务已完成，正在整理审阅结果'
-    if (plan) return `${getAiEditIntentLabel(plan.intent)} · ${getAiEditScopeLabel(plan.scope.kind)}`
-    return `${planSteps.length} 个任务`
-  }, [plan, planSteps])
-
-  if (status !== 'running' || planSteps.length === 0 || pendingPlanReview) return null
-
+export function AiProgressBarView({
+  plan,
+  planSteps,
+  collapsed,
+  onCollapsedChange,
+}: AiProgressBarViewProps) {
+  const summary = useMemo(() => getAiProgressSummary(plan, planSteps), [plan, planSteps])
   const completed = planSteps.filter((step) => step.status === 'completed').length
+
+  if (planSteps.length === 0) return null
 
   return (
     <motion.section
@@ -109,7 +120,7 @@ export function AiProgressBar() {
       <button
         type="button"
         className="ai-task-card__header"
-        onClick={() => setCollapsed((value) => !value)}
+        onClick={() => onCollapsedChange(!collapsed)}
         aria-expanded={!collapsed}
       >
         <span className="ai-task-card__orb" aria-hidden="true">
@@ -142,5 +153,24 @@ export function AiProgressBar() {
         )}
       </AnimatePresence>
     </motion.section>
+  )
+}
+
+export function AiProgressBar() {
+  const status = useAiEditStore(selectAiEditStatus)
+  const plan = useAiEditStore(selectAiEditPlan)
+  const planSteps = useAiEditStore(selectAiEditPlanSteps)
+  const pendingPlanReview = useAiEditStore(selectAiEditPendingPlanReview)
+  const [collapsed, setCollapsed] = useState(false)
+
+  if (status !== 'running' || planSteps.length === 0 || pendingPlanReview) return null
+
+  return (
+    <AiProgressBarView
+      plan={plan}
+      planSteps={planSteps}
+      collapsed={collapsed}
+      onCollapsedChange={setCollapsed}
+    />
   )
 }

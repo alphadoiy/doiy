@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
-import { ChevronDown, ChevronUp, Send, Wrench } from "lucide-react";
+import { ChevronDown, ChevronUp, Send } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import ReactMarkdown from "react-markdown";
 import RichInput from "../ui/RichInput";
@@ -10,6 +10,7 @@ import { wikiRemarkPlugins } from "../markdown/wiki-links";
 import { useKnowledgeActionsStore } from "../../store/useKnowledgeActionsStore";
 import { useDocumentViewerStore } from "../../store/useDocumentViewerStore";
 import { useTabStore } from "../../store/useTabStore";
+import { ToolIcon } from "../chat/tool-icons";
 import {
   selectKnowledgeQueryError,
   selectKnowledgeQueryMessages,
@@ -53,16 +54,12 @@ function ToolLine({
 }) {
   const statusText = tool.status === "running" ? "运行中" : tool.status === "done" ? "完成" : "失败";
   const statusClass =
-    tool.status === "running"
-      ? "text-(--outline-variant)"
-      : tool.status === "done"
-        ? "text-emerald-600 dark:text-emerald-400"
-        : "text-(--kb-danger-fg)";
+    tool.status === "error" ? "text-(--kb-danger-fg)" : "text-(--outline-variant)";
 
   return (
     <details className="rounded-md border border-(--kb-border) bg-(--kb-card)">
       <summary className="flex cursor-pointer list-none items-center gap-2 px-2.5 py-2 text-[11px] text-(--on-surface-variant)">
-        <Wrench size={12} />
+        <ToolIcon toolName={tool.toolName} status={tool.status} size={13} className="-my-1" />
         <span className="flex-1 truncate">{tool.toolName}</span>
         <span className={statusClass}>{statusText}</span>
       </summary>

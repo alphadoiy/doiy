@@ -81,7 +81,7 @@ export function AiPlanReviewCard() {
       className="ai-panel ai-panel--shadow ai-clarify-card"
     >
       <div className="flex items-start gap-2 mb-3">
-        <ShieldAlert size={16} className="shrink-0 mt-0.5 text-[var(--kb-accent)]" />
+        <ShieldAlert size={16} className="shrink-0 mt-0.5 text-[var(--on-surface)]" />
         <div className="flex-1 min-w-0">
           <p className="text-sm font-medium text-[var(--on-surface)]">
             需要确认编辑计划
@@ -159,7 +159,7 @@ export function AiPlanReviewCard() {
               type="button"
               onClick={handleRevise}
               disabled={!feedback.trim()}
-              className="px-2 py-0.5 rounded text-[10px] font-medium text-[var(--kb-accent)] hover:bg-[var(--kb-accent)]/10 transition-colors disabled:opacity-30"
+              className="px-2 py-0.5 rounded text-[10px] font-medium text-[var(--on-surface)] hover:bg-[var(--hover-bg)] transition-colors disabled:opacity-30"
             >
               提交调整
             </button>
@@ -189,7 +189,7 @@ export function AiPlanReviewCard() {
           <button
             type="button"
             onClick={handleApprove}
-            className="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium text-white bg-[var(--kb-accent)] hover:opacity-90 transition-opacity"
+            className="flex items-center gap-1 px-2.5 py-1 rounded text-xs font-medium text-[var(--surface)] bg-[var(--on-surface)] hover:opacity-90 transition-opacity"
           >
             <Check size={12} />
             <span>执行</span>

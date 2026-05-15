@@ -50,9 +50,13 @@ export default defineConfig({
     publicDir: "../../public",
     plugins: [tailwindcss() as any, react()],
     resolve: {
+      dedupe: ["react", "react-dom"],
       alias: {
         "@": path.resolve(__dirname, "src"),
       },
+    },
+    optimizeDeps: {
+      include: ["react", "react-dom", "react/jsx-runtime"],
     },
     build: {
       outDir: "../../out/renderer",

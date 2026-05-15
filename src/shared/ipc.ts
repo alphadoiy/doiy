@@ -649,6 +649,16 @@ export type ChatMessageThinkingPart = {
   text: string
 }
 
+export type ToolCallDisplayVariant = 'read' | 'search' | 'write' | 'run' | 'web' | 'plan' | 'generic'
+
+export type ToolCallDisplay = {
+  title: string
+  detail?: string
+  expandable?: boolean
+  defaultExpanded?: boolean
+  variant?: ToolCallDisplayVariant
+}
+
 export type ChatMessageToolPart = {
   type: 'tool'
   toolCallId: string
@@ -656,6 +666,7 @@ export type ChatMessageToolPart = {
   status: 'running' | 'done' | 'error'
   input?: string
   output?: string
+  display?: ToolCallDisplay
 }
 
 export type ChatMessageCitationPart = {
@@ -811,6 +822,7 @@ export type ChatStreamEventPayloadMap = {
     status: 'running' | 'done' | 'error'
     input?: string
     output?: string
+    display?: ToolCallDisplay
   }
   'chat.stream.meta': {
     model?: string

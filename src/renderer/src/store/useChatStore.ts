@@ -153,6 +153,7 @@ function upsertToolPart(
     status: 'running' | 'done' | 'error'
     input?: string
     output?: string
+    display?: Extract<ChatMessagePart, { type: 'tool' }>['display']
   },
 ): ChatMessagePart[] {
   const next = [...parts]
@@ -168,6 +169,7 @@ function upsertToolPart(
     status: payload.status,
     ...(payload.input ? { input: payload.input } : {}),
     ...(payload.output ? { output: payload.output } : {}),
+    ...(payload.display ? { display: payload.display } : {}),
   }
 
   if (idx < 0) {
@@ -180,6 +182,7 @@ function upsertToolPart(
     ...nextPart,
     input: payload.input ?? existing.input,
     output: payload.output ?? existing.output,
+    display: payload.display ?? existing.display,
   }
   return next
 }
