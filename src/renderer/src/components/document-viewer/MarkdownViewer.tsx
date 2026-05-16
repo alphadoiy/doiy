@@ -155,17 +155,19 @@ export default function MarkdownViewer({ content, citationFocus, onCitationFocus
 
             // Lists
             ul: ({ children }) => (
-              <ul className="list-disc list-inside mb-4 space-y-1 text-(--on-surface)">
+              <ul className="list-disc list-outside pl-5 mb-4 space-y-1 text-(--on-surface)">
                 {children}
               </ul>
             ),
             ol: ({ children }) => (
-              <ol className="list-decimal list-inside mb-4 space-y-1 text-(--on-surface)">
+              <ol className="list-decimal list-outside pl-5 mb-4 space-y-1 text-(--on-surface)">
                 {children}
               </ol>
             ),
             li: ({ children }) => (
-              <li className="leading-7">{children}</li>
+              <li className="pl-1 leading-7 marker:text-(--on-surface-variant) [&>p]:mb-2 [&>p:first-child]:mt-0 [&>p:last-child]:mb-0">
+                {children}
+              </li>
             ),
 
             // Blockquote
