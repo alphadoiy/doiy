@@ -23,7 +23,7 @@ export function getEmbeddingBadge(
   uploadPending: boolean,
 ): PipelineBadge | null {
   if (uploadPending && !snapshot?.index) {
-    return { icon: RefreshCw, color: "text-sky-300", title: "已上传，正在等待索引进度…", spin: true };
+    return { icon: RefreshCw, color: "text-[var(--on-surface)]", title: "已上传，正在等待索引进度…", spin: true };
   }
   const index = snapshot?.index;
   if (!index) return null;
@@ -31,7 +31,7 @@ export function getEmbeddingBadge(
     case "pending":
       return { icon: RefreshCw, color: "text-amber-300", title: "待索引（embedding）", spin: true };
     case "indexing":
-      return { icon: RefreshCw, color: "text-sky-300", title: "索引与嵌入进行中…", spin: true };
+      return { icon: RefreshCw, color: "text-[var(--on-surface)]", title: "索引与嵌入进行中…", spin: true };
     case "ready":
       return { icon: CheckCircle2, color: "text-emerald-300", title: "已索引" };
     case "failed":
@@ -54,7 +54,7 @@ export function getWikiBadge(snapshot: DocumentPipelineSnapshot | undefined): Pi
   if (!wiki) return null;
   switch (wiki.status) {
     case "compiling":
-      return { icon: Loader2, color: "text-sky-300", title: "Wiki 生成中…", spin: true };
+      return { icon: Loader2, color: "text-[var(--on-surface)]", title: "Wiki 生成中…", spin: true };
     case "succeeded":
       return { icon: BookOpenCheck, color: "text-emerald-300", title: "Wiki 已生成" };
     case "failed": {

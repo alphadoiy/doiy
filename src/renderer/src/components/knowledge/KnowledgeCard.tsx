@@ -24,15 +24,15 @@ interface KnowledgeCardProps {
 function getTagStyle(fileType: "pdf" | "md" | "note" | "web" | "wiki"): { bg: string; text: string; label: string } {
   switch (fileType) {
     case "pdf":
-      return { bg: "rgba(239, 68, 68, 0.15)", text: "#f87171", label: "PDF" };
+      return { bg: "color-mix(in oklch, var(--on-surface) 12%, transparent)", text: "var(--on-surface)", label: "PDF" };
     case "md":
-      return { bg: "rgba(168, 85, 247, 0.15)", text: "#c084fc", label: "Markdown" };
+      return { bg: "color-mix(in oklch, var(--on-surface) 10%, transparent)", text: "var(--on-surface)", label: "Markdown" };
     case "note":
-      return { bg: "rgba(99, 102, 241, 0.15)", text: "#818cf8", label: "笔记" };
+      return { bg: "color-mix(in oklch, var(--on-surface) 9%, transparent)", text: "var(--on-surface)", label: "笔记" };
     case "web":
-      return { bg: "rgba(16, 185, 129, 0.16)", text: "#34d399", label: "网页" };
+      return { bg: "color-mix(in oklch, var(--on-surface) 11%, transparent)", text: "var(--on-surface)", label: "网页" };
     case "wiki":
-      return { bg: "rgba(59,130,246,0.16)", text: "#93c5fd", label: "Wiki" };
+      return { bg: "color-mix(in oklch, var(--on-surface) 8%, transparent)", text: "var(--on-surface)", label: "Wiki" };
     default:
       return { bg: "rgba(255,255,255,0.08)", text: "#a8a29e", label: "文件" };
   }
@@ -143,10 +143,10 @@ export default function KnowledgeCard({
       return "linear-gradient(135deg, rgba(255,255,255,0.03) 0%, rgba(255,255,255,0.06) 100%)";
     }
     if (wikiFile) {
-      return "linear-gradient(135deg, rgba(59,130,246,0.2) 0%, rgba(37,99,235,0.1) 100%)";
+      return "linear-gradient(135deg, rgba(255,255,255,0.12) 0%, rgba(255,255,255,0.04) 100%)";
     }
-    const hue = doc ? (doc.createdAt % 360) : 200;
-    return `linear-gradient(135deg, hsl(${hue}, 15%, 18%) 0%, hsl(${(hue + 30) % 360}, 12%, 14%) 100%)`;
+    const seed = doc ? (doc.createdAt % 14) : 8;
+    return `linear-gradient(135deg, hsl(0 0% ${14 + seed}%) 0%, hsl(0 0% ${9 + Math.floor(seed / 2)}%) 100%)`;
   }, [isFolder, doc, wikiFile]);
 
   const displayName = isFolder ? folder!.name : (doc ? doc.originalName : (wikiFile?.title ?? ""));
@@ -171,7 +171,7 @@ export default function KnowledgeCard({
   return (
     <div
       data-kb-card="true"
-      className={`kb-card group flex w-full cursor-pointer select-none flex-col overflow-hidden rounded-[10px] border border-[var(--kb-card-border)] bg-[var(--kb-card)] transition-[transform,box-shadow,border-color,box-shadow] duration-200 ease-out hover:-translate-y-0.5 hover:border-[var(--kb-card-border-hover)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.2)] active:scale-[0.98]${pipelineBusy ? " ring-1 ring-sky-400/45 shadow-[0_0_0_1px_rgba(56,189,248,0.12)]" : ""}`}
+      className={`kb-card group flex w-full cursor-pointer select-none flex-col overflow-hidden rounded-[10px] border border-[var(--kb-card-border)] bg-[var(--kb-card)] transition-[transform,box-shadow,border-color,box-shadow] duration-200 ease-out hover:-translate-y-0.5 hover:border-[var(--kb-card-border-hover)] hover:shadow-[0_8px_24px_rgba(0,0,0,0.2)] active:scale-[0.98]${pipelineBusy ? " ring-1 ring-white/35 shadow-[0_0_0_1px_rgba(255,255,255,0.10)]" : ""}`}
       onClick={handleClick}
       onContextMenu={(e) => onContextMenu(e, item)}
     >

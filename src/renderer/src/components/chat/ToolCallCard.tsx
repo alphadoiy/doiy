@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { AlertCircle, ChevronDown, ChevronRight } from 'lucide-react'
 import type { ChatMessageToolPart } from '@/shared/ipc'
@@ -16,13 +16,18 @@ type ToolCallCardProps = {
 export function ToolCallCard({ part, initialExpanded = false, shinyTitle = false, shinyIcon = false }: ToolCallCardProps) {
   const display = part.display
   const canExpand = Boolean(display?.expandable)
-  const [expanded, setExpanded] = useState(canExpand && (initialExpanded || Boolean(display?.defaultExpanded)))
+  const defaultExpanded = canExpand && (initialExpanded || Boolean(display?.defaultExpanded) || part.status === 'running')
+  const [expanded, setExpanded] = useState(defaultExpanded)
   const titleColor = part.status === 'error' ? 'var(--kb-danger-fg)' : 'var(--on-surface-variant)'
   const shineColor = part.status === 'error' ? 'var(--on-surface)' : 'var(--on-surface)'
   const title = display?.title ?? part.toolName
   const detail = display?.detail
   const detailLabel = detail
     ?? (part.status === 'running' ? '运行中' : part.status === 'done' ? '完成' : '失败')
+
+  useEffect(() => {
+    if (defaultExpanded) setExpanded(true)
+  }, [defaultExpanded, part.toolCallId])
 
   return (
     <div className="overflow-hidden rounded-lg border border-(--chat-tool-border) bg-(--chat-tool-bg)">

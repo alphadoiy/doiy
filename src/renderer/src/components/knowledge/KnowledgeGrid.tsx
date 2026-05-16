@@ -478,7 +478,7 @@ export default function KnowledgeGrid() {
           {error && <div className="mt-1 text-xs text-[#ef4444]">{error}</div>}
         </div>
         {isDragging && (
-          <div className="absolute inset-0 z-[5] flex pointer-events-none flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-[var(--kb-accent)] bg-[rgba(99,102,241,0.08)] text-sm font-medium text-[var(--kb-accent)]">
+          <div className="absolute inset-0 z-[5] flex pointer-events-none flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-[var(--kb-accent)] bg-[color-mix(in_oklch,var(--on-surface),transparent_92%)] text-sm font-medium text-[var(--kb-accent)]">
             <Upload size={48} />
             <span>释放以上传文件</span>
           </div>
@@ -534,7 +534,7 @@ export default function KnowledgeGrid() {
         ))}
       </div>
       {isDragging && (
-        <div className="absolute inset-0 z-[5] flex pointer-events-none flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-[var(--kb-accent)] bg-[rgba(99,102,241,0.08)] text-sm font-medium text-[var(--kb-accent)]">
+        <div className="absolute inset-0 z-[5] flex pointer-events-none flex-col items-center justify-center gap-3 rounded-xl border-2 border-dashed border-[var(--kb-accent)] bg-[color-mix(in_oklch,var(--on-surface),transparent_92%)] text-sm font-medium text-[var(--kb-accent)]">
           <Upload size={48} />
           <span>释放以上传文件</span>
         </div>
