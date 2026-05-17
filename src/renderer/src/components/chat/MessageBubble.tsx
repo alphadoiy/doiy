@@ -1,4 +1,4 @@
-import { useState, useCallback, useMemo, memo } from 'react'
+import { useState, useCallback, useEffect, useMemo, memo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import {
   User,
@@ -11,7 +11,6 @@ import {
   RotateCcw,
   Quote,
 } from 'lucide-react'
-import ReactMarkdown from 'react-markdown'
 import type {
   ChatMessage,
   ChatMessagePart,
@@ -21,40 +20,44 @@ import type {
   ChatMessageCitationPart,
   ChatMessageErrorPart,
 } from '@/shared/ipc'
-import { createChatMarkdownComponents } from './chat-markdown'
-import { wikiRemarkPlugins } from '../markdown/wiki-links'
 import { useChatStore } from '../../store/useChatStore'
 import { useDocumentViewerStore } from '../../store/useDocumentViewerStore'
 import { useTabStore } from '../../store/useTabStore'
 import HypotrochoidLoader from '../ui/HypotrochoidLoader'
 import { ToolCallCard } from './ToolCallCard'
+import ChatMarkdownRenderer from './ChatMarkdownRenderer'
+import type { ChatMarkdownComponentOptions } from './chat-markdown'
 
 // ── Part Renderers ──────────────────────────────────────────────────────────
 
 function TextPartView({
   part,
   isStreaming,
-  markdownComponents,
+  partKey,
+  markdownOptions,
 }: {
   part: ChatMessageTextPart
   isStreaming: boolean
-  markdownComponents: ReturnType<typeof createChatMarkdownComponents>
+  partKey?: string
+  markdownOptions: ChatMarkdownComponentOptions
 }) {
-  if (!part.text && isStreaming) {
-    return null
-  }
-
-  return (
-    <div className="text-[14px] leading-7">
-      <ReactMarkdown remarkPlugins={wikiRemarkPlugins} components={markdownComponents}>
-        {part.text}
-      </ReactMarkdown>
-    </div>
-  )
+  return <ChatMarkdownRenderer text={part.text} isStreaming={isStreaming} partKey={partKey} options={markdownOptions} />
 }
 
-function ThinkingPartView({ part }: { part: ChatMessageThinkingPart }) {
-  const [expanded, setExpanded] = useState(false)
+function ThinkingPartView({ part, isStreaming }: { part: ChatMessageThinkingPart; isStreaming: boolean }) {
+  const [expanded, setExpanded] = useState(isStreaming)
+  const [userToggled, setUserToggled] = useState(false)
+
+  useEffect(() => {
+    if (userToggled) return
+
+    if (isStreaming) {
+      setExpanded(true)
+      return
+    }
+
+    setExpanded(false)
+  }, [isStreaming, userToggled])
 
   if (!part.text) return null
 
@@ -63,7 +66,10 @@ function ThinkingPartView({ part }: { part: ChatMessageThinkingPart }) {
       <button
         type="button"
         className="w-full flex items-center gap-2 px-3 py-2 text-[12px] font-medium text-(--on-surface-variant) hover:bg-(--hover-bg) transition-colors duration-100 cursor-pointer border-0 bg-transparent text-left"
-        onClick={() => setExpanded(!expanded)}
+        onClick={() => {
+          setUserToggled(true)
+          setExpanded(!expanded)
+        }}
       >
         {expanded ? (
           <ChevronDown size={13} strokeWidth={2} />
@@ -133,22 +139,22 @@ function ErrorPartView({ part }: { part: ChatMessageErrorPart }) {
 
 function PartRenderer({
   part,
-  isLastTextPart,
   isStreaming,
+  partKey,
   onOpenCitation,
-  markdownComponents,
+  markdownOptions,
 }: {
   part: ChatMessagePart
-  isLastTextPart: boolean
   isStreaming: boolean
+  partKey?: string
   onOpenCitation: (part: ChatMessageCitationPart) => void
-  markdownComponents: ReturnType<typeof createChatMarkdownComponents>
+  markdownOptions: ChatMarkdownComponentOptions
 }) {
   switch (part.type) {
     case 'text':
-      return <TextPartView part={part} isStreaming={isStreaming && isLastTextPart} markdownComponents={markdownComponents} />
+      return <TextPartView part={part} isStreaming={isStreaming} partKey={partKey} markdownOptions={markdownOptions} />
     case 'thinking':
-      return <ThinkingPartView part={part} />
+      return <ThinkingPartView part={part} isStreaming={isStreaming} />
     case 'tool':
       return <ToolPartView part={part} />
     case 'citation':
@@ -180,7 +186,7 @@ export default memo(function MessageBubble({ message, isStreaming, shouldAnimate
   const isAssistant = message.role === 'assistant'
   const hasError = message.status === 'error'
   const lastTextPartIndex = message.parts.reduce(
-    (lastIdx, part, idx) => (part.type === 'text' ? idx : lastIdx),
+    (lastIndex, part, index) => (part.type === 'text' ? index : lastIndex),
     -1,
   )
   const hasVisibleContent = message.parts.some((part) => {
@@ -232,8 +238,8 @@ export default memo(function MessageBubble({ message, isStreaming, shouldAnimate
     await openWikiFilePreviewTab(slug, title)
   }, [openWikiFilePreviewTab])
 
-  const markdownComponents = useMemo(
-    () => createChatMarkdownComponents({ onOpenWikiLink: handleOpenWikiLink }),
+  const markdownOptions = useMemo(
+    () => ({ onOpenWikiLink: handleOpenWikiLink }),
     [handleOpenWikiLink],
   )
 
@@ -296,10 +302,10 @@ export default memo(function MessageBubble({ message, isStreaming, shouldAnimate
                 <PartRenderer
                   key={index}
                   part={part}
-                  isLastTextPart={index === lastTextPartIndex}
-                  isStreaming={isStreaming}
+                  isStreaming={isStreaming && index === lastTextPartIndex}
+                  partKey={`${message.sessionId}:${message.id}:${index}`}
                   onOpenCitation={handleOpenCitation}
-                  markdownComponents={markdownComponents}
+                  markdownOptions={markdownOptions}
                 />
               ))
             )}

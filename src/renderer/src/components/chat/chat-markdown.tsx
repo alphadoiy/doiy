@@ -20,7 +20,7 @@ function highlightCode(rawCode: string, language?: string): string {
   return hljs.highlightAuto(code).value
 }
 
-interface ChatMarkdownComponentOptions {
+export interface ChatMarkdownComponentOptions {
   onOpenWikiLink?: (slug: string, title: string) => Promise<void> | void
 }
 
@@ -38,9 +38,13 @@ export function createChatMarkdownComponents(options: ChatMarkdownComponentOptio
       linkClassName: 'text-(--kb-accent) hover:underline',
       emptyClassName: 'text-(--on-surface-variant)',
     }),
-    ul: ({ children }) => <ul className="list-disc list-inside mb-3 space-y-1 text-(--on-surface)">{children}</ul>,
-    ol: ({ children }) => <ol className="list-decimal list-inside mb-3 space-y-1 text-(--on-surface)">{children}</ol>,
-    li: ({ children }) => <li className="leading-7">{children}</li>,
+    ul: ({ children }) => <ul className="list-disc list-outside pl-5 mb-3 space-y-1 text-(--on-surface)">{children}</ul>,
+    ol: ({ children }) => <ol className="list-decimal list-outside pl-5 mb-3 space-y-1 text-(--on-surface)">{children}</ol>,
+    li: ({ children }) => (
+      <li className="pl-1 leading-7 marker:text-(--on-surface-variant) [&>p]:mb-2 [&>p:first-child]:mt-0 [&>p:last-child]:mb-0">
+        {children}
+      </li>
+    ),
     blockquote: ({ children }) => (
       <blockquote className="border-l-4 border-(--kb-accent) pl-3 my-3 text-(--on-surface-variant) italic">
         {children}
@@ -85,4 +89,3 @@ export function createChatMarkdownComponents(options: ChatMarkdownComponentOptio
   }
 }
 
-export const chatMarkdownComponents: Components = createChatMarkdownComponents()
