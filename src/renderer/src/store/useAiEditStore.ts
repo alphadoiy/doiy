@@ -290,7 +290,6 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
             modifiedDocJson: nextModifiedDocJsonString === currentModifiedDocJsonString
               ? state.modifiedDocJson
               : modifiedDocJson,
-            suggestions: state.suggestions.length > 0 ? [] : state.suggestions,
             pendingClarify: null,
             pendingPlanReview: null,
           }))
@@ -329,7 +328,6 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
 
           set((state) => ({
             modifiedDocJson,
-            suggestions: state.suggestions.length > 0 ? [] : state.suggestions,
             pendingClarify: null,
           }))
         } catch (e) {
@@ -389,20 +387,39 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
   },
 
   acceptAll: () => {
-    const { streamId, status } = get()
+    const { streamId, status, modifiedDocJson } = get()
     logger.info({ streamId, status }, 'ai-edit accepted')
-    if (status === 'running' && streamId) {
-      window.workbench?.cancelAiEdit(streamId)
+
+    if (status === 'running' && modifiedDocJson) {
+      // Accept current changes as new baseline; keep stream running.
+      try {
+        const newOriginalMarkdown = pmJsonToMarkdown(JSON.stringify(modifiedDocJson))
+        set({
+          originalDocJson: modifiedDocJson,
+          originalMarkdown: newOriginalMarkdown,
+          modifiedDocJson: null,
+          suggestions: [],
+        })
+      } catch (error) {
+        logger.error({ err: error instanceof Error ? error.message : String(error) }, 'failed to accept running AI edit baseline')
+        set({ status: 'error', error: 'Failed to update AI edit baseline' })
+      }
+      return
     }
+
     set({ ...INITIAL_STATE, resolution: 'accepted', showBar: false })
   },
 
   rejectAll: () => {
-    const { streamId, status, originalDocJson } = get()
-    logger.info({ streamId, status }, 'ai-edit rejected')
-    if (status === 'running' && streamId) {
-      window.workbench?.cancelAiEdit(streamId)
+    const { status, originalDocJson } = get()
+    logger.info({ status }, 'ai-edit rejected')
+
+    if (status === 'running') {
+      // Revert to original; keep stream running so new drafts can still appear.
+      set({ modifiedDocJson: null, suggestions: [] })
+      return
     }
+
     set({ ...INITIAL_STATE, resolution: 'rejected', originalDocJson, showBar: false })
   },
 

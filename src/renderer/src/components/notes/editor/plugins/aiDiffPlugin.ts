@@ -26,8 +26,21 @@ export type AiSuggestionActionDetail = {
 export const AI_SUGGESTION_ACTION_EVENT = 'ai-suggestion-action'
 export const EMPTY_AI_DIFF_PAYLOAD: AiDiffSyncPayload = { suggestions: [], isReviewing: false, canResolve: false }
 
+function needsBlockRendering(deletedSlice: unknown[]): boolean {
+  if (deletedSlice.length > 1) {
+    return deletedSlice.some((n) => {
+      const type = (n as { type?: string }).type
+      return type !== 'text' && type !== 'hard_break'
+    })
+  }
+  if (deletedSlice.length === 0) return false
+  const nodeType = (deletedSlice[0] as { type?: string }).type
+  if (nodeType === 'paragraph' || nodeType === 'text' || nodeType === 'hard_break') return false
+  return true
+}
+
 function createDeletionWidget(text: string, deletedSlice?: unknown): HTMLElement {
-  if (Array.isArray(deletedSlice) && deletedSlice.length > 0) {
+  if (Array.isArray(deletedSlice) && deletedSlice.length > 0 && needsBlockRendering(deletedSlice)) {
     try {
       const wrapper = document.createElement('div')
       wrapper.className = 'ai-diff-delete ai-diff-delete--block'
@@ -99,6 +112,8 @@ function buildDecorations(
   const decorations: Decoration[] = []
 
   for (const suggestion of payload.suggestions) {
+    if (suggestion.from < 0 || suggestion.to < suggestion.from || suggestion.to > doc.content.size) continue
+
     if ((suggestion.kind === 'insert' || suggestion.kind === 'replace') && suggestion.from < suggestion.to) {
       decorations.push(
         Decoration.inline(suggestion.from, suggestion.to, { class: 'ai-diff-insert', 'data-ai-suggestion-id': suggestion.id }),
@@ -117,7 +132,7 @@ function buildDecorations(
 
     if (payload.canResolve) {
       decorations.push(
-        Decoration.widget(suggestion.to || suggestion.from, () => createActionWidget(suggestion.id), {
+        Decoration.widget(suggestion.to, () => createActionWidget(suggestion.id), {
           side: 1,
           key: `${suggestion.id}-actions`,
         }),

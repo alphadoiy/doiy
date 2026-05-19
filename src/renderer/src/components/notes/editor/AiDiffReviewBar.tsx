@@ -13,7 +13,7 @@ export function AiDiffReviewBar() {
   const acceptAll = useAiEditStore((s) => s.acceptAll)
   const rejectAll = useAiEditStore((s) => s.rejectAll)
 
-  const canResolve = status === 'reviewing'
+  const canResolve = status === 'reviewing' || (status === 'running' && suggestions.length > 0)
 
   useEffect(() => {
     if (!canResolve) return
