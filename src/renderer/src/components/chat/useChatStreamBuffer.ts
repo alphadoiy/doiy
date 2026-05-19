@@ -1,13 +1,8 @@
 import { useEffect } from 'react'
-import type { ChatStreamEvent } from '@/shared/ipc'
+import type { ChatMessage, ChatStreamEvent } from '@/shared/ipc'
 import { useChatStore } from '../../store/useChatStore'
-import { createAdaptiveMarkdownScheduler } from '../markdown-runtime'
 import { streamingRenderEngine } from '../streaming-render/engine/streamingRenderEngine'
-
-type PendingCharEvent = {
-  event: ChatStreamEvent<'chat.stream.delta'>
-  remaining: string[]
-}
+import { ChatStreamBufferRuntime } from './chat-stream-buffer-runtime'
 
 type TerminalEvent =
   | ChatStreamEvent<'chat.stream.completed'>
@@ -20,20 +15,6 @@ function toDeltaEvent(event: ChatStreamEvent): ChatStreamEvent<'chat.stream.delt
   }
 
   return event as ChatStreamEvent<'chat.stream.delta'>
-}
-
-type IntlSegmenter = {
-  segment(input: string): Iterable<{ segment: string }>
-}
-
-function segmentText(text: string): string[] {
-  if (!text) return []
-
-  const Segmenter = (Intl as typeof Intl & {
-    Segmenter: new (locales?: string | string[], options?: { granularity: 'grapheme' }) => IntlSegmenter
-  }).Segmenter
-  const segmenter = new Segmenter(undefined, { granularity: 'grapheme' })
-  return Array.from(segmenter.segment(text), (item) => item.segment)
 }
 
 function isTerminalEvent(event: ChatStreamEvent): event is TerminalEvent {
@@ -49,177 +30,125 @@ export function useChatStreamBuffer(): void {
   const subscribeChatStream = useChatStore((s) => s.subscribeChatStream)
 
   useEffect(() => {
-    const pendingByMessage = new Map<string, PendingCharEvent[]>()
-    const pendingTerminalByMessage = new Map<string, TerminalEvent>()
+    const bufferRuntime = new ChatStreamBufferRuntime()
+    let frame: number | null = null
+    let disposed = false
 
-    // Incremental per-message char counter — avoids O(n) queue traversal
-    // on every flush tick and backlog threshold check.
-    const pendingCharCounts = new Map<string, number>()
+    const reportPerf = (
+      perf: ReturnType<ChatStreamBufferRuntime['get']>,
+      terminalKind: TerminalEvent['kind'],
+    ) => {
+      if (!import.meta.env.DEV) {
+        return
+      }
 
-    const scheduler = createAdaptiveMarkdownScheduler()
-    let timer: number | null = null
+      if (!perf) return
 
-    const flushChars = (messageId?: string, force = false) => {
-      const entries = messageId
-        ? [[messageId, pendingByMessage.get(messageId) ?? []] as const]
-        : Array.from(pendingByMessage.entries())
+      console.info('[chat-stream-perf:summary]', {
+        messageId: perf.messageId,
+        terminalKind,
+        durationMs: Math.round(performance.now() - perf.startedAt),
+        deltaCount: perf.deltaCount,
+        flushCount: perf.flushCount,
+        flushedChars: perf.flushedChars,
+        maxBacklogChars: perf.maxBacklogChars,
+        longTaskCount: perf.longTaskCount,
+      })
+    }
 
-      for (const [currentMessageId, queue] of entries) {
-        if (!queue.length) {
-          if (messageId) pendingByMessage.delete(currentMessageId)
-        } else {
-          let emittedChars = 0
-          const backlogChars = pendingCharCounts.get(currentMessageId) ?? 0
-          const batchSize = force ? backlogChars : scheduler.pickBatchSize(backlogChars)
+    const flushChars = (force = false) => {
+      const drained = force ? bufferRuntime.drainAll() : bufferRuntime.drain()
+      const messageCache = new Map<string, ChatMessage | undefined>()
 
-          // Resolve the message once per flush tick per messageId,
-          // avoiding repeated O(n) store lookups inside the inner loop.
-          const sessionId = queue[0]?.event.sessionId
-          const messages = sessionId
-            ? (useChatStore.getState().messagesBySession[sessionId] ?? [])
-            : []
-          const message = messages.find((m) => m.id === currentMessageId)
+      for (const { result } of drained) {
+        if (!result?.chunk) continue
 
-          // Cache the resolved partKey per partType within this flush tick.
-          // During a single tick the message structure doesn't change, so the
-          // partKey is stable for a given partType.
-          let cachedPartType: string | null = null
-          let cachedPartKey: ReturnType<typeof streamingRenderEngine.resolveDeltaPartKey> | null = null
-
-          while (queue.length > 0 && emittedChars < batchSize) {
-            const next = queue[0]
-            if (!next) break
-
-            const chunkSize = Math.min(batchSize - emittedChars, next.remaining.length)
-            const chunk = next.remaining.splice(0, chunkSize).join('')
-
-            if (chunk) {
-              emittedChars += chunkSize
-
-              // Re-resolve only when partType changes within the same message
-              const partType = next.event.payload.partType
-              if (partType !== cachedPartType) {
-                cachedPartKey = streamingRenderEngine.resolveDeltaPartKey({
-                  sessionId: next.event.sessionId,
-                  messageId: next.event.messageId,
-                  message,
-                  partType,
-                })
-                cachedPartType = partType
-              }
-
-              // Dual-write: the engine drives incremental rendering via
-              // useSyncExternalStore, while the store maintains the canonical
-              // message state used for copy, search, persistence, and the
-              // isStreaming lifecycle. Both writes are synchronous, so
-              // consistency is guaranteed within a single tick.
-              streamingRenderEngine.dispatch({ type: 'append', partKey: cachedPartKey!, text: chunk })
-              applyChatStreamEvent({
-                ...next.event,
-                payload: {
-                  ...next.event.payload,
-                  delta: chunk,
-                  fullText: undefined,
-                },
-              })
-            }
-
-            if (next.remaining.length === 0) {
-              queue.shift()
-            }
-          }
-
-          // Sync the incremental counter after splice
-          pendingCharCounts.set(currentMessageId, Math.max((pendingCharCounts.get(currentMessageId) ?? 0) - emittedChars, 0))
-
-          if (queue.length === 0) {
-            pendingByMessage.delete(currentMessageId)
-            pendingCharCounts.delete(currentMessageId)
-          }
+        const cacheKey = `${result.event.sessionId}:${result.event.messageId}`
+        let message = messageCache.get(cacheKey)
+        if (!messageCache.has(cacheKey)) {
+          const messages = useChatStore.getState().messagesBySession[result.event.sessionId] ?? []
+          message = messages.find((m) => m.id === result.event.messageId)
+          messageCache.set(cacheKey, message)
         }
+        const partKey = streamingRenderEngine.resolveDeltaPartKey({
+          sessionId: result.event.sessionId,
+          messageId: result.event.messageId,
+          message,
+          partType: result.event.payload.partType,
+        })
 
-        if (!pendingByMessage.has(currentMessageId)) {
-          const terminalEvent = pendingTerminalByMessage.get(currentMessageId)
-          if (terminalEvent) {
-            pendingTerminalByMessage.delete(currentMessageId)
-            if (terminalEvent.kind === 'chat.stream.completed') {
-              streamingRenderEngine.completeMessage(terminalEvent.payload.message)
-            }
-            applyChatStreamEvent(terminalEvent)
-          }
+        streamingRenderEngine.dispatch({ type: 'append', partKey, text: result.chunk })
+        applyChatStreamEvent({
+          ...result.event,
+          payload: {
+            ...result.event.payload,
+            delta: result.chunk,
+            fullText: undefined,
+          },
+        })
+      }
+
+      for (const { buffer, terminal } of bufferRuntime.takeReadyTerminals()) {
+        if (terminal.kind === 'chat.stream.completed') {
+          streamingRenderEngine.releaseMessage(terminal.payload.message, 20_000)
         }
+        applyChatStreamEvent(terminal)
+        reportPerf(buffer, terminal.kind)
       }
     }
 
     const scheduleFlush = () => {
-      const { flushIntervalMs } = scheduler.getMetrics()
-      timer = window.setTimeout(() => {
+      if (disposed || frame !== null || !bufferRuntime.hasWork) return
+
+      frame = window.requestAnimationFrame(() => {
+        frame = null
         flushChars()
-        scheduleFlush()
-      }, flushIntervalMs)
+        if (bufferRuntime.hasWork) scheduleFlush()
+      })
     }
 
-    const longTaskObserver = new PerformanceObserver((list) => {
-      for (const entry of list.getEntries()) {
-        scheduler.observeLongTask(entry.duration)
+    let longTaskObserver: PerformanceObserver | null = null
+    if ('PerformanceObserver' in window) {
+      try {
+        longTaskObserver = new PerformanceObserver((list) => {
+          for (const entry of list.getEntries()) {
+            if (entry.duration <= 50) continue
+            bufferRuntime.observeLongTask()
+          }
+        })
+        longTaskObserver.observe({ type: 'longtask', buffered: false })
+      } catch {
+        longTaskObserver = null
       }
-    })
-    longTaskObserver.observe({ type: 'longtask', buffered: false })
-
-    scheduleFlush()
+    }
 
     const dispose = subscribeChatStream((event) => {
       const deltaEvent = toDeltaEvent(event)
       if (deltaEvent) {
-        const graphemes = segmentText(deltaEvent.payload.delta)
-        if (!graphemes.length) return
-
-        const key = deltaEvent.messageId
-        const queue = pendingByMessage.get(key) ?? []
-        queue.push({ event: deltaEvent, remaining: graphemes })
-        pendingByMessage.set(key, queue)
-
-        // Update incremental counter
-        const current = pendingCharCounts.get(key) ?? 0
-        pendingCharCounts.set(key, current + graphemes.length)
-
-        if (current + graphemes.length > 1200) {
-          window.requestAnimationFrame(() => flushChars())
-        }
+        if (bufferRuntime.enqueueDelta(deltaEvent)) scheduleFlush()
         return
       }
 
       if (isTerminalEvent(event)) {
-        if (pendingByMessage.has(event.messageId)) {
-          pendingTerminalByMessage.set(event.messageId, event)
-          return
-        }
-
-        if (event.kind === 'chat.stream.completed') {
-          streamingRenderEngine.completeMessage(event.payload.message)
-        }
+        bufferRuntime.setTerminal(event)
+        scheduleFlush()
+        return
       }
 
       if (event.kind === 'chat.stream.started') {
         streamingRenderEngine.resetMessage(event.sessionId, event.messageId)
+        bufferRuntime.ensure(event)
       }
 
       applyChatStreamEvent(event)
     })
 
     return () => {
-      if (timer !== null) window.clearTimeout(timer)
-      longTaskObserver.disconnect()
-      flushChars(undefined, true)
-      for (const event of pendingTerminalByMessage.values()) {
-        if (event.kind === 'chat.stream.completed') {
-          streamingRenderEngine.completeMessage(event.payload.message)
-        }
-        applyChatStreamEvent(event)
-      }
-      pendingByMessage.clear()
-      pendingTerminalByMessage.clear()
-      pendingCharCounts.clear()
+      disposed = true
+      if (frame !== null) window.cancelAnimationFrame(frame)
+      longTaskObserver?.disconnect()
+      flushChars(true)
+      bufferRuntime.clear()
       dispose()
     }
   }, [applyChatStreamEvent, subscribeChatStream])

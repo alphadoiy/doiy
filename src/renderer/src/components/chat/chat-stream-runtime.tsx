@@ -1,7 +1,13 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { Activity, CheckCircle2, FileText, Pause, Play, RotateCcw, SkipForward } from 'lucide-react'
 import type { ChatStreamEvent, ChatStreamEventKind, ChatStreamEventPayloadMap, WorkbenchApi } from '@/shared/ipc'
-import { selectChatIsSending, selectCurrentChatMessages, useChatStore } from '../../store/useChatStore'
+import { useShallow } from 'zustand/react/shallow'
+import {
+  selectChatIsSending,
+  selectCurrentChatMessageIds,
+  selectCurrentChatMessages,
+  useChatStore,
+} from '../../store/useChatStore'
 import MessageList from './MessageList'
 import { useChatStreamBuffer } from './useChatStreamBuffer'
 import { createStreamAnalyzer } from './chat-stream-analyzer'
@@ -10,7 +16,9 @@ import {
   completedAssistantMessage,
   defaultScenario,
   emptyAssistantMessage,
+  fadeInScenario,
   longScenario,
+  makeHistoryMessages,
   session,
   userMessage,
   streamId,
@@ -35,12 +43,17 @@ import {
   type StreamPhase,
 } from './chat-stream-metrics'
 
-function resetChatDebugStore() {
+type VirtualMode = 'auto' | 'on' | 'off'
+
+function resetChatDebugStore(historyCount = 0) {
+  const historyMessages = makeHistoryMessages(historyCount)
+
   useChatStore.setState({
     sessions: [session],
     currentSessionId: session.id,
-    messagesBySession: {},
+    messagesBySession: historyMessages.length > 0 ? { [session.id]: historyMessages } : {},
     activeStream: null,
+    streamingMessageIds: {},
     isSending: false,
     isLoadingSessions: false,
     isLoadingMessages: false,
@@ -94,16 +107,29 @@ function useLadleChatStreamBridge() {
 }
 
 function StreamDebuggerRuntime({
+  characterFadeCharDelayMs,
+  characterFadeDurationMs,
+  characterFadeEnabled = true,
+  historyCount = 0,
   onResetRuntime,
   scenario,
+  tickMs,
+  virtualMode = 'auto',
 }: {
+  characterFadeCharDelayMs?: number
+  characterFadeDurationMs?: number
+  characterFadeEnabled?: boolean
+  historyCount?: number
   onResetRuntime: () => void
   scenario: StreamScenario
+  tickMs?: number
+  virtualMode?: VirtualMode
 }) {
   const emit = useLadleChatStreamBridge()
   useChatStreamBuffer()
 
   const messages = useChatStore(selectCurrentChatMessages)
+  const messageIds = useChatStore(useShallow(selectCurrentChatMessageIds))
   const isSending = useChatStore(selectChatIsSending)
   const [started, setStarted] = useState(false)
   const [running, setRunning] = useState(false)
@@ -121,14 +147,21 @@ function StreamDebuggerRuntime({
   renderCountRef.current += 1
 
   const isComplete = started && !isSending && scriptIndex >= scenario.script.length
+  const effectiveTickMs = tickMs ?? scenario.tickMs
+  const useVirtualizedList = virtualMode === 'on' || (virtualMode === 'auto' && messageIds.length > 80)
+  const activeStream = useChatStore((s) => s.activeStream)
+  const keepMountedMessageIds = useMemo(
+    () => activeStream?.sessionId === session.id ? [activeStream.messageId] : undefined,
+    [activeStream],
+  )
 
   useEffect(() => {
-    resetChatDebugStore()
+    resetChatDebugStore(historyCount)
     return () => {
       analyzerRef.current.reset()
       resetChatDebugStore()
     }
-  }, [])
+  }, [historyCount])
 
   useEffect(() => {
     const target = window as Window & {
@@ -247,7 +280,7 @@ function StreamDebuggerRuntime({
   }, [emitEvent])
 
   const handleStart = useCallback(() => {
-    resetChatDebugStore()
+    resetChatDebugStore(historyCount)
     seqRef.current = 0
     storeUpdateCountRef.current = 0
     analyzerRef.current.reset()
@@ -262,10 +295,10 @@ function StreamDebuggerRuntime({
     setStarted(true)
     setRunning(true)
     emitStarted()
-  }, [emitStarted])
+  }, [emitStarted, historyCount])
 
   const handleReset = useCallback(() => {
-    resetChatDebugStore()
+    resetChatDebugStore(historyCount)
     seqRef.current = 0
     storeUpdateCountRef.current = 0
     analyzerRef.current.reset()
@@ -280,7 +313,7 @@ function StreamDebuggerRuntime({
     setStarted(false)
     setRunning(false)
     onResetRuntime()
-  }, [onResetRuntime])
+  }, [historyCount, onResetRuntime])
 
   const handleComplete = useCallback(() => {
     if (!started) {
@@ -318,10 +351,10 @@ function StreamDebuggerRuntime({
     const timer = window.setTimeout(() => {
       dispatchScriptItem(scenario.script[scriptIndex])
       setScriptIndex((value) => value + 1)
-    }, scenario.tickMs)
+    }, effectiveTickMs)
 
     return () => window.clearTimeout(timer)
-  }, [dispatchScriptItem, emitCompleted, running, scenario.script, scenario.tickMs, scriptIndex, started])
+  }, [dispatchScriptItem, effectiveTickMs, emitCompleted, running, scenario.script, scriptIndex, started])
 
   useEffect(() => {
     if (!started || startedAtRef.current === null) return
@@ -381,6 +414,7 @@ function StreamDebuggerRuntime({
       toolsLabel: `${counts.running}/${counts.done}/${counts.error}`,
       parts: messages.reduce((total, message) => total + message.parts.length, 0),
       toolParts: counts.running + counts.done + counts.error,
+      totalMessages: messages.length,
     }
   }, [elapsedMs, messages, scenario.script, scriptIndex])
 
@@ -430,8 +464,19 @@ function StreamDebuggerRuntime({
     })
   }, [longTasks, metrics.backlog, started, streamPhase])
 
+  const fadeStyle = useMemo(
+    () =>
+      ({
+        '--chat-stream-char-duration': `${characterFadeDurationMs ?? 280}ms`,
+      }) as CSSProperties,
+    [characterFadeDurationMs],
+  )
+
   return (
-    <div className="grid w-full max-w-[900px] gap-3">
+    <div
+      className={`grid w-full max-w-[900px] gap-3 ${characterFadeEnabled ? '' : 'chat-stream-fade-disabled'}`}
+      style={fadeStyle}
+    >
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-(--kb-border) bg-(--surface-container) px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
           <span className="rounded-full bg-(--kb-card) px-2 py-1 text-[11px] font-semibold text-(--on-surface-variant)">
@@ -489,6 +534,11 @@ function StreamDebuggerRuntime({
           <MetricTile label="Perf measures" value={markdownPerf.performanceMeasures} hint="PerformanceObserver" />
           <MetricTile label="Perf log" value={started ? 'on' : 'off'} hint="console.info" />
           <MetricTile label="Stream rate" value={`${currentCharsPerSecond}/s`} hint={`${metrics.charsPerSecond} chars/s avg`} />
+          <MetricTile label="List mode" value={useVirtualizedList ? 'virtual' : 'plain'} hint={`${messageIds.length} messages / ${virtualMode}`} />
+          <MetricTile label="Keep mounted" value={keepMountedMessageIds?.length ?? 0} hint={activeStream?.messageId ?? 'none'} />
+          <MetricTile label="Char fade" value="plain open block" hint="reduced-motion aware" />
+          <MetricTile label="Tick" value={`${effectiveTickMs}ms`} hint="script event interval" />
+          <MetricTile label="History seed" value={historyCount} hint={`${metrics.totalMessages} rendered records`} />
         </div>
       </div>
 
@@ -499,9 +549,16 @@ function StreamDebuggerRuntime({
             {scenario.title}
           </div>
         </div>
-        <div className="h-[500px] overflow-y-auto px-6 py-5 chat-messages-scroll">
+        <div className={useVirtualizedList ? 'h-[500px] px-6 py-5' : 'h-[500px] overflow-y-auto px-6 py-5 chat-messages-scroll'}>
           {messages.length > 0 ? (
-            <MessageList messages={messages} isSending={isSending} />
+            <MessageList
+              sessionId={session.id}
+              messageIds={messageIds}
+              characterFadeCharDelayMs={characterFadeCharDelayMs}
+              characterFadeDurationMs={characterFadeDurationMs}
+              virtualized={useVirtualizedList}
+              keepMountedMessageIds={keepMountedMessageIds}
+            />
           ) : (
             <div className="flex h-full items-center justify-center text-[13px] text-(--outline-variant)">
               点击开始以模拟真实 chat stream 事件
@@ -513,4 +570,4 @@ function StreamDebuggerRuntime({
   )
 }
 
-export { StreamDebuggerRuntime, defaultScenario, longScenario, resetChatDebugStore }
+export { StreamDebuggerRuntime, defaultScenario, fadeInScenario, longScenario, resetChatDebugStore, type VirtualMode }

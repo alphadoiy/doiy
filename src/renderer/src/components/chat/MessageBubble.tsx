@@ -31,17 +31,33 @@ import type { ChatMarkdownComponentOptions } from './chat-markdown'
 // ── Part Renderers ──────────────────────────────────────────────────────────
 
 function TextPartView({
+  characterFadeCharDelayMs,
+  characterFadeDurationMs,
+  onVisualStreamingChange,
   part,
   isStreaming,
   partKey,
   markdownOptions,
 }: {
+  characterFadeCharDelayMs?: number
+  characterFadeDurationMs?: number
+  onVisualStreamingChange?: (isVisualStreaming: boolean) => void
   part: ChatMessageTextPart
   isStreaming: boolean
   partKey?: string
   markdownOptions: ChatMarkdownComponentOptions
 }) {
-  return <ChatMarkdownRenderer text={part.text} isStreaming={isStreaming} partKey={partKey} options={markdownOptions} />
+  return (
+    <ChatMarkdownRenderer
+      text={part.text}
+      isStreaming={isStreaming}
+      characterFadeCharDelayMs={characterFadeCharDelayMs}
+      characterFadeDurationMs={characterFadeDurationMs}
+      onVisualStreamingChange={onVisualStreamingChange}
+      partKey={partKey}
+      options={markdownOptions}
+    />
+  )
 }
 
 function ThinkingPartView({ part, isStreaming }: { part: ChatMessageThinkingPart; isStreaming: boolean }) {
@@ -143,16 +159,32 @@ function PartRenderer({
   partKey,
   onOpenCitation,
   markdownOptions,
+  characterFadeCharDelayMs,
+  characterFadeDurationMs,
+  onVisualStreamingChange,
 }: {
   part: ChatMessagePart
   isStreaming: boolean
   partKey?: string
   onOpenCitation: (part: ChatMessageCitationPart) => void
   markdownOptions: ChatMarkdownComponentOptions
+  characterFadeCharDelayMs?: number
+  characterFadeDurationMs?: number
+  onVisualStreamingChange?: (isVisualStreaming: boolean) => void
 }) {
   switch (part.type) {
     case 'text':
-      return <TextPartView part={part} isStreaming={isStreaming} partKey={partKey} markdownOptions={markdownOptions} />
+      return (
+        <TextPartView
+          part={part}
+          isStreaming={isStreaming}
+          characterFadeCharDelayMs={characterFadeCharDelayMs}
+          characterFadeDurationMs={characterFadeDurationMs}
+          onVisualStreamingChange={onVisualStreamingChange}
+          partKey={partKey}
+          markdownOptions={markdownOptions}
+        />
+      )
     case 'thinking':
       return <ThinkingPartView part={part} isStreaming={isStreaming} />
     case 'tool':
@@ -171,11 +203,20 @@ function PartRenderer({
 interface MessageBubbleProps {
   message: ChatMessage
   isStreaming: boolean
+  characterFadeCharDelayMs?: number
+  characterFadeDurationMs?: number
   shouldAnimateMount?: boolean
 }
 
-export default memo(function MessageBubble({ message, isStreaming, shouldAnimateMount = true }: MessageBubbleProps) {
+export default memo(function MessageBubble({
+  message,
+  isStreaming,
+  characterFadeCharDelayMs,
+  characterFadeDurationMs,
+  shouldAnimateMount = true,
+}: MessageBubbleProps) {
   const [copied, setCopied] = useState(false)
+  const [isVisuallyStreaming, setIsVisuallyStreaming] = useState(false)
   const retryLastAssistantMessage = useChatStore((s) => s.retryLastAssistantMessage)
   const openDocumentInTab = useTabStore((s) => s.openDocumentInTab)
   const openWebLinkInTab = useTabStore((s) => s.openWebLinkInTab)
@@ -185,6 +226,11 @@ export default memo(function MessageBubble({ message, isStreaming, shouldAnimate
   const isUser = message.role === 'user'
   const isAssistant = message.role === 'assistant'
   const hasError = message.status === 'error'
+  const isMessageVisuallyStreaming = isStreaming || isVisuallyStreaming
+
+  useEffect(() => {
+    setIsVisuallyStreaming(false)
+  }, [message.id])
   const lastTextPartIndex = message.parts.reduce(
     (lastIndex, part, index) => (part.type === 'text' ? index : lastIndex),
     -1,
@@ -303,6 +349,9 @@ export default memo(function MessageBubble({ message, isStreaming, shouldAnimate
                   key={index}
                   part={part}
                   isStreaming={isStreaming && index === lastTextPartIndex}
+                  characterFadeCharDelayMs={characterFadeCharDelayMs}
+                  characterFadeDurationMs={characterFadeDurationMs}
+                  onVisualStreamingChange={index === lastTextPartIndex ? setIsVisuallyStreaming : undefined}
                   partKey={`${message.sessionId}:${message.id}:${index}`}
                   onOpenCitation={handleOpenCitation}
                   markdownOptions={markdownOptions}
@@ -313,7 +362,7 @@ export default memo(function MessageBubble({ message, isStreaming, shouldAnimate
         </div>
 
         {/* Actions bar (hover) */}
-        {isAssistant && !isStreaming && message.parts.length > 0 && (
+        {isAssistant && !isMessageVisuallyStreaming && message.parts.length > 0 && (
           <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150 -mt-1">
             <button
               type="button"

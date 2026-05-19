@@ -245,6 +245,56 @@ body,
     }
 }
 
+@keyframes chat-stream-char-fade-in {
+    from {
+        opacity: var(--chat-stream-char-from-opacity, 0);
+    }
+    to {
+        opacity: 1;
+    }
+}
+
+.chat-streaming-text {
+    margin: 0 0 0.75rem;
+    color: var(--on-surface);
+    line-height: 1.75rem;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+.chat-streaming-text:last-child {
+    margin-bottom: 0;
+}
+
+.chat-streaming-char {
+    opacity: 0;
+    animation-name: chat-stream-char-fade-in;
+    animation-duration: var(--chat-stream-char-duration, 280ms);
+    animation-timing-function: cubic-bezier(0.33, 0, 0.67, 1);
+    animation-fill-mode: forwards;
+    will-change: opacity;
+}
+
+.chat-streaming-char-revealed {
+    opacity: 1;
+    animation: none;
+    will-change: auto;
+}
+
+.chat-stream-fade-disabled .chat-streaming-char {
+    opacity: 1;
+    animation: none;
+    will-change: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .chat-streaming-char {
+        opacity: 1;
+        animation: none;
+        will-change: auto;
+    }
+}
+
 /* ── RichInput (ProseMirror) ── */
 
 .ProseMirror {

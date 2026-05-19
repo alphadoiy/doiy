@@ -1,10 +1,13 @@
-import { useRef, useEffect, useState, useCallback } from 'react'
+import { useRef, useEffect, useState, useCallback, useMemo } from 'react'
 import { motion, AnimatePresence } from 'framer-motion'
 import { ArrowDown, MessageSquare, Home } from 'lucide-react'
+import type { VListHandle } from 'virtua'
+import { useShallow } from 'zustand/react/shallow'
 import {
   useChatStore,
   selectCurrentChatSessionId,
-  selectCurrentChatMessages,
+  selectCurrentChatMessageIds,
+  selectCurrentMessagesUpdatedAt,
   selectChatIsSending,
 } from '../../store/useChatStore'
 import { useTabStore } from '../../store/useTabStore'
@@ -16,18 +19,68 @@ export default function ChatConversation() {
   useChatStreamBuffer()
 
   const currentSessionId = useChatStore(selectCurrentChatSessionId)
-  const messages = useChatStore(selectCurrentChatMessages)
+  const messageIds = useChatStore(useShallow(selectCurrentChatMessageIds))
+  const messagesUpdatedAt = useChatStore(selectCurrentMessagesUpdatedAt)
   const isSending = useChatStore(selectChatIsSending)
   const isLoadingMessages = useChatStore((s) => s.isLoadingMessages)
+  const activeStream = useChatStore((s) => s.activeStream)
 
   const scrollRef = useRef<HTMLDivElement>(null)
+  const conversationRef = useRef<HTMLDivElement>(null)
   const bottomRef = useRef<HTMLDivElement>(null)
+  const virtualRef = useRef<VListHandle>(null)
   const prevSessionIdRef = useRef<string | null>(currentSessionId)
   const isSwitchingSessionRef = useRef(false)
 
   const [isAtBottom, setIsAtBottom] = useState(true)
   const [userScrolledUp, setUserScrolledUp] = useState(false)
   const [suppressMountAnimation, setSuppressMountAnimation] = useState(false)
+  const [selectionMessageId, setSelectionMessageId] = useState<string | null>(null)
+  const useVirtualList = messageIds.length > 80
+  const keepMountedMessageIds = useMemo(
+    () => {
+      const ids = new Set<string>()
+      if (activeStream?.sessionId === currentSessionId) ids.add(activeStream.messageId)
+      if (selectionMessageId) ids.add(selectionMessageId)
+      return ids.size > 0 ? Array.from(ids) : undefined
+    },
+    [activeStream, currentSessionId, selectionMessageId],
+  )
+
+  const scrollToBottomImmediate = useCallback(() => {
+    if (useVirtualList) {
+      if (messageIds.length > 0) {
+        virtualRef.current?.scrollToIndex(messageIds.length - 1, { align: 'end' })
+      }
+      return
+    }
+
+    bottomRef.current?.scrollIntoView({ behavior: 'auto' })
+  }, [messageIds.length, useVirtualList])
+
+  useEffect(() => {
+    const handleSelectionChange = () => {
+      const selection = window.getSelection()
+      if (!selection || selection.isCollapsed) {
+        setSelectionMessageId(null)
+        return
+      }
+
+      const anchor = selection.anchorNode
+      const node = anchor?.nodeType === Node.ELEMENT_NODE ? anchor as Element : anchor?.parentElement
+      if (!node || !conversationRef.current?.contains(node)) {
+        setSelectionMessageId((current) => current === null ? current : null)
+        return
+      }
+
+      const messageNode = node?.closest('[data-chat-message-id]')
+      const messageId = messageNode?.getAttribute('data-chat-message-id') ?? null
+      setSelectionMessageId((current) => current === messageId ? current : messageId)
+    }
+
+    document.addEventListener('selectionchange', handleSelectionChange)
+    return () => document.removeEventListener('selectionchange', handleSelectionChange)
+  }, [])
 
   useEffect(() => {
     if (prevSessionIdRef.current === currentSessionId) {
@@ -46,17 +99,17 @@ export default function ChatConversation() {
       return
     }
 
-    bottomRef.current?.scrollIntoView({ behavior: 'auto' })
+    scrollToBottomImmediate()
     setSuppressMountAnimation(false)
     isSwitchingSessionRef.current = false
-  }, [isLoadingMessages, messages])
+  }, [isLoadingMessages, messageIds.length, scrollToBottomImmediate])
 
   // Auto-scroll to bottom when new messages arrive
   useEffect(() => {
-    if (!userScrolledUp && bottomRef.current) {
-      bottomRef.current.scrollIntoView({ behavior: 'auto' })
+    if (!userScrolledUp) {
+      scrollToBottomImmediate()
     }
-  }, [messages, userScrolledUp])
+  }, [messagesUpdatedAt, messageIds.length, scrollToBottomImmediate, userScrolledUp])
 
   // Track scroll position
   const handleScroll = useCallback(() => {
@@ -74,10 +127,32 @@ export default function ChatConversation() {
     }
   }, [isSending])
 
+  const handleVirtualScroll = useCallback((offset: number) => {
+    const ref = virtualRef.current
+    if (!ref) return
+
+    const threshold = 80
+    const atBottom = ref.scrollSize - offset - ref.viewportSize < threshold
+    setIsAtBottom(atBottom)
+
+    if (!atBottom && isSending) {
+      setUserScrolledUp(true)
+    } else if (atBottom) {
+      setUserScrolledUp(false)
+    }
+  }, [isSending])
+
   const scrollToBottom = useCallback(() => {
     setUserScrolledUp(false)
+    if (useVirtualList) {
+      if (messageIds.length > 0) {
+        virtualRef.current?.scrollToIndex(messageIds.length - 1, { align: 'end', smooth: true })
+      }
+      return
+    }
+
     bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [])
+  }, [messageIds.length, useVirtualList])
 
   // Empty state — no session selected
   if (!currentSessionId) {
@@ -105,38 +180,60 @@ export default function ChatConversation() {
   }
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 min-h-0">
+    <div ref={conversationRef} className="flex-1 flex flex-col min-w-0 min-h-0">
       {/* Messages area */}
-      <div
-        ref={scrollRef}
-        className="flex-1 overflow-y-auto chat-messages-scroll"
-        onScroll={handleScroll}
-        style={{ scrollbarGutter: 'stable' }}
-      >
-        <div className="max-w-[800px] mx-auto w-full px-6 py-6 min-h-full flex flex-col">
-          {isLoadingMessages ? (
+      {isLoadingMessages ? (
+        <div className="flex-1 overflow-y-auto chat-messages-scroll" style={{ scrollbarGutter: 'stable' }}>
+          <div className="max-w-[800px] mx-auto w-full px-6 py-6 min-h-full flex flex-col">
             <div className="flex-1 flex items-center justify-center">
               <div className="text-[13px] text-(--outline-variant)">加载消息中…</div>
             </div>
-          ) : messages.length === 0 ? (
+          </div>
+        </div>
+      ) : messageIds.length === 0 ? (
+        <div className="flex-1 overflow-y-auto chat-messages-scroll" style={{ scrollbarGutter: 'stable' }}>
+          <div className="max-w-[800px] mx-auto w-full px-6 py-6 min-h-full flex flex-col">
             <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center px-8">
               <MessageSquare size={32} strokeWidth={1.2} className="text-(--outline-variant) opacity-40" />
               <p className="text-[13px] text-(--outline-variant)">发送你的第一条消息开始对话</p>
             </div>
-          ) : (
+          </div>
+        </div>
+      ) : useVirtualList ? (
+        <div className="flex-1 min-h-0">
+          <div className="max-w-[800px] mx-auto w-full h-full box-border px-6 py-6">
             <MessageList
-              messages={messages}
-              isSending={isSending}
+              sessionId={currentSessionId}
+              messageIds={messageIds}
+              virtualized
+              virtualRef={virtualRef}
+              keepMountedMessageIds={keepMountedMessageIds}
+              onVirtualScroll={handleVirtualScroll}
               disableMountAnimation={suppressMountAnimation}
             />
-          )}
-          <div ref={bottomRef} className="h-1" />
+          </div>
         </div>
-      </div>
+      ) : (
+        <div
+          ref={scrollRef}
+          className="flex-1 overflow-y-auto chat-messages-scroll"
+          onScroll={handleScroll}
+          style={{ scrollbarGutter: 'stable' }}
+        >
+          <div className="max-w-[800px] mx-auto w-full px-6 py-6 min-h-full flex flex-col">
+            <MessageList
+              sessionId={currentSessionId}
+              messageIds={messageIds}
+              disableMountAnimation={suppressMountAnimation}
+            />
+            <div ref={bottomRef} className="h-1" />
+          </div>
+        </div>
+      )}
 
       {/* Scroll to bottom button */}
       <AnimatePresence>
-        {!isAtBottom && messages.length > 0 && (
+        {!isAtBottom && messageIds.length > 0 && (
           <motion.button
             type="button"
             className="absolute bottom-24 right-8 w-9 h-9 rounded-full border border-(--kb-border) bg-(--kb-menu-bg) backdrop-blur-sm text-(--on-surface-variant) shadow-[0_2px_8px_rgba(0,0,0,0.08)] inline-flex items-center justify-center cursor-pointer hover:text-(--on-surface) hover:shadow-[0_4px_12px_rgba(0,0,0,0.12)] transition-[color,box-shadow] duration-150 z-10"

@@ -40,6 +40,7 @@ interface ChatState {
   currentSessionId: string | null
   messagesBySession: Record<string, ChatMessage[]>
   activeStream: ActiveStreamState | null
+  streamingMessageIds: Record<string, true>
   isLoadingSessions: boolean
   isLoadingMessages: boolean
   isSending: boolean
@@ -76,6 +77,17 @@ function mergeMessage(list: ChatMessage[], message: ChatMessage): ChatMessage[] 
   const next = [...list]
   next[idx] = message
   return next
+}
+
+function withoutRecordKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  if (!(key in record)) return record
+  const next = { ...record }
+  delete next[key]
+  return next
+}
+
+function isAnyStreaming(record: Record<string, true>): boolean {
+  return Object.keys(record).length > 0
 }
 
 function hasVisibleParts(message: ChatMessage): boolean {
@@ -217,6 +229,10 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
             sessionId: event.sessionId,
             messageId: event.messageId,
           },
+          streamingMessageIds: {
+            ...state.streamingMessageIds,
+            [event.messageId]: true,
+          },
           isSending: true,
           error: null,
         }
@@ -276,38 +292,44 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
 
       if (event.kind === 'chat.stream.completed') {
         const e = event as ChatStreamEvent<'chat.stream.completed'>
+        const streamingMessageIds = withoutRecordKey(state.streamingMessageIds, event.messageId)
         return {
           messagesBySession: {
             ...state.messagesBySession,
             [event.sessionId]: mergeMessage(messages, e.payload.message),
           },
           activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
-          isSending: false,
+          streamingMessageIds,
+          isSending: isAnyStreaming(streamingMessageIds),
           error: state.error,
         }
       }
 
       if (event.kind === 'chat.stream.error') {
         const e = event as ChatStreamEvent<'chat.stream.error'>
+        const streamingMessageIds = withoutRecordKey(state.streamingMessageIds, event.messageId)
         return {
           messagesBySession: {
             ...state.messagesBySession,
             [event.sessionId]: mergeMessage(messages, e.payload.message),
           },
           activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
-          isSending: false,
+          streamingMessageIds,
+          isSending: isAnyStreaming(streamingMessageIds),
         }
       }
 
       if (event.kind === 'chat.stream.cancelled') {
         const e = event as ChatStreamEvent<'chat.stream.cancelled'>
+        const streamingMessageIds = withoutRecordKey(state.streamingMessageIds, event.messageId)
         return {
           messagesBySession: {
             ...state.messagesBySession,
             [event.sessionId]: mergeMessage(messages, e.payload.message),
           },
           activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
-          isSending: false,
+          streamingMessageIds,
+          isSending: isAnyStreaming(streamingMessageIds),
         }
       }
 
@@ -320,6 +342,7 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
     currentSessionId: null,
     messagesBySession: {},
     activeStream: null,
+    streamingMessageIds: {},
     isLoadingSessions: false,
     isLoadingMessages: false,
     isSending: false,
@@ -611,6 +634,11 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
           sessionId: result.data.session.id,
           messageId: result.data.assistantMessage.id,
         },
+        streamingMessageIds: {
+          ...state.streamingMessageIds,
+          [result.data.assistantMessage.id]: true,
+        },
+        isSending: true,
       }))
       logger.info({
         source,
@@ -648,9 +676,11 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       }
 
       if (!result.data.success) {
+        const streamingMessageIds = withoutRecordKey(get().streamingMessageIds, active.messageId)
         set((state) => ({
-          isSending: false,
+          isSending: isAnyStreaming(streamingMessageIds),
           activeStream: state.activeStream?.streamId === active.streamId ? null : state.activeStream,
+          streamingMessageIds,
           error: '当前没有可取消的会话流',
         }))
       }
@@ -692,9 +722,42 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
 export const selectChatSessions = (s: ChatState & ChatActions) => s.sessions
 export const selectCurrentChatSessionId = (s: ChatState & ChatActions) => s.currentSessionId
 const EMPTY_MESSAGES: ChatMessage[] = []
+const EMPTY_MESSAGE_IDS: string[] = []
+const messageIdsCache = new WeakMap<ChatMessage[], string[]>()
+const messageByIdCache = new WeakMap<ChatMessage[], Map<string, ChatMessage>>()
+
+function getMessageIds(messages: ChatMessage[]): string[] {
+  const cached = messageIdsCache.get(messages)
+  if (cached) return cached
+
+  const ids = messages.map((message) => message.id)
+  messageIdsCache.set(messages, ids)
+  return ids
+}
+
+function getMessageById(messages: ChatMessage[], messageId: string): ChatMessage | null {
+  let cached = messageByIdCache.get(messages)
+  if (!cached) {
+    cached = new Map(messages.map((message) => [message.id, message]))
+    messageByIdCache.set(messages, cached)
+  }
+
+  return cached.get(messageId) ?? null
+}
 
 export const selectCurrentChatMessages = (s: ChatState & ChatActions) =>
   s.currentSessionId ? (s.messagesBySession[s.currentSessionId] ?? EMPTY_MESSAGES) : EMPTY_MESSAGES
+export const selectCurrentChatMessageIds = (s: ChatState & ChatActions) =>
+  s.currentSessionId ? getMessageIds(s.messagesBySession[s.currentSessionId] ?? EMPTY_MESSAGES) : EMPTY_MESSAGE_IDS
+export const selectCurrentMessagesUpdatedAt = (s: ChatState & ChatActions) => {
+  if (!s.currentSessionId) return 0
+  const messages = s.messagesBySession[s.currentSessionId] ?? EMPTY_MESSAGES
+  return messages.reduce((latest, message) => Math.max(latest, message.updatedAt), 0)
+}
+export const selectChatMessageById = (sessionId: string | null, messageId: string) => (s: ChatState & ChatActions) =>
+  sessionId ? getMessageById(s.messagesBySession[sessionId] ?? EMPTY_MESSAGES, messageId) : null
+export const selectIsChatMessageStreaming = (messageId: string) => (s: ChatState & ChatActions) =>
+  Boolean(s.streamingMessageIds[messageId])
 export const selectChatIsSending = (s: ChatState & ChatActions) => s.isSending
 export const selectChatError = (s: ChatState & ChatActions) => s.error
 export const selectChatModel = (s: ChatState & ChatActions) => s.model

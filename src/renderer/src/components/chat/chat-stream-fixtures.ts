@@ -30,6 +30,38 @@ const userMessage: ChatMessage = {
   updatedAt: 1,
 }
 
+function makeHistoryMessages(count: number): ChatMessage[] {
+  const messages: ChatMessage[] = []
+  const pairCount = Math.floor(count / 2)
+
+  for (let index = 0; index < pairCount; index += 1) {
+    const createdAt = 10 + index * 2
+    messages.push({
+      id: `history-user-${index}`,
+      sessionId,
+      role: 'user',
+      status: 'done',
+      parts: [{ type: 'text', text: `历史问题 ${index + 1}：请总结上一轮项目记录的关键变化。` }],
+      createdAt,
+      updatedAt: createdAt,
+    })
+    messages.push({
+      id: `history-assistant-${index}`,
+      sessionId,
+      role: 'assistant',
+      status: 'done',
+      parts: [{
+        type: 'text',
+        text: `历史回答 ${index + 1}：已记录关键变化、风险和下一步行动。这里保留一段较短文本，用来验证长会话下非目标消息是否保持稳定。`,
+      }],
+      createdAt: createdAt + 1,
+      updatedAt: createdAt + 1,
+    })
+  }
+
+  return messages
+}
+
 const emptyAssistantMessage: ChatMessage = {
   id: assistantMessageId,
   sessionId,
@@ -254,12 +286,34 @@ const longScenario: StreamScenario = {
   tickMs: 36,
 }
 
+const fadeInText = [
+  '这是一段专门用来观察字符 fade-in 的流式回复。',
+  '它不会插入标题、列表或代码块，因此会一直走普通段落的逐字符入场路径。',
+  '你应该能看到新出现的字符带着非常轻的透明度和位移变化进入，完成后仍然保持普通文本排版。',
+  '如果系统开启了 reduced motion，这个动画会自动关闭，只保留稳定的文本输出。',
+].join('')
+
+const fadeInScript: ScriptItem[] = chunkText(fadeInText, 8).map((text) => ({
+  kind: 'delta',
+  partType: 'text',
+  text,
+}))
+
+const fadeInScenario: StreamScenario = {
+  title: '字符 Fade-in 动画验证',
+  script: fadeInScript,
+  finalParts: [{ type: 'text', text: fadeInText }],
+  tickMs: 80,
+}
+
 export {
   assistantMessageId,
   completedAssistantMessage,
   defaultScenario,
   emptyAssistantMessage,
+  fadeInScenario,
   longScenario,
+  makeHistoryMessages,
   script,
   session,
   sessionId,

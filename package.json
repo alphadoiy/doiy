@@ -56,6 +56,7 @@
     "remark-wiki-link": "^2.0.1",
     "sharp": "^0.34.5",
     "uuid": "^13.0.0",
+    "virtua": "^0.49.1",
     "xstate": "^5.23.0",
     "zustand": "^5.0.12"
   },

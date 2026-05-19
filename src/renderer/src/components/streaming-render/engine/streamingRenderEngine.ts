@@ -173,6 +173,20 @@ class StreamingRenderEngine {
       this.disposeTimers.delete(messageKey)
     }, DISPOSE_DELAY_MS))
   }
+
+  releaseMessage(message: ChatMessage, delayMs = DISPOSE_DELAY_MS): void {
+    const messageKey = `${message.sessionId}:${message.id}`
+    const existingTimer = this.disposeTimers.get(messageKey)
+    if (existingTimer) {
+      clearTimeout(existingTimer)
+    }
+
+    this.disposeTimers.set(messageKey, setTimeout(() => {
+      this.registry.disposeMessage(message.sessionId, message.id)
+      this.completedMessages.delete(messageKey)
+      this.disposeTimers.delete(messageKey)
+    }, delayMs))
+  }
 }
 
 const streamingRenderEngine = new StreamingRenderEngine()

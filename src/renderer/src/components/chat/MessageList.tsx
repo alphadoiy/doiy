@@ -1,28 +1,122 @@
-import type { ChatMessage } from '@/shared/ipc'
+import { memo, useMemo, type Ref } from 'react'
+import { VList } from 'virtua'
+import type { VListHandle } from 'virtua'
 import MessageBubble from './MessageBubble'
+import {
+  selectChatMessageById,
+  selectIsChatMessageStreaming,
+  useChatStore,
+} from '../../store/useChatStore'
 
 interface MessageListProps {
-  messages: ChatMessage[]
-  isSending: boolean
+  sessionId: string
+  messageIds: string[]
+  characterFadeCharDelayMs?: number
+  characterFadeDurationMs?: number
+  virtualized?: boolean
+  virtualRef?: Ref<VListHandle>
+  keepMountedMessageIds?: string[]
+  onVirtualScroll?: (offset: number) => void
+  onVirtualScrollEnd?: () => void
   disableMountAnimation?: boolean
 }
 
-export default function MessageList({ messages, isSending, disableMountAnimation = false }: MessageListProps) {
+interface MessageItemProps {
+  sessionId: string
+  messageId: string
+  characterFadeCharDelayMs?: number
+  characterFadeDurationMs?: number
+  disableMountAnimation?: boolean
+}
+
+const MessageItem = memo(function MessageItem({
+  sessionId,
+  messageId,
+  characterFadeCharDelayMs,
+  characterFadeDurationMs,
+  disableMountAnimation = false,
+}: MessageItemProps) {
+  const message = useChatStore(selectChatMessageById(sessionId, messageId))
+  const isStreaming = useChatStore(selectIsChatMessageStreaming(messageId))
+
+  if (!message) return null
+
+  return (
+    <div data-chat-message-id={messageId}>
+      <MessageBubble
+        message={message}
+        isStreaming={isStreaming}
+        characterFadeCharDelayMs={characterFadeCharDelayMs}
+        characterFadeDurationMs={characterFadeDurationMs}
+        shouldAnimateMount={!disableMountAnimation || isStreaming}
+      />
+    </div>
+  )
+})
+
+export default function MessageList({
+  sessionId,
+  messageIds,
+  characterFadeCharDelayMs,
+  characterFadeDurationMs,
+  virtualized = false,
+  virtualRef,
+  keepMountedMessageIds,
+  onVirtualScroll,
+  onVirtualScrollEnd,
+  disableMountAnimation = false,
+}: MessageListProps) {
+  const keepMounted = useMemo(() => {
+    if (!keepMountedMessageIds?.length) return undefined
+
+    const keep = new Set(keepMountedMessageIds)
+    const indices: number[] = []
+    messageIds.forEach((messageId, index) => {
+      if (keep.has(messageId)) indices.push(index)
+    })
+    return indices
+  }, [keepMountedMessageIds, messageIds])
+
+  if (virtualized) {
+    return (
+      <VList
+        ref={virtualRef}
+        className="chat-messages-scroll"
+        style={{ height: '100%', scrollbarGutter: 'stable' }}
+        data={messageIds}
+        bufferSize={typeof window !== 'undefined' ? Math.max(800, Math.round(window.innerHeight * 1.5)) : 800}
+        itemSize={96}
+        keepMounted={keepMounted}
+        onScroll={onVirtualScroll}
+        onScrollEnd={onVirtualScrollEnd}
+      >
+        {(messageId) => (
+          <div className="pb-5">
+            <MessageItem
+              sessionId={sessionId}
+              messageId={messageId}
+              characterFadeCharDelayMs={characterFadeCharDelayMs}
+              characterFadeDurationMs={characterFadeDurationMs}
+              disableMountAnimation={disableMountAnimation}
+            />
+          </div>
+        )}
+      </VList>
+    )
+  }
+
   return (
     <div className="flex flex-col gap-5">
-      {messages.map((message, index) => {
-        const isLast = index === messages.length - 1
-        const isStreamingMessage = isSending && isLast && message.role === 'assistant'
-
-        return (
-          <MessageBubble
-            key={message.id}
-            message={message}
-            isStreaming={isStreamingMessage}
-            shouldAnimateMount={!disableMountAnimation || isStreamingMessage}
-          />
-        )
-      })}
+      {messageIds.map((messageId) => (
+        <MessageItem
+          key={messageId}
+          sessionId={sessionId}
+          messageId={messageId}
+          characterFadeCharDelayMs={characterFadeCharDelayMs}
+          characterFadeDurationMs={characterFadeDurationMs}
+          disableMountAnimation={disableMountAnimation}
+        />
+      ))}
     </div>
   )
 }
