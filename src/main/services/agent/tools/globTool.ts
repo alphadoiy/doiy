@@ -7,13 +7,35 @@ import { normalizePath, toReadableFilePath, isPathWithinRoots } from './pathUtil
 const MAX_SEARCH_FILES = 4000
 
 function globPatternToRegExp(pattern: string): RegExp {
-  const escaped = pattern.replace(/[.+^${}()|[\]\\]/g, '\\$&')
-  const withGlob = escaped
-    .replaceAll('\\*\\*', '::DOUBLE_STAR::')
-    .replaceAll('\\*', '[^/]*')
-    .replaceAll('\\?', '[^/]')
-    .replaceAll('::DOUBLE_STAR::', '.*')
-  return new RegExp(`^${withGlob}$`)
+  let source = ''
+
+  for (let index = 0; index < pattern.length; index += 1) {
+    const char = pattern[index]
+
+    if (char === '*') {
+      if (pattern[index + 1] === '*') {
+        index += 1
+        if (pattern[index + 1] === '/') {
+          index += 1
+          source += '(?:.*/)?'
+        } else {
+          source += '.*'
+        }
+      } else {
+        source += '[^/]*'
+      }
+      continue
+    }
+
+    if (char === '?') {
+      source += '[^/]'
+      continue
+    }
+
+    source += char.replace(/[.+^${}()|[\]\\]/g, '\\$&')
+  }
+
+  return new RegExp(`^${source}$`)
 }
 
 export function createGlobTool(roots: string[]): AgentTool {

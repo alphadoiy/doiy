@@ -11,6 +11,7 @@ import {
 interface MessageListProps {
   sessionId: string
   messageIds: string[]
+  bottomPadding?: number
   characterFadeCharDelayMs?: number
   characterFadeDurationMs?: number
   virtualized?: boolean
@@ -57,6 +58,7 @@ const MessageItem = memo(function MessageItem({
 export default function MessageList({
   sessionId,
   messageIds,
+  bottomPadding = 0,
   characterFadeCharDelayMs,
   characterFadeDurationMs,
   virtualized = false,
@@ -77,36 +79,47 @@ export default function MessageList({
     return indices
   }, [keepMountedMessageIds, messageIds])
 
+  const data = useMemo(
+    () => bottomPadding > 0 ? [...messageIds, '__chat-bottom-spacer__'] : messageIds,
+    [bottomPadding, messageIds],
+  )
+
   if (virtualized) {
     return (
       <VList
         ref={virtualRef}
         className="chat-messages-scroll"
         style={{ height: '100%', scrollbarGutter: 'stable' }}
-        data={messageIds}
+        data={data}
         bufferSize={typeof window !== 'undefined' ? Math.max(800, Math.round(window.innerHeight * 1.5)) : 800}
         itemSize={96}
         keepMounted={keepMounted}
         onScroll={onVirtualScroll}
         onScrollEnd={onVirtualScrollEnd}
       >
-        {(messageId) => (
-          <div className="pb-5">
-            <MessageItem
-              sessionId={sessionId}
-              messageId={messageId}
-              characterFadeCharDelayMs={characterFadeCharDelayMs}
-              characterFadeDurationMs={characterFadeDurationMs}
-              disableMountAnimation={disableMountAnimation}
-            />
-          </div>
-        )}
+        {(messageId) => {
+          if (messageId === '__chat-bottom-spacer__') {
+            return <div style={{ height: bottomPadding }} />
+          }
+
+          return (
+            <div className="pb-5">
+              <MessageItem
+                sessionId={sessionId}
+                messageId={messageId}
+                characterFadeCharDelayMs={characterFadeCharDelayMs}
+                characterFadeDurationMs={characterFadeDurationMs}
+                disableMountAnimation={disableMountAnimation}
+              />
+            </div>
+          )
+        }}
       </VList>
     )
   }
 
   return (
-    <div className="flex flex-col gap-5">
+    <div className="flex flex-col gap-5" style={{ paddingBottom: bottomPadding }}>
       {messageIds.map((messageId) => (
         <MessageItem
           key={messageId}

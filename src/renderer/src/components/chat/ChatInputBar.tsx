@@ -1,13 +1,31 @@
 import { Square, ArrowUp } from 'lucide-react'
 import { motion } from 'framer-motion'
+import { useEffect, useRef } from 'react'
 import RichInput from '../ui/RichInput'
 import { useChatStore, selectChatIsSending } from '../../store/useChatStore'
 import ModeSelector from './ModeSelector'
 
-export default function ChatInputBar() {
+interface ChatInputBarProps {
+  onHeightChange?: (height: number) => void
+}
+
+export default function ChatInputBar({ onHeightChange }: ChatInputBarProps) {
   const isSending = useChatStore(selectChatIsSending)
   const sendMessage = useChatStore((s) => s.sendMessage)
   const cancelActiveStream = useChatStore((s) => s.cancelActiveStream)
+  const rootRef = useRef<HTMLDivElement>(null)
+
+  useEffect(() => {
+    const node = rootRef.current
+    if (!node || !onHeightChange) return
+
+    const publish = () => onHeightChange(Math.ceil(node.getBoundingClientRect().height))
+    publish()
+
+    const observer = new ResizeObserver(publish)
+    observer.observe(node)
+    return () => observer.disconnect()
+  }, [onHeightChange])
 
   const handleSubmit = (text: string) => {
     if (isSending) return
@@ -15,7 +33,7 @@ export default function ChatInputBar() {
   }
 
   return (
-    <div className="shrink-0 px-6 pb-5 pt-2">
+    <div ref={rootRef} className="shrink-0 px-6 pb-5 pt-2">
       <div className="max-w-[800px] mx-auto w-full">
         <RichInput
           placeholder={isSending ? 'AI 正在回复…' : '输入消息，Enter 发送'}
