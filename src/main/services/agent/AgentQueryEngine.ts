@@ -1,15 +1,23 @@
 import path from 'node:path'
 import type { App } from 'electron'
 import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as PiUserMessage } from '@mariozechner/pi-ai'
-import { Agent } from '@mariozechner/pi-agent-core'
-import type { AgentEvent, AgentMessage } from '@mariozechner/pi-agent-core'
 import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
 import { getDatabase } from '../database'
 import { getLogger } from '../logging/LoggerService'
 import { loadAgentWorkspaceSettings } from '../preferences/PreferenceService'
 import type { HybridSearchService } from '../retrieval/HybridSearchService'
 import { resolveModelConfig } from './PiModelResolver'
-import { buildAgentTools } from './tools'
+import { buildAgentTools, createDefaultToolRegistry } from './tools'
+import {
+  createDoiyQueryRuntime,
+  DoiyAgentRuntime,
+  type DoiyAgentContext,
+  type DoiyAgentEvent,
+  type DoiyAgentState,
+  type DoiyApprovalRequest,
+  type DoiyToolCall,
+  type DoiyToolResult,
+} from './runtime'
 import type { AgentCitation, AgentQueryRequest, AgentQueryResult } from './types'
 
 const MAX_CITATIONS = 5
@@ -26,6 +34,8 @@ type AgentQueryStreamEvent = {
 type ExecuteOptions = {
   abortSignal?: AbortSignal
   onEvent?: (event: AgentQueryStreamEvent) => void
+  onApprovalRequired?: (request: DoiyApprovalRequest) => Promise<{ approved: boolean; reason?: string }>
+  enableWriteTools?: boolean
   skipKnowledgeRetrieval?: boolean
   systemPrompt?: string
   modelId?: string
@@ -37,7 +47,7 @@ type ExecuteOptions = {
 
 type ModelMessageInput = { role: 'system' | 'user' | 'assistant'; content: string }
 
-function buildFallbackAnswer(question: string): string {
+function buildNoEvidenceAnswer(question: string): string {
   return `当前索引范围未找到足够依据来回答「${question}」。请缩小范围、补充文档，或等待索引完成后再试。`
 }
 
@@ -66,24 +76,46 @@ function limitPreview(value: string): string {
 function stringifyPreview(value: unknown): string {
   if (typeof value === 'string') return limitPreview(value)
   try {
-    return limitPreview(JSON.stringify(value, null, 2))
+    const serialized = JSON.stringify(value, null, 2)
+    return limitPreview(serialized ?? String(value))
   } catch {
     return '[unserializable result]'
   }
 }
 
-function extractAssistantErrorMessage(message: unknown): string | null {
-  if (!message || typeof message !== 'object') return null
-  if (!('role' in message) || message.role !== 'assistant') return null
-  if (!('errorMessage' in message) || typeof message.errorMessage !== 'string') return null
-  const text = message.errorMessage.trim()
-  return text || null
+function stringifyFull(value: unknown): string {
+  if (typeof value === 'string') return value
+  try {
+    const serialized = JSON.stringify(value, null, 2)
+    return serialized ?? String(value)
+  } catch {
+    return '[unserializable result]'
+  }
 }
 
 function flattenWorkspaceRoots(baseCwd: string, additionalWorkingDirectories: string[]): string[] {
   return [baseCwd, ...additionalWorkingDirectories]
     .map((item) => path.resolve(item))
     .filter((item, index, arr) => arr.indexOf(item) === index)
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' ? value as Record<string, unknown> : null
+}
+
+function isDoiyToolCall(value: unknown): value is DoiyToolCall {
+  const record = asRecord(value)
+  return Boolean(record && typeof record.id === 'string' && typeof record.name === 'string')
+}
+
+function isDoiyToolResult(value: unknown): value is DoiyToolResult {
+  const record = asRecord(value)
+  return Boolean(
+    record
+      && typeof record.toolCallId === 'string'
+      && typeof record.toolName === 'string'
+      && typeof record.ok === 'boolean',
+  )
 }
 
 export class AgentQueryEngine {
@@ -115,7 +147,6 @@ export class AgentQueryEngine {
               fusion: { strategy: 'rrf' as const, rrfK: 60, candidateCount: 0 },
               rerankModel: '',
               rerankLatencyMs: 0,
-              fallbackUsed: true,
             },
           }
         : await this.hybridSearchService.search({
@@ -143,7 +174,7 @@ export class AgentQueryEngine {
       })
 
       if (!skipKnowledgeRetrieval && citations.length === 0) {
-        const answer = buildFallbackAnswer(question)
+        const answer = buildNoEvidenceAnswer(question)
         return { answer, citations: [], runId }
       }
 
@@ -156,9 +187,16 @@ export class AgentQueryEngine {
       const roots = flattenWorkspaceRoots(process.cwd(), workspace.additionalWorkingDirectories)
       const searchService = this.hybridSearchService
       const agentTools = buildAgentTools(roots, {
+        enableWriteTools: options?.enableWriteTools,
         getSearchService: () => searchService,
       })
+      const toolRegistry = createDefaultToolRegistry()
       const toolNames = agentTools.map((t) => t.name)
+      const approvedToolCallIds = new Set<string>()
+      const requiresApproval = (toolName: string): boolean => {
+        const manifest = toolRegistry.get(toolName)
+        return Boolean(manifest && manifest.humanIntervention !== 'never')
+      }
       const hasWriteTools = toolNames.some((n) => n === 'note_write' || n === 'shell' || n === 'knowledge_create')
       const systemPrompt = options?.systemPrompt ?? [
         '你是 Doiy Agent。若知识库引用存在，必须优先基于引用内容回答。',
@@ -221,139 +259,274 @@ export class AgentQueryEngine {
         }
       }
 
-      const agent = new Agent({
-        initialState: { systemPrompt, model, tools: agentTools, messages: piMessages },
-        convertToLlm: (agentMessages: AgentMessage[]): Message[] => {
-          return agentMessages.filter((message): message is Message =>
-            typeof message === 'object'
-            && message !== null
-            && 'role' in message
-            && (message.role === 'user' || message.role === 'assistant' || message.role === 'toolResult'),
-          )
-        },
-        getApiKey: async () => apiKey,
-        toolExecution: 'parallel',
-        beforeToolCall: async ({ toolCall, args }) => {
-          this.logger.debug({
-            runId,
-            toolCallId: toolCall.id,
-            toolName: toolCall.name,
-            argsPreview: stringifyPreview(args),
-          }, 'before tool call')
-          return undefined
-        },
-      })
-
       let fullText = ''
+      let finalText = ''
       const toolTimestamps = new Map<string, number>()
+      const toolInputPreviews = new Map<string, string>()
+      const emittedToolStarts = new Set<string>()
       let hasToolEvent = false
-      let modelErrorMessage: string | null = null
 
-      agent.subscribe((event: AgentEvent) => {
+      const emitRuntimeEvent = (event: DoiyAgentEvent): void => {
         switch (event.type) {
-          case 'message_update': {
-            const aEvent = event.assistantMessageEvent
-            if (aEvent.type === 'text_delta') {
-              fullText += aEvent.delta
-              options?.onEvent?.({ kind: 'agent.query.delta', payload: { delta: aEvent.delta, fullText } })
-            } else if (aEvent.type === 'toolcall_start') {
-              hasToolEvent = true
-              const partialCall = aEvent.partial.content[aEvent.contentIndex]
-              const toolName = partialCall?.type === 'toolCall' ? partialCall.name : 'unknown'
-              const toolCallId = partialCall?.type === 'toolCall' ? partialCall.id : `idx-${aEvent.contentIndex}`
-              toolTimestamps.set(toolCallId, Date.now())
-              options?.onEvent?.({
-                kind: 'agent.query.tool.start',
-                payload: { toolCallId, toolName, state: 'input-streaming', inputPreview: '', startedAt: Date.now() },
-              })
-            } else if (aEvent.type === 'toolcall_delta') {
-              hasToolEvent = true
-              const partialCall = aEvent.partial.content[aEvent.contentIndex]
-              const toolName = partialCall?.type === 'toolCall' ? partialCall.name : 'unknown'
-              const toolCallId = partialCall?.type === 'toolCall' ? partialCall.id : `idx-${aEvent.contentIndex}`
-              const argsPreview = partialCall?.type === 'toolCall' ? stringifyPreview(partialCall.arguments ?? {}) : ''
-              options?.onEvent?.({
-                kind: 'agent.query.tool.delta',
-                payload: { toolCallId, toolName, state: 'input-streaming', delta: aEvent.delta, inputPreview: argsPreview, startedAt: toolTimestamps.get(toolCallId) },
-              })
-            } else if (aEvent.type === 'toolcall_end') {
-              hasToolEvent = true
-              const call = aEvent.toolCall
-              options?.onEvent?.({
-                kind: 'agent.query.tool.start',
-                payload: { toolCallId: call.id, toolName: call.name, state: 'input-available', inputPreview: stringifyPreview(call.arguments), startedAt: toolTimestamps.get(call.id) },
-              })
-            }
+          case 'llm_delta': {
+            const payload = asRecord(event.payload)
+            const delta = typeof payload?.delta === 'string' ? payload.delta : ''
+            if (!delta) return
+            fullText += delta
+            options?.onEvent?.({ kind: 'agent.query.delta', payload: { delta, fullText } })
             break
           }
-          case 'tool_execution_end': {
+          case 'tool_call_detected': {
+            const payload = asRecord(event.payload)
+            const toolCallId = typeof payload?.toolCallId === 'string' ? payload.toolCallId : undefined
+            const toolName = typeof payload?.toolName === 'string' ? payload.toolName : undefined
+            if (!toolCallId || !toolName) return
             hasToolEvent = true
-            const startedAt = toolTimestamps.get(event.toolCallId)
-            const finishedAt = Date.now()
-            if (event.isError) {
-              const errorMessage = event.result?.content?.[0]?.type === 'text' ? event.result.content[0].text : 'Tool execution failed'
+            const inputPreview = stringifyPreview(payload?.arguments ?? {})
+            toolInputPreviews.set(toolCallId, inputPreview)
+            const isFirstUpdate = !toolTimestamps.has(toolCallId)
+            if (isFirstUpdate) toolTimestamps.set(toolCallId, event.timestamp)
+            if (!isFirstUpdate || (requiresApproval(toolName) && !approvedToolCallIds.has(toolCallId))) return
+            emittedToolStarts.add(toolCallId)
+            options?.onEvent?.({
+              kind: 'agent.query.tool.start',
+              payload: {
+                inputPreview,
+                startedAt: toolTimestamps.get(toolCallId),
+                state: 'input-available',
+                toolCallId,
+                toolName,
+              },
+            })
+            break
+          }
+          case 'tool_call_delta': {
+            const payload = asRecord(event.payload)
+            const toolCallId = typeof payload?.toolCallId === 'string' ? payload.toolCallId : undefined
+            const toolName = typeof payload?.toolName === 'string' ? payload.toolName : undefined
+            const delta = typeof payload?.delta === 'string' ? payload.delta : ''
+            if (!toolCallId || !toolName || !delta) return
+            hasToolEvent = true
+            const inputPreview = stringifyPreview(payload?.arguments ?? {})
+            toolInputPreviews.set(toolCallId, inputPreview)
+            if (!toolTimestamps.has(toolCallId)) toolTimestamps.set(toolCallId, event.timestamp)
+            if (requiresApproval(toolName) && !approvedToolCallIds.has(toolCallId)) return
+            options?.onEvent?.({
+              kind: 'agent.query.tool.delta',
+              payload: {
+                delta,
+                inputPreview,
+                startedAt: toolTimestamps.get(toolCallId),
+                state: 'input-streaming',
+                toolCallId,
+                toolName,
+              },
+            })
+            break
+          }
+          case 'llm_completed': {
+            const payload = asRecord(event.payload)
+            finalText = typeof payload?.content === 'string' ? payload.content.trim() : ''
+            break
+          }
+          case 'tool_call_started': {
+            if (!isDoiyToolCall(event.payload)) return
+            hasToolEvent = true
+            const inputPreview = stringifyPreview(event.payload.arguments)
+            toolInputPreviews.set(event.payload.id, inputPreview)
+            if (requiresApproval(event.payload.name) && !approvedToolCallIds.has(event.payload.id)) {
+              if (!toolTimestamps.has(event.payload.id)) {
+                toolTimestamps.set(event.payload.id, event.timestamp)
+              }
+              break
+            }
+            if (!emittedToolStarts.has(event.payload.id)) {
+              if (!toolTimestamps.has(event.payload.id)) {
+                toolTimestamps.set(event.payload.id, event.timestamp)
+              }
+              emittedToolStarts.add(event.payload.id)
+              options?.onEvent?.({
+                kind: 'agent.query.tool.start',
+                payload: {
+                  inputPreview,
+                  startedAt: toolTimestamps.get(event.payload.id) ?? event.timestamp,
+                  state: 'input-available',
+                  toolCallId: event.payload.id,
+                  toolName: event.payload.name,
+                },
+              })
+            }
+            this.logger.debug({
+              runId,
+              argsPreview: inputPreview,
+              toolCallId: event.payload.id,
+              toolName: event.payload.name,
+            }, 'before tool call')
+            break
+          }
+          case 'tool_call_completed': {
+            if (!isDoiyToolResult(event.payload)) return
+            hasToolEvent = true
+            const startedAt = toolTimestamps.get(event.payload.toolCallId)
+            const inputPreview = toolInputPreviews.get(event.payload.toolCallId) ?? ''
+            const finishedAt = event.timestamp
+            if (!event.payload.ok) {
               options?.onEvent?.({
                 kind: 'agent.query.tool.error',
                 payload: {
-                  toolCallId: event.toolCallId,
-                  toolName: event.toolName,
-                  state: 'error',
-                  inputPreview: '',
-                  startedAt,
+                  error: event.payload.error ?? { code: 'AGENT_TOOL_FAILED', message: 'Tool execution failed' },
                   finishedAt,
-                  error: { code: 'AGENT_TOOL_FAILED', message: errorMessage },
+                  inputPreview,
+                  startedAt,
+                  state: 'error',
+                  toolCallId: event.payload.toolCallId,
+                  toolName: event.payload.toolName,
                 },
               })
             } else {
-              const outputPreview = event.result?.content?.[0]?.type === 'text' ? limitPreview(event.result.content[0].text) : ''
+              const result = event.payload.result
+              const outputPreview = asRecord(result)?.content && Array.isArray(asRecord(result)?.content)
+                ? (asRecord(result)?.content as unknown[])
+                    .filter((part): part is { type: 'text'; text: string } =>
+                      Boolean(asRecord(part) && asRecord(part)?.type === 'text' && typeof asRecord(part)?.text === 'string'),
+                    )
+                    .map((part) => part.text)
+                    .join('\n')
+                : stringifyPreview(result)
               options?.onEvent?.({
                 kind: 'agent.query.tool.complete',
                 payload: {
-                  toolCallId: event.toolCallId,
-                  toolName: event.toolName,
-                  state: 'result',
-                  inputPreview: '',
-                  outputPreview,
-                  result: event.result,
-                  startedAt,
                   finishedAt,
+                  inputPreview,
+                  outputPreview: limitPreview(outputPreview),
+                  result,
+                  startedAt,
+                  state: 'result',
+                  toolCallId: event.payload.toolCallId,
+                  toolName: event.payload.toolName,
                 },
               })
             }
             break
           }
-          case 'message_end':
-          case 'turn_end':
-            modelErrorMessage = extractAssistantErrorMessage(event.message) ?? modelErrorMessage
+          case 'approval_requested': {
+            const payload = asRecord(event.payload)
+            const toolCall = isDoiyToolCall(payload?.toolCall) ? payload.toolCall : null
+            hasToolEvent = true
+            if (toolCall && !toolTimestamps.has(toolCall.id)) toolTimestamps.set(toolCall.id, event.timestamp)
             break
+          }
+          case 'plan_created': {
+            const toolCallId = `plan-${event.operationId}`
+            hasToolEvent = true
+            options?.onEvent?.({
+              kind: 'agent.query.tool.complete',
+              payload: {
+                finishedAt: event.timestamp,
+                inputPreview: '',
+                outputPreview: stringifyFull(event.payload),
+                result: event.payload,
+                startedAt: event.timestamp,
+                state: 'result',
+                toolCallId,
+                toolName: 'doiy_plan',
+              },
+            })
+            break
+          }
+          case 'plan_step_updated': {
+            const payload = asRecord(event.payload)
+            const toolCallId = `plan-step-${event.operationId}-${String(payload?.stepId ?? event.timestamp)}`
+            hasToolEvent = true
+            options?.onEvent?.({
+              kind: 'agent.query.tool.complete',
+              payload: {
+                finishedAt: event.timestamp,
+                inputPreview: stringifyPreview(payload ?? {}),
+                outputPreview: stringifyFull(payload ?? {}),
+                result: payload,
+                startedAt: event.timestamp,
+                state: 'result',
+                toolCallId,
+                toolName: 'doiy_plan_update',
+              },
+            })
+            break
+          }
           default:
             break
         }
+      }
+
+      const { initialState, runtime } = createDoiyQueryRuntime({
+        abortSignal: options?.abortSignal,
+        apiKey,
+        getSearchService: () => searchService,
+        maxSteps: 20,
+        messages: piMessages,
+        metadata: {
+          mode: request.mode ?? 'global',
+          requestedModel: options?.modelId,
+          runId,
+        },
+        model,
+        onEvent: emitRuntimeEvent,
+        operationId: runId,
+        roots,
+        systemPrompt,
+        tools: agentTools,
+        enableWriteTools: options?.enableWriteTools,
       })
 
-      let abortHandler: (() => void) | null = null
-      if (options?.abortSignal) {
-        abortHandler = () => agent.abort()
-        options.abortSignal.addEventListener('abort', abortHandler, { once: true })
+      let state: DoiyAgentState = initialState
+      let context: DoiyAgentContext | undefined
+      let runtimeResult = await runtime.run(state, context)
+
+      while (runtimeResult.state.status === 'waiting_for_approval') {
+        const approval = runtimeResult.state.pendingApproval
+        if (!approval) {
+          throw new Error('AGENT_REQUIRES_APPROVAL: Approval state is missing pending approval details.')
+        }
+        if (!options?.onApprovalRequired) {
+          throw new Error('AGENT_REQUIRES_APPROVAL: This query requested a tool that requires user approval.')
+        }
+
+        const decision = await options.onApprovalRequired(approval)
+        if (!decision.approved) {
+          finalText = decision.reason?.trim() || '已拒绝执行需要授权的工具调用。'
+        } else if (approval.toolCall) {
+          approvedToolCallIds.add(approval.toolCall.id)
+        }
+        const resumed = DoiyAgentRuntime.createApprovalResume({
+          approved: decision.approved,
+          reason: decision.reason,
+          state: runtimeResult.state,
+        })
+        state = resumed.state
+        context = resumed.context
+        runtimeResult = await runtime.run(state, context)
       }
 
-      try {
-        await agent.continue()
-        await agent.waitForIdle()
-      } finally {
-        if (abortHandler) options?.abortSignal?.removeEventListener('abort', abortHandler)
+      if (runtimeResult.state.status === 'error') {
+        const code = runtimeResult.state.error?.code ?? 'DOIY_AGENT_RUNTIME_ERROR'
+        const message = runtimeResult.state.error?.message ?? 'Agent runtime failed.'
+        throw new Error(`${code}: ${message}`)
       }
 
-      if (modelErrorMessage) {
-        throw new Error(`MODEL_API_ERROR: ${modelErrorMessage}`)
+      if (runtimeResult.state.status === 'waiting_for_clarification') {
+        throw new Error('AGENT_REQUIRES_CLARIFICATION: This query requires an additional user answer.')
       }
 
-      const trimmedText = fullText.trim()
-      if (options?.skipKnowledgeRetrieval && !trimmedText && !hasToolEvent) {
+      const trimmedText = finalText || fullText.trim()
+      if (!trimmedText && !hasToolEvent) {
         throw new Error('MODEL_EMPTY_RESPONSE: No text delta or tool events were emitted.')
       }
 
-      const answer = trimmedText || buildFallbackAnswer(question)
+      if (!trimmedText) {
+        throw new Error('MODEL_EMPTY_RESPONSE: The model finished without a final answer.')
+      }
+
+      const answer = trimmedText
       this.persistCitations(runId, citations)
       this.logger.info({ runId, answerLength: answer.length, citationCount: citations.length }, 'query complete')
       return { answer, citations, runId }

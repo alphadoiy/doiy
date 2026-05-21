@@ -1,5 +1,6 @@
 import type { AgentTool } from '@mariozechner/pi-agent-core'
 import type { HybridSearchService } from '../../retrieval/HybridSearchService'
+import { createDefaultToolRegistry, doiyToolManifests } from './manifests'
 import { createReadTool } from './readTool'
 import { createGlobTool } from './globTool'
 import { createRgTool } from './rgTool'
@@ -13,6 +14,9 @@ import { createWikiListTool } from './wikiListTool'
 import { createWikiReadTool } from './wikiReadTool'
 import { createWikiWriteTool } from './wikiWriteTool'
 import { createWikiDeleteTool } from './wikiDeleteTool'
+export type { DoiyToolFactoryContext, DoiyToolManifest } from './registry'
+export { DoiyToolRegistry } from './registry'
+export { createDefaultToolRegistry, doiyToolManifests }
 
 export type BuildAgentToolsOptions = {
   enableWriteTools?: boolean
@@ -30,40 +34,21 @@ export interface BuildWikiToolsOptions {
  * shell) are included only when explicitly enabled via options.
  */
 export function buildAgentTools(roots: string[], options?: BuildAgentToolsOptions): AgentTool[] {
-  const tools: AgentTool[] = [
-    createReadTool(roots),
-    createGlobTool(roots),
-    createRgTool(roots),
-    createWebFetchTool(),
-    createNoteReadTool(),
-  ]
-
-  if (options?.getSearchService) {
-    tools.push(createKnowledgeSearchTool(options.getSearchService))
-  }
-
-  if (options?.enableWriteTools) {
-    tools.push(
-      createNoteWriteTool(),
-      createKnowledgeCreateTool(),
-      createShellTool(roots),
-    )
-  }
-
-  return tools
+  return createDefaultToolRegistry().createTools({
+    enableWriteTools: options?.enableWriteTools,
+    getSearchService: options?.getSearchService,
+    roots,
+  })
 }
 
 export function buildWikiTools(options?: BuildWikiToolsOptions): AgentTool[] {
-  const tools: AgentTool[] = [
-    createWikiListTool(),
-    createWikiReadTool(),
-  ]
-
-  if (options?.allowWrite) {
-    tools.push(createWikiWriteTool(), createWikiDeleteTool())
-  }
-
-  return tools
+  return createDefaultToolRegistry().createTools(
+    {
+      allowWikiWrite: options?.allowWrite,
+      roots: [],
+    },
+    ['wiki_list', 'wiki_read', 'wiki_write', 'wiki_delete'],
+  )
 }
 
 export { createReadTool } from './readTool'

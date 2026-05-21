@@ -102,12 +102,19 @@ async function executeQuery(id: string, params: AgentWorkerQueryParams): Promise
       .filter((p, i, arr) => arr.indexOf(p) === i)
 
     const agentTools = buildAgentTools(roots)
+    const toolNames = agentTools.map((tool) => tool.name)
+    const hasWriteTools = toolNames.some((name) =>
+      name === 'note_write' || name === 'knowledge_create' || name === 'shell',
+    )
 
     const systemPrompt = params.systemPrompt ?? [
       '你是 Doiy Agent。若知识库引用存在，必须优先基于引用内容回答。',
       '回答中不要编造未命中的事实；依据不足时明确说明未找到足够依据。',
-      '你有以下工具可用：读取文件、搜索文件、搜索代码、网页抓取、读取笔记、搜索知识库、创建笔记、创建知识库文档、执行 shell 命令。',
-      '根据任务需要合理使用工具。回答尽量简洁，中文输出。',
+      `你有以下工具可用：${toolNames.join('、')}。根据任务需要合理使用工具。`,
+      hasWriteTools
+        ? '你可以使用写入或命令工具，但必须谨慎操作并确认用户意图。'
+        : '当前只提供只读工具；不要声称已经写入文件、创建知识或执行命令。',
+      '回答尽量简洁，中文输出。',
     ].join('\n')
 
     const modelId = params.modelId?.trim() || prefs.chatModel
@@ -231,11 +238,15 @@ async function executeQuery(id: string, params: AgentWorkerQueryParams): Promise
     }
 
     const trimmedText = fullText.trim()
-    if (params.skipKnowledgeRetrieval && !trimmedText && !hasToolEvent) {
+    if (!trimmedText && !hasToolEvent) {
       throw new Error('MODEL_EMPTY_RESPONSE: No text delta or tool events were emitted.')
     }
 
-    const answer = trimmedText || `当前索引范围未找到足够依据来回答「${params.question}」。请缩小范围、补充文档，或等待索引完成后再试。`
+    if (!trimmedText) {
+      throw new Error('MODEL_EMPTY_RESPONSE: The model finished without a final answer.')
+    }
+
+    const answer = trimmedText
     send({ type: 'query-complete', id, result: { answer, citations: [], runId: params.runId } })
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

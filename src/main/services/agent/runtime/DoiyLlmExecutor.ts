@@ -1,0 +1,188 @@
+import {
+  streamSimple,
+  type AssistantMessage,
+  type AssistantMessageEvent,
+  type Message,
+  type Model,
+  type SimpleStreamOptions,
+  type ToolCall,
+} from '@mariozechner/pi-ai'
+import type { AgentTool } from '@mariozechner/pi-agent-core'
+import type { DoiyAgentEvent, DoiyAgentState, DoiyInstructionExecutor } from './types'
+
+export interface DoiyLlmExecutorOptions {
+  model: Model<any>
+  apiKey?: string
+  systemPrompt?: string
+  tools: AgentTool[]
+  abortSignal?: AbortSignal
+  onEvent?: (event: DoiyAgentEvent) => void
+  streamOptions?: Omit<SimpleStreamOptions, 'apiKey' | 'signal'>
+  now?: () => number
+}
+
+function createEvent(
+  state: DoiyAgentState,
+  type: DoiyAgentEvent['type'],
+  payload?: unknown,
+  now: () => number = () => Date.now(),
+): DoiyAgentEvent {
+  return {
+    operationId: state.operationId,
+    payload,
+    stepCount: state.stepCount,
+    timestamp: now(),
+    type,
+  }
+}
+
+function isMessage(value: unknown): value is Message {
+  return Boolean(
+    value &&
+      typeof value === 'object' &&
+      'role' in value &&
+      (
+        (value as { role?: unknown }).role === 'user' ||
+        (value as { role?: unknown }).role === 'assistant' ||
+        (value as { role?: unknown }).role === 'toolResult'
+      ),
+  )
+}
+
+function toolCallsFromAssistant(message: AssistantMessage): ToolCall[] {
+  return message.content.filter((part): part is ToolCall => part.type === 'toolCall')
+}
+
+function appendDelta(fullText: string, streamEvent: AssistantMessageEvent): string {
+  return streamEvent.type === 'text_delta' ? `${fullText}${streamEvent.delta}` : fullText
+}
+
+function partialToolCall(streamEvent: Extract<AssistantMessageEvent, { type: 'toolcall_start' | 'toolcall_delta' }>): ToolCall | null {
+  const part = streamEvent.partial.content[streamEvent.contentIndex]
+  return part?.type === 'toolCall' ? part : null
+}
+
+export function createDoiyLlmExecutor(options: DoiyLlmExecutorOptions): DoiyInstructionExecutor {
+  const now = options.now ?? (() => Date.now())
+  const pushEvent = (events: DoiyAgentEvent[], state: DoiyAgentState, type: DoiyAgentEvent['type'], payload?: unknown) => {
+    const nextEvent = createEvent(state, type, payload, now)
+    events.push(nextEvent)
+    options.onEvent?.(nextEvent)
+  }
+
+  return async (instruction, state, context) => {
+    if (instruction.type !== 'call_llm') return { state }
+
+    const messages = state.messages.filter(isMessage)
+    const stream = streamSimple(
+      options.model,
+      {
+        messages,
+        systemPrompt: options.systemPrompt,
+        tools: options.tools,
+      },
+      {
+        ...options.streamOptions,
+        apiKey: options.apiKey,
+        signal: options.abortSignal,
+      },
+    )
+
+    const events: DoiyAgentEvent[] = []
+    let fullText = ''
+    let finalMessage: AssistantMessage | null = null
+
+    for await (const streamEvent of stream) {
+      fullText = appendDelta(fullText, streamEvent)
+
+      if (streamEvent.type === 'text_delta') {
+        pushEvent(events, state, 'llm_delta', { delta: streamEvent.delta, fullText })
+      }
+
+      if (streamEvent.type === 'toolcall_start') {
+        const toolCall = partialToolCall(streamEvent)
+        if (toolCall) {
+          pushEvent(events, state, 'tool_call_detected', {
+            arguments: toolCall.arguments,
+            source: 'llm',
+            toolCallId: toolCall.id,
+            toolName: toolCall.name,
+          })
+        }
+      }
+
+      if (streamEvent.type === 'toolcall_delta') {
+        const toolCall = partialToolCall(streamEvent)
+        if (toolCall) {
+          pushEvent(events, state, 'tool_call_delta', {
+            arguments: toolCall.arguments,
+            delta: streamEvent.delta,
+            source: 'llm',
+            toolCallId: toolCall.id,
+            toolName: toolCall.name,
+          })
+        }
+      }
+
+      if (streamEvent.type === 'toolcall_end') {
+        pushEvent(events, state, 'tool_call_detected', {
+          toolCallId: streamEvent.toolCall.id,
+          toolName: streamEvent.toolCall.name,
+          arguments: streamEvent.toolCall.arguments,
+          source: 'llm',
+        })
+      }
+
+      if (streamEvent.type === 'done') {
+        finalMessage = streamEvent.message
+      }
+
+      if (streamEvent.type === 'error') {
+        finalMessage = streamEvent.error
+      }
+    }
+
+    finalMessage = finalMessage ?? await stream.result()
+    const content = fullText
+    const toolCalls = toolCallsFromAssistant(finalMessage).map((toolCall) => ({
+      arguments: toolCall.arguments,
+      id: toolCall.id,
+      name: toolCall.name,
+    }))
+
+    const nextState: DoiyAgentState = {
+      ...state,
+      messages: [...state.messages, finalMessage],
+      phase: 'llm_result',
+      status: finalMessage.stopReason === 'error' || finalMessage.stopReason === 'aborted' ? 'error' : 'running',
+      updatedAt: now(),
+      ...(finalMessage.errorMessage
+        ? { error: { code: 'DOIY_LLM_ERROR', message: finalMessage.errorMessage } }
+        : {}),
+    }
+
+    pushEvent(events, nextState, 'llm_completed', {
+      content,
+      finishReason: finalMessage.stopReason,
+      toolCalls,
+      usage: finalMessage.usage,
+    })
+
+    return {
+      events,
+      nextContext: {
+        operationId: context.operationId,
+        phase: finalMessage.stopReason === 'error' || finalMessage.stopReason === 'aborted'
+          ? 'error'
+          : 'llm_result',
+        payload: {
+          content,
+          finishReason: finalMessage.stopReason,
+          toolCalls,
+          usage: finalMessage.usage,
+        },
+      },
+      state: nextState,
+    }
+  }
+}

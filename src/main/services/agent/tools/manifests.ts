@@ -1,0 +1,192 @@
+import type { AgentTool } from '@mariozechner/pi-agent-core'
+import { createGlobTool } from './globTool'
+import { createKnowledgeCreateTool } from './knowledgeCreateTool'
+import { createKnowledgeSearchTool } from './knowledgeSearchTool'
+import { createNoteReadTool } from './noteReadTool'
+import { createNoteWriteTool } from './noteWriteTool'
+import { createReadTool } from './readTool'
+import { createRgTool } from './rgTool'
+import { createShellTool } from './shellTool'
+import { createWebFetchTool } from './webFetchTool'
+import { createWikiDeleteTool } from './wikiDeleteTool'
+import { createWikiListTool } from './wikiListTool'
+import { createWikiReadTool } from './wikiReadTool'
+import { createWikiWriteTool } from './wikiWriteTool'
+import { createToolManifest, DoiyToolRegistry, type DoiyToolFactoryContext, type DoiyToolManifest } from './registry'
+
+function writeEnabled(context: DoiyToolFactoryContext): boolean {
+  return context.enableWriteTools === true
+}
+
+function wikiWriteEnabled(context: DoiyToolFactoryContext): boolean {
+  return context.allowWikiWrite === true
+}
+
+function maybeTool(enabled: boolean, create: () => AgentTool): AgentTool | null {
+  return enabled ? create() : null
+}
+
+export const doiyToolManifests: DoiyToolManifest[] = [
+  createToolManifest({
+    category: 'read',
+    create: (context) => createReadTool(context.roots),
+    description: 'Read UTF-8 text files inside approved workspace roots.',
+    display: { title: '读取文件', variant: 'read' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'read',
+    riskLevel: 'safe',
+    title: 'Read File',
+  }),
+  createToolManifest({
+    category: 'search',
+    create: (context) => createGlobTool(context.roots),
+    description: 'Find files by glob pattern inside approved workspace roots.',
+    display: { title: '查找文件', variant: 'search' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'glob',
+    riskLevel: 'safe',
+    title: 'Find Files',
+  }),
+  createToolManifest({
+    category: 'search',
+    create: (context) => createRgTool(context.roots),
+    description: 'Search file contents inside approved workspace roots.',
+    display: { title: '搜索内容', variant: 'search' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'rg',
+    riskLevel: 'safe',
+    title: 'Search Content',
+  }),
+  createToolManifest({
+    category: 'web',
+    create: () => createWebFetchTool(),
+    description: 'Fetch an HTTP or HTTPS page and return trimmed text.',
+    display: { title: '获取网页', variant: 'web' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'web_fetch',
+    riskLevel: 'safe',
+    title: 'Fetch Web Page',
+  }),
+  createToolManifest({
+    category: 'note',
+    create: () => createNoteReadTool(),
+    description: 'List notes or read a note by id.',
+    display: { title: '读取笔记', variant: 'read' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'note_read',
+    riskLevel: 'safe',
+    title: '读取笔记',
+  }),
+  createToolManifest({
+    category: 'knowledge',
+    create: (context) => context.getSearchService ? createKnowledgeSearchTool(context.getSearchService) : null,
+    description: 'Search the local knowledge base with hybrid retrieval.',
+    display: { title: '搜索知识库', variant: 'search' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'knowledge_search',
+    riskLevel: 'safe',
+    title: '搜索知识库',
+  }),
+  createToolManifest({
+    category: 'write',
+    create: (context) => maybeTool(writeEnabled(context), createNoteWriteTool),
+    description: 'Create or update notes.',
+    display: { defaultExpanded: true, title: '写入笔记', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'note_write',
+    riskLevel: 'review',
+    title: '写入笔记',
+  }),
+  createToolManifest({
+    category: 'knowledge',
+    create: (context) => maybeTool(writeEnabled(context), createKnowledgeCreateTool),
+    description: 'Create a markdown document in the knowledge base.',
+    display: { defaultExpanded: true, title: '创建知识库文档', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'knowledge_create',
+    riskLevel: 'review',
+    title: '创建知识库文档',
+  }),
+  createToolManifest({
+    category: 'run',
+    create: (context) => maybeTool(writeEnabled(context), () => createShellTool(context.roots)),
+    description: 'Execute a shell command in an approved workspace directory.',
+    display: { defaultExpanded: true, title: '执行命令', variant: 'run' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'always',
+    name: 'shell',
+    riskLevel: 'dangerous',
+    title: '执行命令',
+  }),
+  createToolManifest({
+    category: 'wiki',
+    create: () => createWikiListTool(),
+    description: 'List wiki pages.',
+    display: { title: '列出 Wiki 页面', variant: 'read' },
+    enabledByDefault: false,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'wiki_list',
+    riskLevel: 'safe',
+    title: '列出 Wiki 页面',
+  }),
+  createToolManifest({
+    category: 'wiki',
+    create: () => createWikiReadTool(),
+    description: 'Read a wiki page by slug.',
+    display: { title: '读取 Wiki 页面', variant: 'read' },
+    enabledByDefault: false,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'wiki_read',
+    riskLevel: 'safe',
+    title: '读取 Wiki 页面',
+  }),
+  createToolManifest({
+    category: 'wiki',
+    create: (context) => maybeTool(wikiWriteEnabled(context), createWikiWriteTool),
+    description: 'Create or update a wiki page by slug.',
+    display: { defaultExpanded: true, title: '写入 Wiki 页面', variant: 'write' },
+    enabledByDefault: false,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'wiki_write',
+    riskLevel: 'review',
+    title: '写入 Wiki 页面',
+  }),
+  createToolManifest({
+    category: 'wiki',
+    create: (context) => maybeTool(wikiWriteEnabled(context), createWikiDeleteTool),
+    description: 'Delete a wiki page by slug.',
+    display: { defaultExpanded: true, title: '删除 Wiki 页面', variant: 'write' },
+    enabledByDefault: false,
+    executionScope: 'main',
+    humanIntervention: 'always',
+    name: 'wiki_delete',
+    riskLevel: 'dangerous',
+    title: '删除 Wiki 页面',
+  }),
+]
+
+export function createDefaultToolRegistry(): DoiyToolRegistry {
+  const registry = new DoiyToolRegistry()
+  for (const manifest of doiyToolManifests) registry.register(manifest)
+  return registry
+}

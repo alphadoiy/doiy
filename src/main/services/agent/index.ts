@@ -7,6 +7,26 @@ import { AgentScheduler } from './AgentScheduler'
 import { setAgentJobStarter } from './AgentJobStarter'
 import { getHybridSearchService, getIngestPipelineService, initRetrievalServices, recoverPendingIndexes } from '../retrieval'
 
+export {
+  DoiyAgentRuntime,
+  DoiyGeneralAgentBrain,
+  createDoiyLlmExecutor,
+  createDoiyQueryRuntime,
+  createDoiyToolExecutors,
+} from './runtime'
+export type {
+  DoiyAgentBrain,
+  DoiyAgentContext,
+  DoiyAgentEvent,
+  DoiyAgentInstruction,
+  DoiyAgentState,
+  DoiyInstructionExecutor,
+  DoiyPlan,
+  DoiyPlanStep,
+  DoiyToolCall,
+  DoiyToolResult,
+} from './runtime'
+
 let orchestrator: AgentOrchestrator | null = null
 let scheduler: AgentScheduler | null = null
 let queryEngine: AgentQueryEngine | null = null
