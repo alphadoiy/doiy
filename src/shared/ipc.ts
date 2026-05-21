@@ -997,12 +997,23 @@ export type AiEditStreamEventKind =
 
 type AiEditEventBase = { streamId: string }
 
+export type AiEditReviewOperationKind = 'replace' | 'insert_before' | 'insert_after' | 'append' | 'rewrite'
+
+export type AiEditReviewOperation = {
+  id: string
+  tool: string
+  operation: AiEditReviewOperationKind
+  description?: string
+  beforeMarkdown: string
+  afterMarkdown: string
+}
+
 export type AiEditStreamEventPayloadMap = {
   'ai-edit.tool.start': { toolName: string }
   'ai-edit.tool.complete': { toolName: string; toolDescription?: string }
   'ai-edit.text_delta': { delta: string }
-  'ai-edit.review.draft': { draftMarkdown: string }
-  'ai-edit.completed': { finalMarkdown: string }
+  'ai-edit.review.draft': { draftMarkdown: string; operations?: AiEditReviewOperation[] }
+  'ai-edit.completed': { finalMarkdown: string; operations?: AiEditReviewOperation[] }
   'ai-edit.error': { error: string }
   'ai-edit.clarify': { clarifyRequest: AiEditClarifyRequest }
   'ai-edit.plan.created': { steps: PlanStep[]; plan?: AiEditPlan }

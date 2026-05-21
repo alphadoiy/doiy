@@ -6,8 +6,7 @@ import { baseKeymap, setBlockType, toggleMark } from 'prosemirror-commands'
 import { history, redo, undo } from 'prosemirror-history'
 import { keymap } from 'prosemirror-keymap'
 import type { Node as ProseMirrorNode } from 'prosemirror-model'
-import { Transform } from 'prosemirror-transform'
-import { notesSchema, parseNoteContent, pmJsonToMarkdown } from '@/shared/editor/config'
+import { notesSchema, parseNoteContent } from '@/shared/editor/config'
 import type { AnchorPayloadV1 } from '@/shared/ipc'
 import { selectThreadsForCurrentNote, useAnnotationsStore, useAiEditStore, type AiSuggestion } from '@/renderer/src/store'
 import { getLogger } from '@/renderer/src/lib/logger'
@@ -37,7 +36,7 @@ import { AiDiffReviewBar } from './AiDiffReviewBar'
 import { AiProgressBar } from './AiProgressBar'
 import { AiClarifyCard } from './AiClarifyCard'
 import { AiPlanReviewCard } from './AiPlanReviewCard'
-import { createAiSuggestionsFromDocs, mapAiSuggestions } from './aiSuggestions'
+import { createAiSuggestionsFromOperations, mapAiSuggestions } from './aiSuggestions'
 import './ai-edit.css'
 
 const logger = getLogger('notes.editor')
@@ -51,29 +50,6 @@ interface NotesEditorShellProps {
 }
 
 const CONTEXT_CHARS = 24
-
-function markdownFromDocJson(docJson: Record<string, unknown>): string | null {
-  try {
-    return pmJsonToMarkdown(JSON.stringify(docJson))
-  } catch {
-    return null
-  }
-}
-
-function applyAcceptedSuggestionToBaseline(
-  originalDocJson: Record<string, unknown>,
-  previewDoc: ProseMirrorNode,
-  suggestion: AiSuggestion,
-): Record<string, unknown> {
-  const originalDoc = notesSchema.nodeFromJSON(originalDocJson)
-  const transform = new Transform(originalDoc)
-  transform.replace(
-    suggestion.originalFrom,
-    suggestion.originalTo,
-    previewDoc.slice(suggestion.from, suggestion.to),
-  )
-  return transform.doc.toJSON() as Record<string, unknown>
-}
 
 function createEmptyDoc() {
   return notesSchema.topNodeType.createAndFill() ?? notesSchema.nodes.doc.create(null, [notesSchema.nodes.paragraph.create()])
@@ -205,6 +181,7 @@ export function NotesEditorShell({
   const aiEditStatus = useAiEditStore((s) => s.status)
   const aiEditOriginalDocJson = useAiEditStore((s) => s.originalDocJson)
   const aiEditModifiedDocJson = useAiEditStore((s) => s.modifiedDocJson)
+  const aiEditOperations = useAiEditStore((s) => s.operations)
   const openBar = useAiEditStore((s) => s.openBar)
   const subscribeAiEditStreamEvents = useAiEditStore((s) => s.subscribeStreamEvents)
 
@@ -443,46 +420,6 @@ export function NotesEditorShell({
       .setMeta('addToHistory', false)
     view.dispatch(tr)
 
-    const isRunning = useAiEditStore.getState().status === 'running'
-
-    if (isRunning) {
-      const currentOriginalDocJson = useAiEditStore.getState().originalDocJson
-      if (!currentOriginalDocJson) return
-
-      let nextOriginalDocJson = currentOriginalDocJson
-      if (action === 'accept') {
-        nextOriginalDocJson = applyAcceptedSuggestionToBaseline(currentOriginalDocJson, view.state.doc, suggestion)
-      }
-
-      const nextOriginalMarkdown = markdownFromDocJson(nextOriginalDocJson)
-      if (!nextOriginalMarkdown) {
-        useAiEditStore.setState({ status: 'error', error: 'Failed to update AI edit baseline' })
-        return
-      }
-
-      const currentPreviewDocJson = view.state.doc.toJSON() as Record<string, unknown>
-      const nextSuggestions = createAiSuggestionsFromDocs(
-        notesSchema.nodeFromJSON(nextOriginalDocJson),
-        view.state.doc,
-      )
-      const nextPayload: AiDiffSyncPayload = {
-        suggestions: nextSuggestions,
-        isReviewing: nextSuggestions.length > 0,
-        canResolve: true,
-      }
-      view.dispatch(view.state.tr
-        .setMeta(aiDiffPluginKey, nextPayload)
-        .setMeta('addToHistory', false))
-
-      useAiEditStore.setState({
-        originalDocJson: nextOriginalDocJson,
-        originalMarkdown: nextOriginalMarkdown,
-        modifiedDocJson: nextSuggestions.length > 0 ? currentPreviewDocJson : null,
-        suggestions: nextSuggestions,
-      })
-      return
-    }
-
     if (remainingSuggestions.length === 0) {
       useAiEditStore.getState().acceptAll()
     } else {
@@ -516,13 +453,13 @@ export function NotesEditorShell({
 
     const originalDoc = notesSchema.nodeFromJSON(aiEditOriginalDocJson)
     const modifiedDoc = notesSchema.nodeFromJSON(aiEditModifiedDocJson)
-    const suggestions = createAiSuggestionsFromDocs(originalDoc, modifiedDoc)
+    const suggestions = createAiSuggestionsFromOperations(aiEditOperations, originalDoc, modifiedDoc)
     useAiEditStore.getState().setSuggestions(suggestions)
 
     const diffPayload: AiDiffSyncPayload = {
       suggestions,
       isReviewing: true,
-      canResolve: true,
+      canResolve: aiEditStatus === 'reviewing',
     }
 
     let tr = view.state.tr.setMeta(aiDiffPluginKey, diffPayload).setMeta('addToHistory', false)
@@ -535,7 +472,7 @@ export function NotesEditorShell({
 
     editableRef.current = false
     view.setProps({ editable: () => false })
-  }, [isAiSuggestionPreviewing, aiEditOriginalDocJson, aiEditModifiedDocJson, aiEditStatus, view])
+  }, [isAiSuggestionPreviewing, aiEditOriginalDocJson, aiEditModifiedDocJson, aiEditOperations, aiEditStatus, view])
 
   const restoreAiPreviewSnapshot = useCallback(() => {
     if (!view || !hasAppliedAiPreviewRef.current) return

@@ -1,6 +1,7 @@
 import type {
   AiEditClarifyRequest,
   AiEditClarifyResponse,
+  AiEditReviewOperation,
   AiEditIntent,
   AiEditPlan,
   AiEditPlanReviewRequest,
@@ -13,6 +14,7 @@ export interface DocEditContext {
   originalMarkdown: string
   workingMarkdown: string
   editLog: Array<{ tool: string; description?: string; timestamp: number }>
+  editOperations: AiEditReviewOperation[]
   hasReadDoc: boolean
   hasPlan: boolean
   hasVerified: boolean
@@ -24,7 +26,7 @@ export interface DocEditContext {
   userCommand: string
   emitPlanCreated: (plan: AiEditPlan, steps: PlanStep[]) => void
   emitPlanStepUpdate: (stepIndex: number, status: PlanStepStatus) => void
-  emitReviewDraft: (draftMarkdown: string) => void
+  emitReviewDraft: (draftMarkdown: string, operations: AiEditReviewOperation[]) => void
   requestPlanApproval: (req: AiEditPlanReviewRequest) => Promise<AiEditPlanReviewResponse>
   requestClarification: (req: AiEditClarifyRequest) => Promise<AiEditClarifyResponse>
   sessionPreferences: Map<string, string>

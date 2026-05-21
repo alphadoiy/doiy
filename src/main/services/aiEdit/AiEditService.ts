@@ -310,6 +310,7 @@ async function runAgentSession(
     originalMarkdown: request.docMarkdown,
     workingMarkdown: request.docMarkdown,
     editLog: [],
+    editOperations: [],
     hasReadDoc: false,
     hasPlan: false,
     hasVerified: false,
@@ -336,10 +337,10 @@ async function runAgentSession(
       logger.info({ streamId, stepIndex, status }, 'plan.step_update → renderer')
       emitEvent(emit, streamId, 'ai-edit.plan.step_update', { stepIndex, status })
     },
-    emitReviewDraft: (draftMarkdown: string) => {
+    emitReviewDraft: (draftMarkdown: string, operations) => {
       if (session.cancelled) return
       logger.debug({ streamId, draftLength: draftMarkdown.length }, 'review.draft → renderer')
-      emitEvent(emit, streamId, 'ai-edit.review.draft', { draftMarkdown })
+      emitEvent(emit, streamId, 'ai-edit.review.draft', { draftMarkdown, operations })
     },
     requestPlanApproval: (req: AiEditPlanReviewRequest): Promise<AiEditPlanReviewResponse> => {
       return new Promise<AiEditPlanReviewResponse>((resolve, reject) => {
@@ -511,6 +512,7 @@ async function runAgentSession(
 
   emitEvent(emit, streamId, 'ai-edit.completed', {
     finalMarkdown: ctx.workingMarkdown,
+    operations: ctx.editOperations,
   })
 
   if (activeSession?.streamId === streamId) {

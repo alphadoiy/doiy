@@ -1,6 +1,7 @@
 import { Type } from '@mariozechner/pi-ai'
 import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
 import type {
+  AiEditReviewOperation,
   AiEditPlan,
   PlanStep,
   PlanStepStatus,
@@ -14,16 +15,40 @@ import type {
   PatchAnchor,
   PatchOperation,
 } from './docEditTypes'
+import {
+  applyDocPatch,
+  buildDiffSummary,
+  getLines,
+  lineForOffset,
+  locateAnchor,
+  locateHeadingSection,
+  MIN_SEARCH_LENGTH,
+  offsetForLine,
+  parseOutline,
+  previewRange,
+  resolveUniqueSubstring,
+} from './docPatchEngine'
 import { patchMatchesPlanScope } from './docEditPolicy'
 
 const logger = getLogger('ai-edit.tools')
 
 const MAX_EDIT_ROUNDS = 5
-const MIN_SEARCH_LENGTH = 10
 const REWRITE_CONFIRM_THRESHOLD = 200
 const SEARCH_SNIPPET_MAX = 80
 const INSPECT_CONTEXT_LINES = 4
 const REWRITE_KEYWORDS = ['重写', '重做', '从头再来', '全部替换', 'rewrite', 'redo', 'start over'] as const
+let editOperationSequence = 0
+
+function recordEditOperation(
+  ctx: DocEditContext,
+  operation: Omit<AiEditReviewOperation, 'id'>,
+): void {
+  editOperationSequence += 1
+  ctx.editOperations.push({
+    ...operation,
+    id: `ai-edit-operation-${Date.now()}-${editOperationSequence}`,
+  })
+}
 
 function toDisplayText(value: string | null | undefined): string | undefined {
   if (!value) return undefined
@@ -46,222 +71,12 @@ function addLineNumbers(text: string): string {
     .join('\n')
 }
 
-function getLines(text: string): string[] {
-  return text.split('\n')
-}
-
-function offsetForLine(text: string, line: number): number {
-  const safeLine = Math.max(1, Math.floor(line))
-  const lines = getLines(text)
-  let offset = 0
-  for (let i = 0; i < Math.min(safeLine - 1, lines.length); i += 1) {
-    offset += lines[i].length + 1
-  }
-  return offset
-}
-
-function lineForOffset(text: string, offset: number): number {
-  return text.slice(0, Math.max(0, offset)).split('\n').length
-}
-
-function previewRange(text: string, start: number, end: number): string {
-  return text.slice(start, end).slice(0, 300)
-}
-
-function parseOutline(text: string): Array<{ level: number; title: string; line: number; anchor: string }> {
-  return getLines(text)
-    .map((line, index) => {
-      const match = /^(#{1,6})\s+(.+?)\s*$/.exec(line)
-      if (!match) return null
-      const title = match[2].trim()
-      return {
-        level: match[1].length,
-        title,
-        line: index + 1,
-        anchor: `${match[1]} ${title}`,
-      }
-    })
-    .filter((item): item is { level: number; title: string; line: number; anchor: string } => item !== null)
-}
-
-function locateHeadingSection(text: string, heading: string): LocatedRange | null {
-  const lines = getLines(text)
-  const normalized = heading.replace(/^#{1,6}\s+/, '').trim().toLowerCase()
-  let startLine = -1
-  let level = 0
-
-  for (let i = 0; i < lines.length; i += 1) {
-    const match = /^(#{1,6})\s+(.+?)\s*$/.exec(lines[i])
-    if (!match) continue
-    const title = match[2].trim().toLowerCase()
-    const full = `${match[1]} ${match[2].trim()}`.toLowerCase()
-    if (title === normalized || full === heading.trim().toLowerCase()) {
-      startLine = i + 1
-      level = match[1].length
-      break
-    }
-  }
-
-  if (startLine < 0) return null
-
-  let endLine = lines.length + 1
-  for (let i = startLine; i < lines.length; i += 1) {
-    const match = /^(#{1,6})\s+/.exec(lines[i])
-    if (match && match[1].length <= level) {
-      endLine = i + 1
-      break
-    }
-  }
-
-  const start = offsetForLine(text, startLine)
-  const end = endLine > lines.length ? text.length : offsetForLine(text, endLine)
-  return {
-    start,
-    end,
-    startLine,
-    endLine: Math.max(startLine, endLine - 1),
-    preview: previewRange(text, start, end),
-  }
-}
-
-function locateAnchor(text: string, anchor: PatchAnchor): LocatedRange | null {
-  if (anchor.type === 'end') {
-    const line = getLines(text).length + 1
-    return { start: text.length, end: text.length, startLine: line, endLine: line, preview: '' }
-  }
-
-  if (anchor.type === 'line' && anchor.line != null) {
-    const lines = getLines(text)
-    if (anchor.line < 1 || anchor.line > lines.length + 1) return null
-    const start = offsetForLine(text, anchor.line)
-    const end = anchor.line > lines.length ? start : start + lines[anchor.line - 1].length
-    return {
-      start,
-      end,
-      startLine: anchor.line,
-      endLine: anchor.line,
-      preview: previewRange(text, start, end),
-    }
-  }
-
-  if (anchor.type === 'heading' && anchor.value) {
-    return locateHeadingSection(text, anchor.value)
-  }
-
-  if (anchor.value) {
-    const resolution = resolveUniqueSubstring(text, anchor.value)
-    if (!resolution.ok) return null
-    return {
-      start: resolution.index,
-      end: resolution.index + anchor.value.length,
-      startLine: lineForOffset(text, resolution.index),
-      endLine: lineForOffset(text, resolution.index + anchor.value.length),
-      preview: previewRange(text, resolution.index, resolution.index + anchor.value.length),
-    }
-  }
-
-  return null
-}
-
-function buildDiffSummary(before: string, after: string): DiffSummary {
-  const beforeLines = getLines(before)
-  const afterLines = getLines(after)
-  const beforeSet = new Map<string, number>()
-  const afterSet = new Map<string, number>()
-  for (const line of beforeLines) beforeSet.set(line, (beforeSet.get(line) ?? 0) + 1)
-  for (const line of afterLines) afterSet.set(line, (afterSet.get(line) ?? 0) + 1)
-
-  let removedLines = 0
-  for (const [line, count] of beforeSet) {
-    removedLines += Math.max(0, count - (afterSet.get(line) ?? 0))
-  }
-
-  let addedLines = 0
-  for (const [line, count] of afterSet) {
-    addedLines += Math.max(0, count - (beforeSet.get(line) ?? 0))
-  }
-
-  return {
-    addedLines,
-    removedLines,
-    changed: before !== after,
-    beforeLineCount: beforeLines.length,
-    afterLineCount: afterLines.length,
-  }
-}
-
-function findFuzzyMatches(haystack: string, needle: string, maxResults = 3): string[] {
-  const needleWords = needle.toLowerCase().split(/\s+/).filter(Boolean)
-  if (needleWords.length === 0) return []
-
-  const lines = haystack.split('\n')
-  const scored: Array<{ text: string; lineStart: number; score: number }> = []
-
-  const windowSize = needle.split('\n').length
-  for (let i = 0; i <= lines.length - windowSize; i++) {
-    const window = lines.slice(i, i + windowSize).join('\n')
-    const windowLower = window.toLowerCase()
-    let matchCount = 0
-    for (const w of needleWords) {
-      if (windowLower.includes(w)) matchCount++
-    }
-    const score = matchCount / needleWords.length
-    if (score >= 0.4) {
-      scored.push({ text: window, lineStart: i + 1, score })
-    }
-  }
-
-  scored.sort((a, b) => b.score - a.score)
-  return scored
-    .slice(0, maxResults)
-    .map((m) => `[Line ${m.lineStart}, ${Math.round(m.score * 100)}% match]:\n${m.text}`)
-}
-
 function toolResult<T>(text: string, details: T): AgentToolResult<T> {
   return { content: [{ type: 'text', text }], details }
 }
 
 function truncateSearch(s: string): string {
   return s.length > SEARCH_SNIPPET_MAX ? s.slice(0, SEARCH_SNIPPET_MAX) + '…' : s
-}
-
-type SearchResolution =
-  | { ok: true; index: number }
-  | { ok: false; error: 'too_short'; message: string }
-  | { ok: false; error: 'not_found'; message: string; suggestions?: string[] }
-  | { ok: false; error: 'ambiguous'; message: string }
-
-function resolveUniqueSubstring(haystack: string, needle: string): SearchResolution {
-  if (needle.length < MIN_SEARCH_LENGTH) {
-    return {
-      ok: false,
-      error: 'too_short',
-      message: `Search string too short (${needle.length} chars, minimum ${MIN_SEARCH_LENGTH}). Include more surrounding context.`,
-    }
-  }
-  const idx = haystack.indexOf(needle)
-  if (idx === -1) {
-    const suggestions = findFuzzyMatches(haystack, needle)
-    return {
-      ok: false,
-      error: 'not_found',
-      message: suggestions.length > 0
-        ? 'Exact match not found. Did you mean one of these similar passages? Copy the exact text from below.'
-        : 'Exact match not found and no similar text detected. Call doc_read to re-examine the document.',
-      suggestions: suggestions.length > 0 ? suggestions : undefined,
-    }
-  }
-  const secondIdx = haystack.indexOf(needle, idx + 1)
-  if (secondIdx !== -1) {
-    const line1 = haystack.slice(0, idx).split('\n').length
-    const line2 = haystack.slice(0, secondIdx).split('\n').length
-    return {
-      ok: false,
-      error: 'ambiguous',
-      message: `Ambiguous: found at lines ${line1} and ${line2}. Include more surrounding context to make the match unique.`,
-    }
-  }
-  return { ok: true, index: idx }
 }
 
 function hasRewriteKeyword(command: string): boolean {
@@ -392,31 +207,6 @@ function resolvePatchPlanGuard(
         expectedOperation: step?.operation,
       },
     )
-  }
-
-  return null
-}
-
-function isNearRange(index: number, range: LocatedRange, tolerance = 500): boolean {
-  return index >= Math.max(0, range.start - tolerance) && index <= range.end + tolerance
-}
-
-function locateExpectedTextNearAnchor(text: string, expectedText: string, range: LocatedRange): LocatedRange | null {
-  const firstIndex = text.indexOf(expectedText)
-  if (firstIndex < 0) return null
-
-  let candidateIndex = firstIndex
-  while (candidateIndex >= 0) {
-    if (isNearRange(candidateIndex, range)) {
-      return {
-        start: candidateIndex,
-        end: candidateIndex + expectedText.length,
-        startLine: lineForOffset(text, candidateIndex),
-        endLine: lineForOffset(text, candidateIndex + expectedText.length),
-        preview: previewRange(text, candidateIndex, candidateIndex + expectedText.length),
-      }
-    }
-    candidateIndex = text.indexOf(expectedText, candidateIndex + 1)
   }
 
   return null
@@ -1062,6 +852,13 @@ Requirements:
 
         ctx.workingMarkdown =
           ctx.workingMarkdown.slice(0, resolution.index) + op.replace + ctx.workingMarkdown.slice(resolution.index + op.search.length)
+        recordEditOperation(ctx, {
+          tool: 'doc_edit',
+          operation: 'replace',
+          description: params.description,
+          beforeMarkdown: op.search,
+          afterMarkdown: op.replace,
+        })
         applied++
         results.push({ status: 'applied', search: truncateSearch(op.search) })
       }
@@ -1071,7 +868,7 @@ Requirements:
       const failed = results.filter((r) => r.status !== 'applied')
       const lineCount = ctx.workingMarkdown.split('\n').length
       if (applied > 0) {
-        ctx.emitReviewDraft(ctx.workingMarkdown)
+        ctx.emitReviewDraft(ctx.workingMarkdown, ctx.editOperations)
       }
 
       if (failed.length > 0) {
@@ -1209,18 +1006,7 @@ Guardrails:
       const planGuard = resolvePatchPlanGuard(ctx, params)
       if (planGuard) return planGuard
 
-      if (params.operation === 'rewrite') {
-        if (!planAllowsRewrite(ctx) || (!isTranslationCommand(ctx.userCommand) && !hasRewriteKeyword(ctx.userCommand))) {
-          return toolResult(
-            'BLOCKED: rewrite is only allowed for translation or explicit rewrite plans.',
-            { error: 'rewrite_not_allowed' },
-          )
-        }
-        ctx.workingMarkdown = params.newText
-      } else if (params.operation === 'append') {
-        const separator = ctx.workingMarkdown.endsWith('\n') ? '\n' : '\n\n'
-        ctx.workingMarkdown = ctx.workingMarkdown + separator + params.newText
-      } else {
+      if (params.operation !== 'rewrite' && params.operation !== 'append') {
         const located = locateAnchor(ctx.workingMarkdown, params.anchor)
         if (!located) {
           return toolResult(
@@ -1231,46 +1017,33 @@ Guardrails:
 
         const scopeGuard = requirePatchWithinPlanScope(ctx, params, located)
         if (scopeGuard) return scopeGuard
-
-        if (params.expectedOldText && ctx.workingMarkdown.slice(located.start, located.end) !== params.expectedOldText) {
-          const exact = locateExpectedTextNearAnchor(ctx.workingMarkdown, params.expectedOldText, located)
-          if (!exact) {
-            return toolResult(
-              'BLOCKED: expectedOldText does not match the target range and could not be located near the planned anchor.',
-              {
-                error: 'expected_old_text_mismatch',
-                targetPreview: located.preview,
-              },
-            )
-          }
-          located.start = exact.start
-          located.end = exact.end
-          located.startLine = exact.startLine
-          located.endLine = exact.endLine
-          located.preview = exact.preview
-        }
-
-        if (params.operation === 'replace') {
-          const before = ctx.workingMarkdown.slice(0, located.start)
-          const after = ctx.workingMarkdown.slice(located.end)
-          ctx.workingMarkdown = before + params.newText + after
-        } else if (params.operation === 'insert_before') {
-          const before = ctx.workingMarkdown.slice(0, located.start)
-          const after = ctx.workingMarkdown.slice(located.start)
-          const suffix = params.newText.endsWith('\n') || after.startsWith('\n') ? '' : '\n'
-          ctx.workingMarkdown = before + params.newText + suffix + after
-        } else if (params.operation === 'insert_after') {
-          const before = ctx.workingMarkdown.slice(0, located.end)
-          const after = ctx.workingMarkdown.slice(located.end)
-          const prefix = before.endsWith('\n') || params.newText.startsWith('\n') ? '' : '\n'
-          const suffix = params.newText.endsWith('\n') || after.startsWith('\n') ? '' : '\n'
-          ctx.workingMarkdown = before + prefix + params.newText + suffix + after
-        }
       }
+
+      const patch = applyDocPatch(ctx.workingMarkdown, params, {
+        rewriteAllowed: planAllowsRewrite(ctx) && (isTranslationCommand(ctx.userCommand) || hasRewriteKeyword(ctx.userCommand)),
+      })
+      if (!patch.ok) {
+        return toolResult(patch.error.message, {
+          error: patch.error.code,
+          anchor: patch.error.anchor,
+          targetPreview: patch.error.targetPreview,
+        })
+      }
+      const beforeMarkdown = patch.located ? ctx.workingMarkdown.slice(patch.located.start, patch.located.end) : ctx.workingMarkdown
+      ctx.workingMarkdown = patch.markdown
 
       ctx.editRound++
       ctx.editLog.push({ tool: 'doc_patch', description: params.description, timestamp: Date.now() })
-      ctx.emitReviewDraft(ctx.workingMarkdown)
+      recordEditOperation(ctx, {
+        tool: 'doc_patch',
+        operation: params.operation,
+        description: params.description,
+        beforeMarkdown: params.operation === 'append' || params.operation === 'insert_before' || params.operation === 'insert_after'
+          ? ''
+          : beforeMarkdown,
+        afterMarkdown: params.newText,
+      })
+      ctx.emitReviewDraft(ctx.workingMarkdown, ctx.editOperations)
 
       const diff = buildDiffSummary(ctx.originalMarkdown, ctx.workingMarkdown)
       const lineCount = getLines(ctx.workingMarkdown).length
@@ -1367,7 +1140,14 @@ Use exactly one positioning method. The same search constraints as doc_edit appl
       }
 
       ctx.editLog.push({ tool: 'doc_insert', description: params.description, timestamp: Date.now() })
-      ctx.emitReviewDraft(ctx.workingMarkdown)
+      recordEditOperation(ctx, {
+        tool: 'doc_insert',
+        operation: params.after_text ? 'insert_after' : 'insert_before',
+        description: params.description,
+        beforeMarkdown: '',
+        afterMarkdown: params.content,
+      })
+      ctx.emitReviewDraft(ctx.workingMarkdown, ctx.editOperations)
 
       const lineCount = ctx.workingMarkdown.split('\n').length
       logger.info({ lineCount, contentLength: params.content.length, method: params.after_text ? 'after_text' : 'at_line' }, 'doc_insert succeeded')
@@ -1407,7 +1187,14 @@ export function createDocAppendTool(ctx: DocEditContext): AgentTool {
       ctx.workingMarkdown = ctx.workingMarkdown + separator + params.content
 
       ctx.editLog.push({ tool: 'doc_append', description: params.description, timestamp: Date.now() })
-      ctx.emitReviewDraft(ctx.workingMarkdown)
+      recordEditOperation(ctx, {
+        tool: 'doc_append',
+        operation: 'append',
+        description: params.description,
+        beforeMarkdown: '',
+        afterMarkdown: params.content,
+      })
+      ctx.emitReviewDraft(ctx.workingMarkdown, ctx.editOperations)
 
       const lineCount = ctx.workingMarkdown.split('\n').length
       logger.info({ lineCount, appendedLength: params.content.length }, 'doc_append succeeded')
@@ -1505,9 +1292,17 @@ Only use doc_rewrite for full translations or complete content replacement.`,
         }
       }
 
+      const previousMarkdown = ctx.workingMarkdown
       ctx.workingMarkdown = params.content
       ctx.editLog.push({ tool: 'doc_rewrite', description: params.description, timestamp: Date.now() })
-      ctx.emitReviewDraft(ctx.workingMarkdown)
+      recordEditOperation(ctx, {
+        tool: 'doc_rewrite',
+        operation: 'rewrite',
+        description: params.description,
+        beforeMarkdown: previousMarkdown,
+        afterMarkdown: params.content,
+      })
+      ctx.emitReviewDraft(ctx.workingMarkdown, ctx.editOperations)
 
       const newLineCount = ctx.workingMarkdown.split('\n').length
       logger.info({

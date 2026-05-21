@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import type { AiEditPlan, AiEditPlanReviewRequest, AiEditStreamEvent, AiEditClarifyRequest, PlanStep } from '@/shared/ipc'
+import type { AiEditReviewOperation, AiEditPlan, AiEditPlanReviewRequest, AiEditStreamEvent, AiEditClarifyRequest, PlanStep } from '@/shared/ipc'
 import { hasSamePmBlockStructure, notesSchema, pmJsonToMarkdown, plainTextOrMarkdownToPmJson } from '@/shared/editor/config'
 import { areAiSuggestionsEqual } from '../components/notes/editor/aiSuggestions'
 import { getLogger } from '../lib/logger'
@@ -23,6 +23,15 @@ function hasBlockStructureChanged(originalDocJson: Record<string, unknown>, modi
     notesSchema.nodeFromJSON(originalDocJson),
     notesSchema.nodeFromJSON(modifiedDocJson),
   )
+}
+
+function operationsSignature(operations: AiEditReviewOperation[]): string {
+  return JSON.stringify(operations.map((operation) => [
+    operation.id,
+    operation.operation,
+    operation.beforeMarkdown,
+    operation.afterMarkdown,
+  ]))
 }
 
 export interface AiSuggestion {
@@ -59,6 +68,7 @@ interface AiEditState {
   mode: 'selection' | 'document'
   selectionRange: { from: number; to: number } | null
   modifiedDocJson: Record<string, unknown> | null
+  operations: AiEditReviewOperation[]
   suggestions: AiSuggestion[]
   showBar: boolean
   pendingClarify: AiEditClarifyRequest | null
@@ -93,6 +103,7 @@ const INITIAL_STATE: AiEditState = {
   mode: 'document',
   selectionRange: null,
   modifiedDocJson: null,
+  operations: [],
   suggestions: [],
   showBar: false,
   pendingClarify: null,
@@ -290,6 +301,7 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
             modifiedDocJson: nextModifiedDocJsonString === currentModifiedDocJsonString
               ? state.modifiedDocJson
               : modifiedDocJson,
+            operations: event.payload.operations ?? state.operations,
             pendingClarify: null,
             pendingPlanReview: null,
           }))
@@ -304,12 +316,12 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
       case 'ai-edit.text_delta':
         break
       case 'ai-edit.review.draft': {
-        const { originalMarkdown, modifiedDocJson: currentModifiedDocJson } = get()
+        const { originalMarkdown, modifiedDocJson: currentModifiedDocJson, operations: currentOperations } = get()
         const draftMarkdown = event.payload.draftMarkdown
         if (draftMarkdown === originalMarkdown) {
           set((state) => {
-            if (state.modifiedDocJson == null && state.suggestions.length === 0) return state
-            return { modifiedDocJson: null, suggestions: [] }
+            if (state.modifiedDocJson == null && state.suggestions.length === 0 && state.operations.length === 0) return state
+            return { modifiedDocJson: null, operations: [], suggestions: [] }
           })
           break
         }
@@ -324,12 +336,17 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
 
           const nextModifiedDocJsonString = JSON.stringify(modifiedDocJson)
           const currentModifiedDocJsonString = currentModifiedDocJson ? JSON.stringify(currentModifiedDocJson) : null
-          if (nextModifiedDocJsonString === currentModifiedDocJsonString) break
+          const nextOperations = event.payload.operations ?? currentOperations
+          if (
+            nextModifiedDocJsonString === currentModifiedDocJsonString &&
+            operationsSignature(nextOperations) === operationsSignature(currentOperations)
+          ) break
 
-          set((state) => ({
+          set({
             modifiedDocJson,
+            operations: nextOperations,
             pendingClarify: null,
-          }))
+          })
         } catch (e) {
           logger.warn({ err: e instanceof Error ? e.message : String(e) }, 'failed to parse AI draft result')
         }
@@ -387,39 +404,14 @@ export const useAiEditStore = create<AiEditState & AiEditActions>((set, get) => 
   },
 
   acceptAll: () => {
-    const { streamId, status, modifiedDocJson } = get()
+    const { streamId, status } = get()
     logger.info({ streamId, status }, 'ai-edit accepted')
-
-    if (status === 'running' && modifiedDocJson) {
-      // Accept current changes as new baseline; keep stream running.
-      try {
-        const newOriginalMarkdown = pmJsonToMarkdown(JSON.stringify(modifiedDocJson))
-        set({
-          originalDocJson: modifiedDocJson,
-          originalMarkdown: newOriginalMarkdown,
-          modifiedDocJson: null,
-          suggestions: [],
-        })
-      } catch (error) {
-        logger.error({ err: error instanceof Error ? error.message : String(error) }, 'failed to accept running AI edit baseline')
-        set({ status: 'error', error: 'Failed to update AI edit baseline' })
-      }
-      return
-    }
-
     set({ ...INITIAL_STATE, resolution: 'accepted', showBar: false })
   },
 
   rejectAll: () => {
     const { status, originalDocJson } = get()
     logger.info({ status }, 'ai-edit rejected')
-
-    if (status === 'running') {
-      // Revert to original; keep stream running so new drafts can still appear.
-      set({ modifiedDocJson: null, suggestions: [] })
-      return
-    }
-
     set({ ...INITIAL_STATE, resolution: 'rejected', originalDocJson, showBar: false })
   },
 

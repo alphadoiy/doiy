@@ -1,7 +1,6 @@
 import { Plugin, PluginKey } from 'prosemirror-state'
 import { Decoration, DecorationSet } from 'prosemirror-view'
 import { DOMSerializer, Fragment } from 'prosemirror-model'
-import { mapAiSuggestions } from '../aiSuggestions'
 import type { AiSuggestion } from '../../../../store/useAiEditStore'
 import { notesSchema } from '@/shared/editor/config'
 
@@ -155,26 +154,11 @@ export function createAiDiffPlugin(): Plugin<AiDiffPluginState> {
       },
       apply(tr, prev, _oldState, newState) {
         const meta = tr.getMeta(aiDiffPluginKey) as AiDiffSyncPayload | undefined
-        const payloadChanged = meta !== undefined
-        const payload = payloadChanged
-          ? meta
-          : tr.docChanged
-            ? {
-              ...prev.payload,
-              suggestions: mapAiSuggestions(prev.payload.suggestions, tr.mapping),
-            }
-            : prev.payload
-
-        if (!payloadChanged && !tr.docChanged) return prev
-
-        if (payloadChanged || tr.docChanged) {
-          return {
-            payload,
-            decorations: buildDecorations(newState.doc, payload),
-          }
+        if (meta === undefined) return prev
+        return {
+          payload: meta,
+          decorations: buildDecorations(newState.doc, meta),
         }
-
-        return prev
       },
     },
     props: {
