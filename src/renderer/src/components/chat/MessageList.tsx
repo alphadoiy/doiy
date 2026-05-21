@@ -12,8 +12,6 @@ interface MessageListProps {
   sessionId: string
   messageIds: string[]
   bottomPadding?: number
-  characterFadeCharDelayMs?: number
-  characterFadeDurationMs?: number
   virtualized?: boolean
   virtualRef?: Ref<VListHandle>
   keepMountedMessageIds?: string[]
@@ -25,16 +23,12 @@ interface MessageListProps {
 interface MessageItemProps {
   sessionId: string
   messageId: string
-  characterFadeCharDelayMs?: number
-  characterFadeDurationMs?: number
   disableMountAnimation?: boolean
 }
 
 const MessageItem = memo(function MessageItem({
   sessionId,
   messageId,
-  characterFadeCharDelayMs,
-  characterFadeDurationMs,
   disableMountAnimation = false,
 }: MessageItemProps) {
   const message = useChatStore(selectChatMessageById(sessionId, messageId))
@@ -47,8 +41,6 @@ const MessageItem = memo(function MessageItem({
       <MessageBubble
         message={message}
         isStreaming={isStreaming}
-        characterFadeCharDelayMs={characterFadeCharDelayMs}
-        characterFadeDurationMs={characterFadeDurationMs}
         shouldAnimateMount={!disableMountAnimation || isStreaming}
       />
     </div>
@@ -59,8 +51,6 @@ export default function MessageList({
   sessionId,
   messageIds,
   bottomPadding = 0,
-  characterFadeCharDelayMs,
-  characterFadeDurationMs,
   virtualized = false,
   virtualRef,
   keepMountedMessageIds,
@@ -107,8 +97,6 @@ export default function MessageList({
               <MessageItem
                 sessionId={sessionId}
                 messageId={messageId}
-                characterFadeCharDelayMs={characterFadeCharDelayMs}
-                characterFadeDurationMs={characterFadeDurationMs}
                 disableMountAnimation={disableMountAnimation}
               />
             </div>
@@ -125,8 +113,6 @@ export default function MessageList({
           key={messageId}
           sessionId={sessionId}
           messageId={messageId}
-          characterFadeCharDelayMs={characterFadeCharDelayMs}
-          characterFadeDurationMs={characterFadeDurationMs}
           disableMountAnimation={disableMountAnimation}
         />
       ))}

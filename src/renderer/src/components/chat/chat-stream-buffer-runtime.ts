@@ -7,9 +7,17 @@ type TerminalEvent =
   | ChatStreamEvent<'chat.stream.cancelled'>
 
 type PendingCharEvent = {
+  type: 'delta'
   event: ChatStreamEvent<'chat.stream.delta'>
   remaining: string[]
 }
+
+type PendingOrderedEvent = {
+  type: 'event'
+  event: ChatStreamEvent
+}
+
+type PendingStreamItem = PendingCharEvent | PendingOrderedEvent
 
 export type ChatStreamBufferMessage = {
   messageId: string
@@ -23,11 +31,18 @@ export type ChatStreamBufferMessage = {
   startedAt: number
 }
 
-type DrainResult = {
-  chunk: string
-  emittedChars: number
-  event: ChatStreamEvent<'chat.stream.delta'>
-} | null
+type DrainResult =
+  | {
+      type: 'delta'
+      chunk: string
+      emittedChars: number
+      event: ChatStreamEvent<'chat.stream.delta'>
+    }
+  | {
+      type: 'event'
+      event: ChatStreamEvent
+    }
+  | null
 
 const DEFAULT_CPS = 72
 const ACTIVE_CPS = 120
@@ -57,7 +72,7 @@ class MessageStreamBuffer {
   maxBacklogChars = 0
   longTaskCount = 0
 
-  private queue: PendingCharEvent[] = []
+  private queue: PendingStreamItem[] = []
   private backlogChars = 0
   private lastFlushAt = this.startedAt
   private lastInputAt = this.startedAt
@@ -74,7 +89,11 @@ class MessageStreamBuffer {
   }
 
   get hasWork(): boolean {
-    return this.hasBacklog || Boolean(this.terminal)
+    return this.queue.length > 0 || Boolean(this.terminal)
+  }
+
+  get hasPendingItems(): boolean {
+    return this.queue.length > 0
   }
 
   get snapshot(): ChatStreamBufferMessage {
@@ -98,7 +117,7 @@ class MessageStreamBuffer {
     const deltaMs = Math.max(1, now - this.lastInputAt)
     const instantCps = chars.length * 1000 / deltaMs
 
-    this.queue.push({ event, remaining: chars })
+    this.queue.push({ event, remaining: chars, type: 'delta' })
     this.backlogChars += chars.length
     this.deltaCount += 1
     this.maxBacklogChars = Math.max(this.maxBacklogChars, this.backlogChars)
@@ -111,8 +130,23 @@ class MessageStreamBuffer {
     this.longTaskCount += 1
   }
 
+  enqueueEvent(event: ChatStreamEvent): void {
+    this.queue.push({ event, type: 'event' })
+  }
+
   drainNext(force = false): DrainResult {
-    if (!this.queue.length || this.backlogChars <= 0) return null
+    const first = this.queue[0]
+    if (!first) return null
+
+    if (first.type === 'event') {
+      this.queue.shift()
+      return {
+        event: first.event,
+        type: 'event',
+      }
+    }
+
+    if (this.backlogChars <= 0) return null
 
     const batchSize = force ? this.backlogChars : this.pickBatchSize()
     let emittedChars = 0
@@ -122,6 +156,7 @@ class MessageStreamBuffer {
     while (this.queue.length > 0 && emittedChars < batchSize) {
       const item = this.queue[0]
       if (!item) break
+      if (item.type === 'event') break
 
       if (sourceEvent && item.event.payload.partType !== sourceEvent.payload.partType) break
       sourceEvent ??= item.event
@@ -145,6 +180,7 @@ class MessageStreamBuffer {
       chunk: parts.join(''),
       emittedChars,
       event: sourceEvent,
+      type: 'delta',
     }
   }
 
@@ -198,6 +234,10 @@ export class ChatStreamBufferRuntime {
     return true
   }
 
+  enqueueEvent(event: ChatStreamEvent): void {
+    this.ensure(event).enqueueEvent(event)
+  }
+
   setTerminal(event: TerminalEvent): void {
     this.ensure(event).terminal = event
   }
@@ -227,7 +267,7 @@ export class ChatStreamBufferRuntime {
       madeProgress = false
       for (const buffer of this.buffers.values()) {
         const result = buffer.drainNext(true)
-        if (!result?.chunk) continue
+        if (!result) continue
 
         madeProgress = true
         drained.push({ buffer: buffer.snapshot, result })
@@ -241,7 +281,7 @@ export class ChatStreamBufferRuntime {
     const ready: Array<{ buffer: ChatStreamBufferMessage; terminal: TerminalEvent }> = []
 
     for (const [messageId, buffer] of this.buffers.entries()) {
-      if (!buffer.terminal || buffer.hasBacklog) continue
+      if (!buffer.terminal || buffer.hasPendingItems) continue
 
       ready.push({ buffer: buffer.snapshot, terminal: buffer.terminal })
       this.buffers.delete(messageId)

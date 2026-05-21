@@ -31,16 +31,12 @@ import type { ChatMarkdownComponentOptions } from './chat-markdown'
 // ── Part Renderers ──────────────────────────────────────────────────────────
 
 function TextPartView({
-  characterFadeCharDelayMs,
-  characterFadeDurationMs,
   onVisualStreamingChange,
   part,
   isStreaming,
   partKey,
   markdownOptions,
 }: {
-  characterFadeCharDelayMs?: number
-  characterFadeDurationMs?: number
   onVisualStreamingChange?: (isVisualStreaming: boolean) => void
   part: ChatMessageTextPart
   isStreaming: boolean
@@ -51,8 +47,6 @@ function TextPartView({
     <ChatMarkdownRenderer
       text={part.text}
       isStreaming={isStreaming}
-      characterFadeCharDelayMs={characterFadeCharDelayMs}
-      characterFadeDurationMs={characterFadeDurationMs}
       onVisualStreamingChange={onVisualStreamingChange}
       partKey={partKey}
       options={markdownOptions}
@@ -114,7 +108,16 @@ function ThinkingPartView({ part, isStreaming }: { part: ChatMessageThinkingPart
 }
 
 function ToolPartView({ part }: { part: ChatMessageToolPart }) {
-  return <ToolCallCard part={part} />
+  return <ToolCallCard part={part} shinyTitle shinyIcon />
+}
+
+type VisibleMessagePart = {
+  part: ChatMessagePart
+  rawIndex: number
+}
+
+function visibleMessageParts(parts: ChatMessagePart[]): VisibleMessagePart[] {
+  return parts.map((part, rawIndex) => ({ part, rawIndex }))
 }
 
 function CitationPartView({
@@ -159,8 +162,6 @@ function PartRenderer({
   partKey,
   onOpenCitation,
   markdownOptions,
-  characterFadeCharDelayMs,
-  characterFadeDurationMs,
   onVisualStreamingChange,
 }: {
   part: ChatMessagePart
@@ -168,8 +169,6 @@ function PartRenderer({
   partKey?: string
   onOpenCitation: (part: ChatMessageCitationPart) => void
   markdownOptions: ChatMarkdownComponentOptions
-  characterFadeCharDelayMs?: number
-  characterFadeDurationMs?: number
   onVisualStreamingChange?: (isVisualStreaming: boolean) => void
 }) {
   switch (part.type) {
@@ -178,8 +177,6 @@ function PartRenderer({
         <TextPartView
           part={part}
           isStreaming={isStreaming}
-          characterFadeCharDelayMs={characterFadeCharDelayMs}
-          characterFadeDurationMs={characterFadeDurationMs}
           onVisualStreamingChange={onVisualStreamingChange}
           partKey={partKey}
           markdownOptions={markdownOptions}
@@ -203,16 +200,12 @@ function PartRenderer({
 interface MessageBubbleProps {
   message: ChatMessage
   isStreaming: boolean
-  characterFadeCharDelayMs?: number
-  characterFadeDurationMs?: number
   shouldAnimateMount?: boolean
 }
 
 export default memo(function MessageBubble({
   message,
   isStreaming,
-  characterFadeCharDelayMs,
-  characterFadeDurationMs,
   shouldAnimateMount = true,
 }: MessageBubbleProps) {
   const [copied, setCopied] = useState(false)
@@ -231,11 +224,13 @@ export default memo(function MessageBubble({
   useEffect(() => {
     setIsVisuallyStreaming(false)
   }, [message.id])
-  const lastTextPartIndex = message.parts.reduce(
-    (lastIndex, part, index) => (part.type === 'text' ? index : lastIndex),
+  const displayParts = useMemo(() => visibleMessageParts(message.parts), [message.parts])
+  const lastStreamablePartIndex = displayParts.reduce(
+    (lastIndex, item, index) =>
+      item.part.type === 'text' || item.part.type === 'thinking' ? index : lastIndex,
     -1,
   )
-  const hasVisibleContent = message.parts.some((part) => {
+  const hasVisibleContent = displayParts.some(({ part }) => {
     if (part.type === 'text' || part.type === 'thinking') {
       return part.text.trim().length > 0
     }
@@ -244,7 +239,8 @@ export default memo(function MessageBubble({
   const shouldShowInitialLoader = isAssistant && isStreaming && !hasVisibleContent
 
   const handleCopy = useCallback(async () => {
-    const textContent = message.parts
+    const textContent = displayParts
+      .map(({ part }) => part)
       .filter((p): p is ChatMessageTextPart => p.type === 'text')
       .map((p) => p.text)
       .join('\n')
@@ -258,7 +254,7 @@ export default memo(function MessageBubble({
     } catch {
       // clipboard API may fail in some contexts
     }
-  }, [message.parts])
+  }, [displayParts])
 
   const handleOpenCitation = useCallback(async (part: ChatMessageCitationPart) => {
     if (part.documentId) {
@@ -344,15 +340,13 @@ export default memo(function MessageBubble({
                 />
               </div>
             ) : (
-              message.parts.map((part, index) => (
+              displayParts.map(({ part, rawIndex }, index) => (
                 <PartRenderer
-                  key={index}
+                  key={rawIndex}
                   part={part}
-                  isStreaming={isStreaming && index === lastTextPartIndex}
-                  characterFadeCharDelayMs={characterFadeCharDelayMs}
-                  characterFadeDurationMs={characterFadeDurationMs}
-                  onVisualStreamingChange={index === lastTextPartIndex ? setIsVisuallyStreaming : undefined}
-                  partKey={`${message.sessionId}:${message.id}:${index}`}
+                  isStreaming={isStreaming && index === lastStreamablePartIndex}
+                  onVisualStreamingChange={index === lastStreamablePartIndex ? setIsVisuallyStreaming : undefined}
+                  partKey={`${message.sessionId}:${message.id}:${rawIndex}`}
                   onOpenCitation={handleOpenCitation}
                   markdownOptions={markdownOptions}
                 />
@@ -362,7 +356,7 @@ export default memo(function MessageBubble({
         </div>
 
         {/* Actions bar (hover) */}
-        {isAssistant && !isMessageVisuallyStreaming && message.parts.length > 0 && (
+        {isAssistant && !isMessageVisuallyStreaming && displayParts.length > 0 && (
           <div className="flex items-center gap-1 opacity-0 group-hover:opacity-100 transition-opacity duration-150 -mt-1">
             <button
               type="button"

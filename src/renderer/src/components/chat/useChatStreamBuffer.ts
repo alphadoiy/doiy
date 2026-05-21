@@ -1,5 +1,5 @@
 import { useEffect } from 'react'
-import type { ChatMessage, ChatStreamEvent } from '@/shared/ipc'
+import type { ChatStreamEvent } from '@/shared/ipc'
 import { useChatStore } from '../../store/useChatStore'
 import { streamingRenderEngine } from '../streaming-render/engine/streamingRenderEngine'
 import { ChatStreamBufferRuntime } from './chat-stream-buffer-runtime'
@@ -56,20 +56,37 @@ export function useChatStreamBuffer(): void {
       })
     }
 
+    const completeMessageRuntimes = (event: ChatStreamEvent): void => {
+      const messages = useChatStore.getState().messagesBySession[event.sessionId] ?? []
+      const message = messages.find((m) => m.id === event.messageId)
+      const parts = message?.parts ?? []
+
+      parts.forEach((part, index) => {
+        if (part.type !== 'text' && part.type !== 'thinking') return
+        if (!part.text.trim()) return
+
+        streamingRenderEngine.dispatch({
+          partKey: `${event.sessionId}:${event.messageId}:${index}`,
+          type: 'complete',
+        })
+      })
+    }
+
     const flushChars = (force = false) => {
       const drained = force ? bufferRuntime.drainAll() : bufferRuntime.drain()
-      const messageCache = new Map<string, ChatMessage | undefined>()
 
       for (const { result } of drained) {
-        if (!result?.chunk) continue
+        if (!result) continue
 
-        const cacheKey = `${result.event.sessionId}:${result.event.messageId}`
-        let message = messageCache.get(cacheKey)
-        if (!messageCache.has(cacheKey)) {
-          const messages = useChatStore.getState().messagesBySession[result.event.sessionId] ?? []
-          message = messages.find((m) => m.id === result.event.messageId)
-          messageCache.set(cacheKey, message)
+        if (result.type === 'event') {
+          applyChatStreamEvent(result.event)
+          continue
         }
+
+        if (!result.chunk) continue
+
+        const messages = useChatStore.getState().messagesBySession[result.event.sessionId] ?? []
+        const message = messages.find((m) => m.id === result.event.messageId)
         const partKey = streamingRenderEngine.resolveDeltaPartKey({
           sessionId: result.event.sessionId,
           messageId: result.event.messageId,
@@ -90,6 +107,7 @@ export function useChatStreamBuffer(): void {
 
       for (const { buffer, terminal } of bufferRuntime.takeReadyTerminals()) {
         if (terminal.kind === 'chat.stream.completed') {
+          completeMessageRuntimes(terminal)
           streamingRenderEngine.releaseMessage(terminal.payload.message, 20_000)
         }
         applyChatStreamEvent(terminal)
@@ -138,9 +156,12 @@ export function useChatStreamBuffer(): void {
       if (event.kind === 'chat.stream.started') {
         streamingRenderEngine.resetMessage(event.sessionId, event.messageId)
         bufferRuntime.ensure(event)
+        applyChatStreamEvent(event)
+        return
       }
 
-      applyChatStreamEvent(event)
+      bufferRuntime.enqueueEvent(event)
+      scheduleFlush()
     })
 
     return () => {

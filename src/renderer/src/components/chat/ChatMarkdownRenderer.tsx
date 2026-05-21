@@ -1,14 +1,10 @@
 import {
-  Children,
   memo,
   Profiler,
-  useCallback,
   useEffect,
   useMemo,
   useRef,
-  useState,
   useSyncExternalStore,
-  type ReactNode,
 } from 'react'
 import ReactMarkdown from 'react-markdown'
 import type { Components } from 'react-markdown'
@@ -20,11 +16,37 @@ import { createChatMarkdownComponents } from './chat-markdown'
 import { getSink, renderScope } from './chat-markdown-telemetry'
 import { segmentGraphemes } from './streaming-text'
 
+const STREAM_ANIMATION_STAGGER_MS = 18
+const STREAM_ANIMATION_DURATION_MS = 280
+const STREAM_ANIMATION_MAX_DELAY_MS = 420
+const SKIP_ANIMATION_TAGS = new Set(['pre', 'svg', 'math', 'annotation'])
+
+type StreamAnimateState = {
+  births: number[]
+}
+
+type HastText = {
+  type: 'text'
+  value: string
+}
+
+type HastElement = {
+  type: 'element'
+  tagName: string
+  properties?: Record<string, unknown>
+  children: HastNode[]
+}
+
+type HastRoot = {
+  type: 'root'
+  children: HastNode[]
+}
+
+type HastNode = HastText | HastElement | { type: string; [key: string]: unknown }
+
 interface ChatMarkdownRendererProps {
   text: string
   isStreaming: boolean
-  characterFadeCharDelayMs?: number
-  characterFadeDurationMs?: number
   onVisualStreamingChange?: (isVisualStreaming: boolean) => void
   partKey?: string
   options?: ChatMarkdownComponentOptions
@@ -94,6 +116,131 @@ function FinalMarkdown({
   )
 }
 
+function isElement(node: HastNode): node is HastElement {
+  return node.type === 'element'
+}
+
+function isText(node: HastNode): node is HastText {
+  return node.type === 'text'
+}
+
+function isInlineCode(node: HastElement, parentTagName?: string): boolean {
+  return node.tagName === 'code' && parentTagName !== 'pre'
+}
+
+function mergeClassName(current: unknown, className: string): string {
+  if (Array.isArray(current)) {
+    return [...current, className].filter(Boolean).join(' ')
+  }
+  if (typeof current === 'string' && current.trim()) {
+    return `${current} ${className}`
+  }
+  return className
+}
+
+function getNow(): number {
+  return typeof performance === 'undefined' ? Date.now() : performance.now()
+}
+
+function resolveTokenBirth(state: StreamAnimateState, tokenIndex: number, now: number): number {
+  const existing = state.births[tokenIndex - 1]
+  if (existing !== undefined) return existing
+
+  const previousBirth = tokenIndex > 1 ? state.births[tokenIndex - 2] : undefined
+  const chainedBirth = previousBirth === undefined ? now : previousBirth + STREAM_ANIMATION_STAGGER_MS
+  const birth = Math.min(now + STREAM_ANIMATION_MAX_DELAY_MS, Math.max(chainedBirth, now))
+  state.births[tokenIndex - 1] = birth
+  return birth
+}
+
+function getAnimationDelayMs(birth: number, now: number): number | null {
+  const elapsed = now - birth
+  if (elapsed >= STREAM_ANIMATION_DURATION_MS) return null
+  return -elapsed
+}
+
+function markAnimatedElement(element: HastElement, delayMs: number): void {
+  element.properties ??= {}
+  element.properties.className = mergeClassName(element.properties.className, 'chat-stream-token')
+  element.properties.style = {
+    ...(typeof element.properties.style === 'object' && element.properties.style !== null ? element.properties.style : {}),
+    '--chat-stream-token-delay': `${delayMs}ms`,
+    '--chat-stream-token-duration': `${STREAM_ANIMATION_DURATION_MS}ms`,
+  }
+}
+
+function createAnimatedTextElement(value: string, delayMs: number): HastElement {
+  const element: HastElement = {
+    type: 'element',
+    tagName: 'span',
+    properties: {
+      className: 'chat-stream-token',
+      style: {
+        '--chat-stream-token-delay': `${delayMs}ms`,
+        '--chat-stream-token-duration': `${STREAM_ANIMATION_DURATION_MS}ms`,
+      },
+    },
+    children: [{ type: 'text', value }],
+  }
+  return element
+}
+
+function createStreamingAnimatePlugin(state: StreamAnimateState) {
+  return function streamingAnimatePlugin() {
+    return function transform(tree: HastRoot) {
+      let tokenCount = 0
+      const now = getNow()
+
+      const visitChildren = (children: HastNode[], parentTagName?: string) => {
+        for (let index = 0; index < children.length; index += 1) {
+          const child = children[index]
+
+          if (isText(child)) {
+            const nextChildren: HastNode[] = []
+            const graphemes = segmentGraphemes(child.value)
+
+            for (const grapheme of graphemes) {
+              if (!grapheme.trim()) {
+                nextChildren.push({ type: 'text', value: grapheme })
+                continue
+              }
+
+              tokenCount += 1
+              const birth = resolveTokenBirth(state, tokenCount, now)
+              const delayMs = getAnimationDelayMs(birth, now)
+              nextChildren.push(delayMs === null ? { type: 'text', value: grapheme } : createAnimatedTextElement(grapheme, delayMs))
+            }
+
+            children.splice(index, 1, ...nextChildren)
+            index += nextChildren.length - 1
+            continue
+          }
+
+          if (!isElement(child)) continue
+          if (SKIP_ANIMATION_TAGS.has(child.tagName)) continue
+
+          if (isInlineCode(child, parentTagName)) {
+            tokenCount += 1
+            const birth = resolveTokenBirth(state, tokenCount, now)
+            const delayMs = getAnimationDelayMs(birth, now)
+            if (delayMs !== null) {
+              markAnimatedElement(child, delayMs)
+            }
+            continue
+          }
+
+          visitChildren(child.children, child.tagName)
+        }
+      }
+
+      visitChildren(tree.children)
+      if (state.births.length > tokenCount) {
+        state.births = state.births.slice(0, tokenCount)
+      }
+    }
+  }
+}
+
 const SealedMarkdownBlock = memo(function SealedMarkdownBlock({
   block,
   markdownComponents,
@@ -129,13 +276,20 @@ function OpenMarkdownBlock({
   markdownComponents,
   messageStreaming,
   partKey,
+  streamAnimateState,
 }: {
   block: MarkdownBlock | OpenMarkdownBlockState
   markdownComponents: Components
   messageStreaming: boolean
   partKey?: string
+  streamAnimateState?: StreamAnimateState
 }) {
   const markdown = block.markdown
+  const rehypePlugins = useMemo<unknown[] | undefined>(() => {
+    if (!streamAnimateState || !messageStreaming) return undefined
+    return [createStreamingAnimatePlugin(streamAnimateState)]
+  }, [messageStreaming, streamAnimateState])
+
   if (!markdown.trim()) return null
 
   return (
@@ -145,169 +299,21 @@ function OpenMarkdownBlock({
       messageStreaming={messageStreaming}
       partKey={partKey}
     >
-      <ReactMarkdown remarkPlugins={wikiRemarkPlugins} components={markdownComponents}>
+      <ReactMarkdown remarkPlugins={wikiRemarkPlugins} rehypePlugins={rehypePlugins as never} components={markdownComponents}>
         {markdown}
       </ReactMarkdown>
     </MarkdownProfiler>
   )
 }
 
-function AnimatedStreamingText({
-  text,
-  as = 'span',
-  className,
-  characterDelayMs = 36,
-  fadeDurationMs = 280,
-  onDrainDurationChange,
-}: {
-  text: string
-  as?: 'p' | 'span'
-  className?: string
-  characterDelayMs?: number
-  fadeDurationMs?: number
-  onDrainDurationChange?: (durationMs: number) => void
-}) {
-  const graphemes = useMemo(() => segmentGraphemes(text), [text])
-  const birthsRef = useRef<number[]>([])
-  const textRef = useRef('')
-  const now = typeof performance === 'undefined' ? Date.now() : performance.now()
-  const fadeDuration = Math.max(80, fadeDurationMs)
-  const charDelay = Math.max(8, characterDelayMs)
-
-  if (textRef.current !== text) {
-    if (!text.startsWith(textRef.current)) {
-      birthsRef.current = []
-    }
-
-    if (birthsRef.current.length > graphemes.length) {
-      birthsRef.current = birthsRef.current.slice(0, graphemes.length)
-    }
-
-    for (let index = birthsRef.current.length; index < graphemes.length; index++) {
-      const previousBirth = index > 0 ? birthsRef.current[index - 1] : now - charDelay
-      birthsRef.current[index] = Math.max(previousBirth + charDelay, now)
-    }
-
-    textRef.current = text
-  }
-
-  const drainDurationMs = Math.max(
-    0,
-    Math.ceil(Math.max(...birthsRef.current, now) - now + fadeDuration),
-  )
-
-  useEffect(() => {
-    onDrainDurationChange?.(drainDurationMs)
-  }, [drainDurationMs, onDrainDurationChange])
-
-  const content = graphemes.map((grapheme, index) => {
-    const birth = birthsRef.current[index]
-    const elapsed = birth === undefined ? fadeDuration : now - birth
-    const revealed = elapsed >= fadeDuration
-    return (
-      <span
-        key={`${index}-${grapheme}`}
-        className={revealed ? 'chat-streaming-char chat-streaming-char-revealed' : 'chat-streaming-char'}
-        style={!revealed && elapsed !== 0 ? { animationDelay: `${-elapsed}ms` } : undefined}
-      >
-        {grapheme}
-      </span>
-    )
-  })
-
-  return as === 'p'
-    ? <p className={className}>{content}</p>
-    : <span className={className}>{content}</span>
-}
-
-function animateMarkdownChildren(
-  children: ReactNode,
-  options: {
-    characterDelayMs?: number
-    fadeDurationMs?: number
-    onDrainDurationChange?: (durationMs: number) => void
-  },
-): ReactNode {
-  return Children.map(children, (child) => {
-    if (typeof child === 'string' || typeof child === 'number') {
-      return (
-        <AnimatedStreamingText
-          text={String(child)}
-          characterDelayMs={options.characterDelayMs}
-          fadeDurationMs={options.fadeDurationMs}
-          onDrainDurationChange={options.onDrainDurationChange}
-        />
-      )
-    }
-
-    return child
-  })
-}
-
-function createAnimatedMarkdownComponents(
-  base: Components,
-  options: {
-    characterDelayMs?: number
-    fadeDurationMs?: number
-    onDrainDurationChange?: (durationMs: number) => void
-  },
-): Components {
-  const animate = (children: ReactNode) => animateMarkdownChildren(children, options)
-  const render = (name: keyof Components, fallback: (children: ReactNode) => ReactNode) => {
-    const Component = base[name] as ((props: any) => ReactNode) | undefined
-    return (props: any) => {
-      const nextProps = { ...props, children: animate(props.children as ReactNode) }
-      return Component ? Component(nextProps) : fallback(nextProps.children as ReactNode)
-    }
-  }
-
-  return {
-    ...base,
-    p: render('p', (children) => <p className="text-(--on-surface) leading-7 mb-3 last:mb-0">{children}</p>),
-    strong: render('strong', (children) => <strong className="font-semibold text-(--on-surface)">{children}</strong>),
-    em: render('em', (children) => <em className="italic">{children}</em>),
-    a: render('a', (children) => <a>{children}</a>),
-    li: render('li', (children) => (
-      <li className="pl-1 leading-7 marker:text-(--on-surface-variant) [&>p]:mb-2 [&>p:first-child]:mt-0 [&>p:last-child]:mb-0">
-        {children}
-      </li>
-    )),
-    blockquote: render('blockquote', (children) => (
-      <blockquote className="border-l-4 border-(--kb-accent) pl-3 my-3 text-(--on-surface-variant) italic">
-        {children}
-      </blockquote>
-    )),
-    th: render('th', (children) => (
-      <th className="px-3 py-2 text-left font-semibold text-(--on-surface) border-r border-(--kb-border) last:border-r-0">
-        {children}
-      </th>
-    )),
-    td: render('td', (children) => (
-      <td className="px-3 py-2 text-(--on-surface) border-r border-(--kb-border) last:border-r-0">{children}</td>
-    )),
-    h1: render('h1', (children) => <h1>{children}</h1>),
-    h2: render('h2', (children) => <h2>{children}</h2>),
-    h3: render('h3', (children) => <h3>{children}</h3>),
-    h4: render('h4', (children) => <h4>{children}</h4>),
-    h5: render('h5', (children) => <h5>{children}</h5>),
-    h6: render('h6', (children) => <h6>{children}</h6>),
-  }
-}
-
 function StreamingMarkdown({
   text,
   isStreaming,
-  characterFadeCharDelayMs,
-  characterFadeDurationMs,
-  onCharacterDrainDurationChange,
   markdownComponents,
   partKey,
 }: {
   text: string
   isStreaming: boolean
-  characterFadeCharDelayMs?: number
-  characterFadeDurationMs?: number
-  onCharacterDrainDurationChange?: (durationMs: number) => void
   markdownComponents: Components
   partKey?: string
 }) {
@@ -315,14 +321,7 @@ function StreamingMarkdown({
     () => streamingRenderEngine.getRuntime((partKey ?? '__anonymous__:markdown:0') as StreamPartKey),
     [partKey],
   )
-  const animatedMarkdownComponents = useMemo(
-    () => createAnimatedMarkdownComponents(markdownComponents, {
-      characterDelayMs: characterFadeCharDelayMs,
-      fadeDurationMs: characterFadeDurationMs,
-      onDrainDurationChange: onCharacterDrainDurationChange,
-    }),
-    [characterFadeCharDelayMs, characterFadeDurationMs, markdownComponents, onCharacterDrainDurationChange],
-  )
+  const streamAnimateState = useMemo<StreamAnimateState>(() => ({ births: [] }), [partKey])
   const snapshot = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot, runtime.getSnapshot)
 
   useEffect(() => {
@@ -351,9 +350,10 @@ function StreamingMarkdown({
         {openBlock ? (
           <OpenMarkdownBlock
             block={openBlock}
-            markdownComponents={animatedMarkdownComponents}
+            markdownComponents={markdownComponents}
             messageStreaming={isStreaming}
             partKey={partKey}
+            streamAnimateState={streamAnimateState}
           />
         ) : null}
       </div>
@@ -364,8 +364,6 @@ function StreamingMarkdown({
 export default function ChatMarkdownRenderer({
   text,
   isStreaming,
-  characterFadeCharDelayMs,
-  characterFadeDurationMs,
   onVisualStreamingChange,
   partKey,
   options,
@@ -374,38 +372,14 @@ export default function ChatMarkdownRenderer({
     () => createChatMarkdownComponents(options),
     [options],
   )
-  const wasStreamingRef = useRef(false)
-  const drainDurationRef = useRef(0)
-  const [isDraining, setIsDraining] = useState(false)
-  const [drainRevision, setDrainRevision] = useState(0)
-  const visualStreaming = isStreaming || isDraining
-
-  const handleCharacterDrainDurationChange = useCallback((durationMs: number) => {
-    if (durationMs <= drainDurationRef.current + 16) return
-
-    drainDurationRef.current = durationMs
-    setDrainRevision((value) => value + 1)
-  }, [])
+  const visualStreaming = isStreaming
+  const hasStreamedRef = useRef(false)
 
   useEffect(() => {
     if (isStreaming) {
-      if (!wasStreamingRef.current) drainDurationRef.current = 0
-      wasStreamingRef.current = true
-      setIsDraining(false)
-      return
+      hasStreamedRef.current = true
     }
-
-    if (!wasStreamingRef.current) return
-
-    setIsDraining(true)
-    const drainMs = Math.min(Math.max(drainDurationRef.current + 80, 160), 15_000)
-    const timer = window.setTimeout(() => {
-      wasStreamingRef.current = false
-      setIsDraining(false)
-    }, drainMs)
-
-    return () => window.clearTimeout(timer)
-  }, [drainRevision, isStreaming])
+  }, [isStreaming])
 
   useEffect(() => {
     onVisualStreamingChange?.(visualStreaming)
@@ -415,15 +389,14 @@ export default function ChatMarkdownRenderer({
     return null
   }
 
+  const useStreamingRuntime = visualStreaming || hasStreamedRef.current
+
   return (
     <div className="text-[14px] leading-7">
-      {visualStreaming ? (
+      {useStreamingRuntime ? (
         <StreamingMarkdown
           text={text}
           isStreaming={visualStreaming}
-          characterFadeCharDelayMs={characterFadeCharDelayMs}
-          characterFadeDurationMs={characterFadeDurationMs}
-          onCharacterDrainDurationChange={handleCharacterDrainDurationChange}
           markdownComponents={markdownComponents}
           partKey={partKey}
         />

@@ -1,5 +1,5 @@
 import type { Components } from 'react-markdown'
-import { Children, type ReactNode } from 'react'
+import { Children, type CSSProperties, type ReactNode } from 'react'
 import hljs from 'highlight.js/lib/common'
 import { renderWikiAwareLink } from '../markdown/wiki-link-renderer'
 
@@ -18,6 +18,10 @@ function highlightCode(rawCode: string, language?: string): string {
   }
 
   return hljs.highlightAuto(code).value
+}
+
+function classNames(...values: Array<string | undefined>): string {
+  return values.filter(Boolean).join(' ')
 }
 
 export interface ChatMarkdownComponentOptions {
@@ -50,7 +54,7 @@ export function createChatMarkdownComponents(options: ChatMarkdownComponentOptio
         {children}
       </blockquote>
     ),
-    code: ({ className, children }) => {
+    code: ({ className, children, style }) => {
       const rawCode = getCodeText(children)
       const language = className?.match(/language-([\w-]+)/)?.[1]
       const isBlock = Boolean(language) || rawCode.includes('\n')
@@ -60,7 +64,10 @@ export function createChatMarkdownComponents(options: ChatMarkdownComponentOptio
       }
 
       return (
-        <code className="px-1.5 py-0.5 rounded bg-(--kb-card) text-(--kb-accent) text-sm font-mono">
+        <code
+          className={classNames('px-1.5 py-0.5 rounded bg-(--kb-card) text-(--kb-accent) text-sm font-mono', className)}
+          style={style as CSSProperties | undefined}
+        >
           {children}
         </code>
       )
@@ -88,4 +95,3 @@ export function createChatMarkdownComponents(options: ChatMarkdownComponentOptio
     hr: () => <hr className="my-4 border-t border-(--kb-border)" />,
   }
 }
-

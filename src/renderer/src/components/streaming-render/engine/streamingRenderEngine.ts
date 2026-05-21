@@ -1,4 +1,4 @@
-import type { ChatMessage, ChatMessagePart } from '@/shared/ipc'
+import type { ChatMessage } from '@/shared/ipc'
 import { createMarkdownRuntime, type MarkdownRuntime } from '../../markdown-runtime'
 import { measureSync } from '../../markdown-runtime/telemetry'
 import { getSink } from '../../chat/chat-markdown-telemetry'
@@ -26,11 +26,6 @@ function nextDeltaPartIndex(message: ChatMessage | undefined, partType: StreamPa
   if (lastPart?.type === partType) return lastIndex
 
   return message.parts.length
-}
-
-function getPartText(part: ChatMessagePart): string | null {
-  if (part.type !== 'text' && part.type !== 'thinking') return null
-  return part.text
 }
 
 const DISPOSE_DELAY_MS = 3000
@@ -63,7 +58,6 @@ class PartRuntimeRegistry {
 
 class StreamingRenderEngine {
   private registry = new PartRuntimeRegistry()
-  private completedMessages = new Set<string>()
   private disposeTimers = new Map<string, ReturnType<typeof setTimeout>>()
 
   getRuntime(partKey: StreamPartKey): MarkdownRuntime {
@@ -137,41 +131,7 @@ class StreamingRenderEngine {
       this.disposeTimers.delete(messageKey)
     }
 
-    this.completedMessages.delete(messageKey)
     this.registry.disposeMessage(sessionId, messageId)
-  }
-
-  /**
-   * Reconcile all text/thinking parts to their final state.
-   * Idempotent — repeated calls for the same message are no-ops.
-   * Schedules deferred disposal of runtime objects since the UI
-   * switches to FinalMarkdown after completion.
-   */
-  completeMessage(message: ChatMessage): void {
-    const messageKey = `${message.sessionId}:${message.id}`
-
-    if (this.completedMessages.has(messageKey)) return
-    this.completedMessages.add(messageKey)
-
-    message.parts.forEach((part, index) => {
-      const text = getPartText(part)
-      if (text === null) return
-
-      const partKey = createStreamPartKey(message.sessionId, message.id, index)
-      // reconcile sets mode to 'final' via full re-parse;
-      // complete is a no-op when mode is already 'final' (parser guard)
-      this.dispatch({ type: 'reconcile', partKey, text })
-      this.dispatch({ type: 'complete', partKey })
-    })
-
-    // Schedule deferred cleanup — by this time the UI has switched
-    // from StreamingMarkdown to FinalMarkdown, so the runtimes are
-    // no longer referenced by any React subscription.
-    this.disposeTimers.set(messageKey, setTimeout(() => {
-      this.registry.disposeMessage(message.sessionId, message.id)
-      this.completedMessages.delete(messageKey)
-      this.disposeTimers.delete(messageKey)
-    }, DISPOSE_DELAY_MS))
   }
 
   releaseMessage(message: ChatMessage, delayMs = DISPOSE_DELAY_MS): void {
@@ -183,7 +143,6 @@ class StreamingRenderEngine {
 
     this.disposeTimers.set(messageKey, setTimeout(() => {
       this.registry.disposeMessage(message.sessionId, message.id)
-      this.completedMessages.delete(messageKey)
       this.disposeTimers.delete(messageKey)
     }, delayMs))
   }
