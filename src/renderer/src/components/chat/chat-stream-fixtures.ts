@@ -306,12 +306,33 @@ const fadeInScenario: StreamScenario = {
   tickMs: 80,
 }
 
+const inlineCodeText = [
+  '这段回复用于验证行内代码的流式动画。',
+  '普通文本、`inline code`、**加粗文本** 和 `pnpm -s typecheck` 应该以一致的 fade-in 节奏出现。',
+  '如果行内代码立即显示，而旁边正文仍在淡入，就说明 markdown 叶子节点没有统一进入动画链路。',
+  '\n\n```ts\nconst animated = markdownNode.type === "inlineCode"\n```\n\n代码块保持高亮渲染，不参与行内字符动画。',
+].join('')
+
+const inlineCodeScript: ScriptItem[] = chunkText(inlineCodeText, 7).map((text) => ({
+  kind: 'delta',
+  partType: 'text',
+  text,
+}))
+
+const inlineCodeScenario: StreamScenario = {
+  title: '行内代码 Fade-in 验证',
+  script: inlineCodeScript,
+  finalParts: [{ type: 'text', text: inlineCodeText }],
+  tickMs: 72,
+}
+
 export {
   assistantMessageId,
   completedAssistantMessage,
   defaultScenario,
   emptyAssistantMessage,
   fadeInScenario,
+  inlineCodeScenario,
   longScenario,
   makeHistoryMessages,
   script,

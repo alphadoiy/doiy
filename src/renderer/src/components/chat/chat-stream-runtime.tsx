@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, CheckCircle2, FileText, Pause, Play, RotateCcw, SkipForward } from 'lucide-react'
 import type { ChatStreamEvent, ChatStreamEventKind, ChatStreamEventPayloadMap, WorkbenchApi } from '@/shared/ipc'
 import { useShallow } from 'zustand/react/shallow'
@@ -107,18 +107,12 @@ function useLadleChatStreamBridge() {
 }
 
 function StreamDebuggerRuntime({
-  characterFadeCharDelayMs,
-  characterFadeDurationMs,
-  characterFadeEnabled = true,
   historyCount = 0,
   onResetRuntime,
   scenario,
   tickMs,
   virtualMode = 'auto',
 }: {
-  characterFadeCharDelayMs?: number
-  characterFadeDurationMs?: number
-  characterFadeEnabled?: boolean
   historyCount?: number
   onResetRuntime: () => void
   scenario: StreamScenario
@@ -279,41 +273,49 @@ function StreamDebuggerRuntime({
     })
   }, [emitEvent])
 
-  const handleStart = useCallback(() => {
-    resetChatDebugStore(historyCount)
+  const resetRuntimeState = useCallback((options: {
+    running: boolean
+    sampleTime: number
+    started: boolean
+    startedAt: number | null
+  }) => {
     seqRef.current = 0
     storeUpdateCountRef.current = 0
     analyzerRef.current.reset()
     renderCountRef.current = 0
-    startedAtRef.current = performance.now()
-    sampleRef.current = { time: performance.now(), chars: 0 }
+    startedAtRef.current = options.startedAt
+    sampleRef.current = { time: options.sampleTime, chars: 0 }
     setCurrentCharsPerSecond(0)
     setMarkdownPerf(emptyPerf())
     setLongTasks(emptyLongTaskStats)
     setElapsedMs(0)
     setScriptIndex(0)
-    setStarted(true)
-    setRunning(true)
+    setStarted(options.started)
+    setRunning(options.running)
+  }, [])
+
+  const handleStart = useCallback(() => {
+    resetChatDebugStore(historyCount)
+    const now = performance.now()
+    resetRuntimeState({
+      running: true,
+      sampleTime: now,
+      started: true,
+      startedAt: now,
+    })
     emitStarted()
-  }, [emitStarted, historyCount])
+  }, [emitStarted, historyCount, resetRuntimeState])
 
   const handleReset = useCallback(() => {
     resetChatDebugStore(historyCount)
-    seqRef.current = 0
-    storeUpdateCountRef.current = 0
-    analyzerRef.current.reset()
-    renderCountRef.current = 0
-    startedAtRef.current = null
-    sampleRef.current = { time: 0, chars: 0 }
-    setCurrentCharsPerSecond(0)
-    setMarkdownPerf(emptyPerf())
-    setLongTasks(emptyLongTaskStats)
-    setElapsedMs(0)
-    setScriptIndex(0)
-    setStarted(false)
-    setRunning(false)
+    resetRuntimeState({
+      running: false,
+      sampleTime: 0,
+      started: false,
+      startedAt: null,
+    })
     onResetRuntime()
-  }, [historyCount, onResetRuntime])
+  }, [historyCount, onResetRuntime, resetRuntimeState])
 
   const handleComplete = useCallback(() => {
     if (!started) {
@@ -329,15 +331,8 @@ function StreamDebuggerRuntime({
     }
     setScriptIndex(scenario.script.length)
     setRunning(false)
-    emitEvent('chat.stream.completed', 'complete', {
-      message: {
-        ...completedAssistantMessage,
-        parts: scenario.finalParts,
-        updatedAt: Date.now(),
-      },
-      finishReason: 'stop',
-    })
-  }, [dispatchScriptItem, emitEvent, emitStarted, scenario.finalParts, scenario.script, scriptIndex, started])
+    emitCompleted()
+  }, [dispatchScriptItem, emitCompleted, emitStarted, scenario.script, scriptIndex, started])
 
   useEffect(() => {
     if (!running || !started) return
@@ -464,19 +459,8 @@ function StreamDebuggerRuntime({
     })
   }, [longTasks, metrics.backlog, started, streamPhase])
 
-  const fadeStyle = useMemo(
-    () =>
-      ({
-        '--chat-stream-char-duration': `${characterFadeDurationMs ?? 280}ms`,
-      }) as CSSProperties,
-    [characterFadeDurationMs],
-  )
-
   return (
-    <div
-      className={`grid w-full max-w-[900px] gap-3 ${characterFadeEnabled ? '' : 'chat-stream-fade-disabled'}`}
-      style={fadeStyle}
-    >
+    <div className="grid w-full max-w-[900px] gap-3">
       <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-(--kb-border) bg-(--surface-container) px-3 py-2">
         <div className="flex min-w-0 items-center gap-2">
           <span className="rounded-full bg-(--kb-card) px-2 py-1 text-[11px] font-semibold text-(--on-surface-variant)">
@@ -536,7 +520,7 @@ function StreamDebuggerRuntime({
           <MetricTile label="Stream rate" value={`${currentCharsPerSecond}/s`} hint={`${metrics.charsPerSecond} chars/s avg`} />
           <MetricTile label="List mode" value={useVirtualizedList ? 'virtual' : 'plain'} hint={`${messageIds.length} messages / ${virtualMode}`} />
           <MetricTile label="Keep mounted" value={keepMountedMessageIds?.length ?? 0} hint={activeStream?.messageId ?? 'none'} />
-          <MetricTile label="Char fade" value="plain open block" hint="reduced-motion aware" />
+          <MetricTile label="Char fade" value="open block tokens" hint="new tokens only" />
           <MetricTile label="Tick" value={`${effectiveTickMs}ms`} hint="script event interval" />
           <MetricTile label="History seed" value={historyCount} hint={`${metrics.totalMessages} rendered records`} />
         </div>
@@ -554,8 +538,6 @@ function StreamDebuggerRuntime({
             <MessageList
               sessionId={session.id}
               messageIds={messageIds}
-              characterFadeCharDelayMs={characterFadeCharDelayMs}
-              characterFadeDurationMs={characterFadeDurationMs}
               virtualized={useVirtualizedList}
               keepMountedMessageIds={keepMountedMessageIds}
             />

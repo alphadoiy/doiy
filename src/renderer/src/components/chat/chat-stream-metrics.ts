@@ -78,15 +78,7 @@ const emptyLongTaskStats: LongTaskStats = {
 }
 
 function emptyPerf(): IncrementalMarkdownPerf {
-  return {
-    ...emptyIncrementalMarkdownPerf,
-    runtime: emptyWindowMetric,
-    parser: emptyWindowMetric,
-    message: emptyWindowMetric,
-    open: emptyWindowMetric,
-    final: emptyWindowMetric,
-    finalInStream: emptyWindowMetric,
-  }
+  return { ...emptyIncrementalMarkdownPerf }
 }
 
 function nextWindowMetric(current: WindowMetric, value: number): WindowMetric {
