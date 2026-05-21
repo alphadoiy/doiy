@@ -15,6 +15,7 @@ export class KnowledgePipeline implements ChatPipeline {
         abortSignal: ctx.abortSignal,
         skipKnowledgeRetrieval: false,
         modelId: ctx.modelId,
+        onApprovalRequired: ctx.onApprovalRequired,
         modelMessages,
         onEvent: ctx.onEvent,
       },

@@ -51,6 +51,8 @@ const TOOL_ICON_BY_NAME: Record<string, string> = {
   doc_patch: docPatchIcon,
   doc_plan: docPlanIcon,
   doc_plan_update: docPlanUpdateIcon,
+  doiy_plan: docPlanIcon,
+  doiy_plan_update: docPlanUpdateIcon,
   doc_read: docReadIcon,
   doc_rewrite: docRewriteIcon,
   doc_verify: docVerifyIcon,
@@ -67,6 +69,7 @@ const TOOL_ICON_BY_NAME: Record<string, string> = {
   wiki_list: wikiListIcon,
   wiki_read: wikiReadIcon,
   wiki_write: wikiWriteIcon,
+  approval_required: shellIcon,
 }
 
 function normalizeToolName(toolName: string) {
@@ -91,6 +94,7 @@ export function getToolIconSrc(toolName: string): string | null {
 
 export function ToolIcon({ toolName, status, size = 16, className, shiny = false }: ToolIconProps) {
   const iconSrc = getToolIconSrc(toolName)
+  const shouldShine = shiny && status !== 'done' && status !== 'error'
   const statusClass =
     status === 'error'
       ? 'border-(--chat-error-border) bg-(--chat-error-bg)'
@@ -110,12 +114,12 @@ export function ToolIcon({ toolName, status, size = 16, className, shiny = false
     )
   }
 
-  if (shiny) {
+  if (shouldShine) {
     const shinyStyle = {
       '--tool-icon-mask': `url(${iconSrc})`,
-      '--tool-icon-base': status === 'error' ? 'var(--kb-danger-fg)' : 'var(--on-surface-variant)',
+      '--tool-icon-base': 'var(--on-surface-variant)',
       '--tool-icon-shine': 'var(--on-surface)',
-      '--tool-icon-speed': status === 'running' ? '1.35s' : '2.2s',
+      '--tool-icon-speed': '1.35s',
     } as CSSProperties
 
     return (

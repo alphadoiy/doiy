@@ -15,7 +15,7 @@ export class DefaultPipeline implements ChatPipeline {
         abortSignal: ctx.abortSignal,
         skipKnowledgeRetrieval: true,
         modelId: ctx.modelId,
-        systemPrompt: '你是 Doiy 助手，可以调用只读工具帮助回答，中文输出并保持简洁。',
+        onApprovalRequired: ctx.onApprovalRequired,
         modelMessages,
         onEvent: ctx.onEvent,
       },

@@ -659,6 +659,17 @@ export type ToolCallDisplay = {
   variant?: ToolCallDisplayVariant
 }
 
+export type ChatToolApprovalStatus = 'pending' | 'approved' | 'rejected'
+
+export type ChatToolApproval = {
+  approvalId: string
+  toolCallId: string
+  toolName: string
+  riskLevel: 'safe' | 'review' | 'dangerous'
+  reason: string
+  status: ChatToolApprovalStatus
+}
+
 export type ChatMessageToolPart = {
   type: 'tool'
   toolCallId: string
@@ -667,6 +678,7 @@ export type ChatMessageToolPart = {
   input?: string
   output?: string
   display?: ToolCallDisplay
+  approval?: ChatToolApproval
 }
 
 export type ChatMessageCitationPart = {
@@ -790,6 +802,19 @@ export type CancelChatStreamResult = {
   streamId: string
 }
 
+export type ChatToolApprovalDecisionInput = {
+  streamId: string
+  approvalId: string
+  toolCallId: string
+  reason?: string
+}
+
+export type ChatToolApprovalDecisionResult = {
+  success: boolean
+  streamId: string
+  approvalId: string
+}
+
 export type ChatStreamEventLifecycleStage = 'start' | 'update' | 'complete'
 
 export type ChatStreamEventBase = {
@@ -823,6 +848,11 @@ export type ChatStreamEventPayloadMap = {
     input?: string
     output?: string
     display?: ToolCallDisplay
+    approval?: ChatToolApproval
+  }
+  'chat.stream.approval': {
+    approval: ChatToolApproval
+    inputPreview?: string
   }
   'chat.stream.meta': {
     model?: string
@@ -1068,6 +1098,8 @@ export interface WorkbenchApi {
   listChatMessages: (input: ListChatMessagesInput) => Promise<IpcResponse<ListChatMessagesResult>>
   startChatStream: (input: StartChatStreamInput) => Promise<IpcResponse<StartChatStreamResult>>
   cancelChatStream: (input: CancelChatStreamInput) => Promise<IpcResponse<CancelChatStreamResult>>
+  approveChatToolCall: (input: ChatToolApprovalDecisionInput) => Promise<IpcResponse<ChatToolApprovalDecisionResult>>
+  rejectChatToolCall: (input: ChatToolApprovalDecisionInput) => Promise<IpcResponse<ChatToolApprovalDecisionResult>>
   onChatStreamEvent: (listener: (payload: ChatStreamEvent) => void) => (() => void)
 
   startAgentJob: (input: StartAgentJobInput) => Promise<IpcResponse<AgentJobResult>>

@@ -1,5 +1,6 @@
 import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
 import type { AgentCitation } from '../../agent/types'
+import type { DoiyApprovalRequest } from '../../agent/runtime'
 
 export type ChatModelMessage = {
   role: 'system' | 'user' | 'assistant'
@@ -21,6 +22,7 @@ export interface PipelineContext {
   wikiWriteback: boolean
   abortSignal?: AbortSignal
   onEvent: (event: AgentQueryStreamEvent) => void
+  onApprovalRequired?: (request: DoiyApprovalRequest) => Promise<{ approved: boolean; reason?: string }>
 }
 
 export interface PipelineResult {

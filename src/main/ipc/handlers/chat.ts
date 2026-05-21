@@ -1,11 +1,14 @@
 import type { App, IpcMain, WebContents } from 'electron'
 import {
+  type ChatToolApprovalDecisionResult,
   type CancelChatStreamInput,
   type CreateChatSessionInput,
   type DeleteChatSessionInput,
+  type ChatToolApprovalDecisionInput,
   type ListChatMessagesInput,
   type RenameChatSessionInput,
   type StartChatStreamInput,
+  type IpcResponse,
 } from '@/shared/ipc'
 import { IPC_CHANNELS } from '../channels'
 import { fail, ok } from '../response'
@@ -15,6 +18,29 @@ import {
   getChatStreamService,
   initChatServices,
 } from '../../services/chat'
+
+function handleToolApprovalDecision(
+  input: ChatToolApprovalDecisionInput | undefined,
+  approved: boolean,
+): IpcResponse<ChatToolApprovalDecisionResult> {
+  if (!input?.streamId || !input.approvalId || !input.toolCallId) {
+    return fail('INVALID_PAYLOAD', 'streamId, approvalId and toolCallId are required.')
+  }
+
+  try {
+    const success = getChatStreamService().respondToolApproval({
+      approvalId: input.approvalId,
+      approved,
+      reason: input.reason,
+      streamId: input.streamId,
+      toolCallId: input.toolCallId,
+    })
+    return ok({ success, streamId: input.streamId, approvalId: input.approvalId })
+  } catch (error) {
+    const message = error instanceof Error ? error.message : 'Unknown error'
+    return fail(approved ? 'CHAT_APPROVE_TOOL_FAILED' : 'CHAT_REJECT_TOOL_FAILED', message)
+  }
+}
 
 export function registerChatHandlers(ipcMain: IpcMain, app: App): void {
   const chatSubscribers = new Set<WebContents>()
@@ -132,4 +158,12 @@ export function registerChatHandlers(ipcMain: IpcMain, app: App): void {
       return fail('CHAT_CANCEL_STREAM_FAILED', message)
     }
   })
+
+  ipcMain.handle(IPC_CHANNELS.chatApproveToolCall, async (_event, input?: ChatToolApprovalDecisionInput) =>
+    handleToolApprovalDecision(input, true),
+  )
+
+  ipcMain.handle(IPC_CHANNELS.chatRejectToolCall, async (_event, input?: ChatToolApprovalDecisionInput) =>
+    handleToolApprovalDecision(input, false),
+  )
 }

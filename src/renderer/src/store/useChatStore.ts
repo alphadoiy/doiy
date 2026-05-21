@@ -6,6 +6,7 @@ import type {
   ChatStreamEvent,
   ChatMessagePart,
   ChatMessageErrorPart,
+  ChatToolApproval,
   SettingsChangedPayload,
 } from '@/shared/ipc'
 import { useTabStore } from './useTabStore'
@@ -62,6 +63,8 @@ interface ChatActions {
   sendMessage: (text: string, options?: { source?: 'home' | 'chat' }) => Promise<void>
   retryLastAssistantMessage: () => Promise<void>
   cancelActiveStream: () => Promise<void>
+  approveToolCall: (approval: ChatToolApproval) => Promise<boolean>
+  rejectToolCall: (approval: ChatToolApproval, reason?: string) => Promise<boolean>
   setModel: (model: string) => Promise<boolean>
   setPipelineMode: (mode: ChatPipelineMode) => void
   setWikiWritebackEnabled: (enabled: boolean) => void
@@ -76,6 +79,53 @@ function mergeMessage(list: ChatMessage[], message: ChatMessage): ChatMessage[] 
   }
   const next = [...list]
   next[idx] = message
+  return next
+}
+
+function mergeCompletedMessage(list: ChatMessage[], incoming: ChatMessage): ChatMessage[] {
+  const idx = list.findIndex((item) => item.id === incoming.id)
+  if (idx < 0) return [...list, incoming]
+
+  const existing = list[idx]
+  const existingHasVisibleParts = hasVisibleParts(existing)
+  const existingHasTextContent = hasTextContent(existing)
+  if (existingHasVisibleParts && !existingHasTextContent) {
+    const next = [...list]
+    next[idx] = incoming
+    return next
+  }
+
+  let mergedParts = existing.parts
+
+  for (const part of incoming.parts) {
+    if (part.type === 'tool') {
+      mergedParts = upsertToolPart(mergedParts, part)
+    }
+  }
+
+  const existingCitationKeys = new Set(
+    mergedParts
+      .filter((part): part is Extract<ChatMessagePart, { type: 'citation' }> => part.type === 'citation')
+      .map((part) => `${part.documentId ?? ''}:${part.title}:${part.startOffset ?? ''}:${part.endOffset ?? ''}`),
+  )
+  const missingCitations = incoming.parts.filter((part): part is Extract<ChatMessagePart, { type: 'citation' }> => {
+    if (part.type !== 'citation') return false
+    const key = `${part.documentId ?? ''}:${part.title}:${part.startOffset ?? ''}:${part.endOffset ?? ''}`
+    return !existingCitationKeys.has(key)
+  })
+  if (missingCitations.length > 0) {
+    mergedParts = [...mergedParts, ...missingCitations]
+  }
+
+  const next = [...list]
+  next[idx] = existingHasVisibleParts
+    ? {
+        ...incoming,
+        parts: mergedParts,
+        status: incoming.status,
+        updatedAt: incoming.updatedAt,
+      }
+    : incoming
   return next
 }
 
@@ -97,6 +147,12 @@ function hasVisibleParts(message: ChatMessage): boolean {
     }
     return true
   })
+}
+
+function hasTextContent(message: ChatMessage): boolean {
+  return message.parts.some((part) =>
+    (part.type === 'text' || part.type === 'thinking') && part.text.trim().length > 0,
+  )
 }
 
 function mergeMessagePreservingProgress(list: ChatMessage[], incoming: ChatMessage): ChatMessage[] {
@@ -166,6 +222,7 @@ function upsertToolPart(
     input?: string
     output?: string
     display?: Extract<ChatMessagePart, { type: 'tool' }>['display']
+    approval?: ChatToolApproval
   },
 ): ChatMessagePart[] {
   const next = [...parts]
@@ -182,6 +239,7 @@ function upsertToolPart(
     ...(payload.input ? { input: payload.input } : {}),
     ...(payload.output ? { output: payload.output } : {}),
     ...(payload.display ? { display: payload.display } : {}),
+    ...(payload.approval ? { approval: payload.approval } : {}),
   }
 
   if (idx < 0) {
@@ -195,6 +253,7 @@ function upsertToolPart(
     input: payload.input ?? existing.input,
     output: payload.output ?? existing.output,
     display: payload.display ?? existing.display,
+    approval: payload.approval ?? existing.approval,
   }
   return next
 }
@@ -290,13 +349,45 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         }
       }
 
+      if (event.kind === 'chat.stream.approval') {
+        const e = event as ChatStreamEvent<'chat.stream.approval'>
+        const idx = messages.findIndex((item) => item.id === event.messageId)
+        const target = idx >= 0
+          ? messages[idx]
+          : makeStreamingAssistantMessage(event.sessionId, event.messageId, event.timestamp)
+        const updated: ChatMessage = {
+          ...target,
+          status: 'streaming',
+          parts: upsertToolPart(target.parts, {
+            approval: e.payload.approval,
+            input: e.payload.inputPreview,
+            status: e.payload.approval.status === 'rejected' ? 'done' : 'running',
+            toolCallId: e.payload.approval.toolCallId,
+            toolName: e.payload.approval.toolName,
+          }),
+          updatedAt: event.timestamp,
+        }
+        const nextMessages = idx >= 0 ? [...messages] : [...messages, updated]
+        if (idx >= 0) {
+          nextMessages[idx] = updated
+        }
+
+        return {
+          messagesBySession: {
+            ...state.messagesBySession,
+            [event.sessionId]: nextMessages,
+          },
+          isSending: true,
+        }
+      }
+
       if (event.kind === 'chat.stream.completed') {
         const e = event as ChatStreamEvent<'chat.stream.completed'>
         const streamingMessageIds = withoutRecordKey(state.streamingMessageIds, event.messageId)
         return {
           messagesBySession: {
             ...state.messagesBySession,
-            [event.sessionId]: mergeMessage(messages, e.payload.message),
+            [event.sessionId]: mergeCompletedMessage(messages, e.payload.message),
           },
           activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
           streamingMessageIds,
@@ -660,6 +751,39 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       if (!textPart || !('text' in textPart)) return
 
       await get().sendMessage(textPart.text, { source: 'chat' })
+    },
+
+    approveToolCall: async (approval) => {
+      const streamId = get().activeStream?.streamId
+      const api = window.workbench
+      if (!streamId || !api) return false
+      const result = await api.approveChatToolCall({
+        approvalId: approval.approvalId,
+        streamId,
+        toolCallId: approval.toolCallId,
+      })
+      if (!result.ok) {
+        logger.error({ error: getErrorMessage(result.error, '授权失败') }, 'chat.tool.approve.failed')
+        return false
+      }
+      return result.data.success
+    },
+
+    rejectToolCall: async (approval, reason) => {
+      const streamId = get().activeStream?.streamId
+      const api = window.workbench
+      if (!streamId || !api) return false
+      const result = await api.rejectChatToolCall({
+        approvalId: approval.approvalId,
+        reason,
+        streamId,
+        toolCallId: approval.toolCallId,
+      })
+      if (!result.ok) {
+        logger.error({ error: getErrorMessage(result.error, '拒绝失败') }, 'chat.tool.reject.failed')
+        return false
+      }
+      return result.data.success
     },
 
     cancelActiveStream: async () => {

@@ -30,6 +30,8 @@ import type {
   CancelChatStreamResult,
   ChatModelSettingsResult,
   ChatStreamEvent,
+  ChatToolApprovalDecisionInput,
+  ChatToolApprovalDecisionResult,
   CreateAnnotationFromSelectionInput,
   CreateChatSessionInput,
   CreateChatSessionResult,
@@ -275,6 +277,10 @@ const api: WorkbenchApi = {
     ipcRenderer.invoke(IPC_CHANNELS.chatStartStream, input),
   cancelChatStream: (input: CancelChatStreamInput): Promise<IpcResponse<CancelChatStreamResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.chatCancelStream, input),
+  approveChatToolCall: (input: ChatToolApprovalDecisionInput): Promise<IpcResponse<ChatToolApprovalDecisionResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.chatApproveToolCall, input),
+  rejectChatToolCall: (input: ChatToolApprovalDecisionInput): Promise<IpcResponse<ChatToolApprovalDecisionResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.chatRejectToolCall, input),
   onChatStreamEvent: (listener: (payload: ChatStreamEvent) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: ChatStreamEvent) => listener(payload)
     ipcRenderer.on(IPC_CHANNELS.chatStreamEvent, handler)

@@ -83,6 +83,8 @@ export const IPC_CHANNELS = {
   chatListMessages: 'chat:list-messages',
   chatStartStream: 'chat:start-stream',
   chatCancelStream: 'chat:cancel-stream',
+  chatApproveToolCall: 'chat:approve-tool-call',
+  chatRejectToolCall: 'chat:reject-tool-call',
   chatStreamEvent: 'chat:stream-event',
 
   // Agent

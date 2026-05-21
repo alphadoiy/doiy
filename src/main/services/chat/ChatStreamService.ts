@@ -11,24 +11,21 @@ import type {
   ChatStreamEvent,
   ChatStreamEventKind,
   ChatStreamEventPayloadMap,
+  ChatToolApproval,
   StartChatStreamInput,
   ToolCallDisplay,
 } from '@/shared/ipc'
+import type { DoiyApprovalRequest } from '../agent/runtime'
 import { loadChatModelSettings } from '../preferences/PreferenceService'
 import { ChatMessageService } from './ChatMessageService'
 import { ChatSessionService, DEFAULT_CHAT_SESSION_TITLE } from './ChatSessionService'
 import { getLogger } from '../logging/LoggerService'
-import { resolvePipeline } from './pipelines'
+import { resolvePipeline, type ChatModelMessage } from './pipelines'
 
 export type EmitChatStreamEvent = (event: ChatStreamEvent) => void
 
 const MAX_CONTEXT_MESSAGES = 24
 const MAX_LOG_MESSAGE_CHARS = 4000
-
-type ChatModelMessage = {
-  role: 'system' | 'user' | 'assistant'
-  content: string
-}
 
 type AgentToolEventPayload =
   | AgentStreamEventPayloadMap['agent.query.tool.start']
@@ -44,6 +41,14 @@ type ActiveChatStream = {
   seq: number
   cancelled: boolean
   clientViewId?: string
+  pendingApproval?: PendingChatApproval
+}
+
+type PendingChatApproval = {
+  approval: ChatToolApproval
+  resolve: (decision: { approved: boolean; reason?: string }) => void
+  reject: (error: Error) => void
+  removeAbortListener: () => void
 }
 
 function toSafeError(error: unknown): { code: string; message: string } {
@@ -148,6 +153,8 @@ const EXPANDABLE_TOOL_DISPLAY = new Set([
   'wiki_delete',
   'doc_plan',
   'doc_plan_update',
+  'doiy_plan',
+  'doiy_plan_update',
   'clarify',
   'doc_locate',
   'doc_patch',
@@ -188,6 +195,16 @@ function compact(value: string, max = 92): string {
   return normalized.length > max ? `${normalized.slice(0, max - 1)}…` : normalized
 }
 
+function stringifyPreview(value: unknown): string {
+  if (typeof value === 'string') return compact(value, 1600)
+  try {
+    const serialized = JSON.stringify(value, null, 2)
+    return compact(serialized ?? String(value), 1600)
+  } catch {
+    return '[unserializable result]'
+  }
+}
+
 function countFromToolOutput(output: string | undefined, key: string): number | undefined {
   if (!output) return undefined
   try {
@@ -209,6 +226,16 @@ function toolStatusDetail(status: ChatMessageToolPart['status']): string | undef
 }
 
 function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay {
+  if (part.approval?.status === 'pending' || part.approval?.status === 'rejected') {
+    return {
+      title: '等待工具授权',
+      detail: part.approval.status === 'rejected' ? '已拒绝' : '等待授权',
+      expandable: true,
+      defaultExpanded: true,
+      variant: 'run',
+    }
+  }
+
   const toolName = normalizeToolName(part.toolName)
   const input = parseToolInput(part.input)
   const status = toolStatusDetail(part.status)
@@ -273,14 +300,28 @@ function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay {
     case 'wiki_delete':
       return { title: `删除 Wiki：${compact(slug ?? '页面')}`, detail: status, expandable: true, variant: 'write' }
     case 'doc_plan':
+    case 'doiy_plan':
       return { title: '制定编辑计划', detail: status, expandable: true, variant: 'plan' }
-    case 'doc_plan_update': {
-      const step = pickString(input, ['step', 'stepIndex', 'index'])
+    case 'doc_plan_update':
+    case 'doiy_plan_update': {
+      const step = pickString(input, ['step', 'stepIndex', 'index', 'stepId'])
       const nextStatus = pickString(input, ['status'])
       return { title: `更新计划${step ? `：第 ${step} 步` : ''}`, detail: status ?? nextStatus, expandable: true, variant: 'plan' }
     }
     case 'clarify':
       return { title: '请求澄清', detail: status, expandable: true, variant: 'plan' }
+    case 'approval_required':
+      return {
+        title: '等待工具授权',
+        detail: part.approval?.status === 'approved'
+          ? '已授权'
+          : part.approval?.status === 'rejected'
+            ? '已拒绝'
+            : status ?? '等待授权',
+        expandable: true,
+        defaultExpanded: true,
+        variant: 'run',
+      }
     case 'doc_read':
       return { title: '读取当前文档', detail: status, expandable, variant: 'read' }
     case 'doc_outline':
@@ -337,6 +378,7 @@ function readAgentToolPayload(payload: AgentToolEventPayload): {
   input?: string
   output?: string
   errorMessage?: string
+  approval?: ChatToolApproval
 } | null {
   const toolCallId = payload.toolCallId
   const toolName = payload.toolName
@@ -345,6 +387,17 @@ function readAgentToolPayload(payload: AgentToolEventPayload): {
   const output = 'outputPreview' in payload ? payload.outputPreview : undefined
   const errorMessage = 'error' in payload ? payload.error.message : undefined
   return { toolCallId, toolName, input, output, errorMessage }
+}
+
+function toChatToolApproval(request: DoiyApprovalRequest): ChatToolApproval {
+  return {
+    approvalId: request.id,
+    reason: request.reason,
+    riskLevel: request.riskLevel,
+    status: 'pending',
+    toolCallId: request.toolCall?.id ?? request.id,
+    toolName: request.toolCall?.name ?? 'approval_required',
+  }
 }
 
 function toCitationPart(citation: AgentCitation): Extract<ChatMessagePart, { type: 'citation' }> {
@@ -425,6 +478,7 @@ export class ChatStreamService {
       ...toolPart,
       input: toolPart.input ?? existing?.input,
       output: toolPart.output ?? existing?.output,
+      approval: toolPart.approval ?? existing?.approval,
     }
     mergedToolPart.display = buildToolCallDisplay(mergedToolPart)
 
@@ -437,7 +491,93 @@ export class ChatStreamService {
       input: mergedToolPart.input,
       output: mergedToolPart.output,
       display: mergedToolPart.display,
+      approval: mergedToolPart.approval,
     })
+  }
+
+  private emitApproval(active: ActiveChatStream, approval: ChatToolApproval, inputPreview?: string): void {
+    this.emit(active, 'chat.stream.approval', 'update', {
+      approval,
+      inputPreview,
+    })
+  }
+
+  private requestToolApproval(active: ActiveChatStream, request: DoiyApprovalRequest): Promise<{ approved: boolean; reason?: string }> {
+    if (!request.toolCall) {
+      return Promise.reject(new Error('AGENT_APPROVAL_INVALID: Approval request is missing a tool call.'))
+    }
+    if (active.pendingApproval) {
+      return Promise.reject(new Error('AGENT_APPROVAL_CONFLICT: Another tool approval is already pending.'))
+    }
+
+    const approval = toChatToolApproval(request)
+    const inputPreview = stringifyPreview(request.toolCall.arguments)
+    this.applyToolPart(active, {
+      type: 'tool',
+      approval,
+      input: inputPreview,
+      status: 'running',
+      toolCallId: request.toolCall.id,
+      toolName: request.toolCall.name,
+    })
+    this.emitApproval(active, approval, inputPreview)
+
+    return new Promise((resolve, reject) => {
+      const onAbort = () => {
+        if (active.pendingApproval?.approval.approvalId !== request.id) return
+        const pending = active.pendingApproval
+        active.pendingApproval = undefined
+        pending.removeAbortListener()
+        reject(new Error('AGENT_APPROVAL_CANCELLED: Approval was cancelled.'))
+      }
+      active.controller.signal.addEventListener('abort', onAbort, { once: true })
+      active.pendingApproval = {
+        approval,
+        reject,
+        removeAbortListener: () => active.controller.signal.removeEventListener('abort', onAbort),
+        resolve,
+      }
+    })
+  }
+
+  respondToolApproval(input: {
+    streamId: string
+    approvalId: string
+    toolCallId: string
+    approved: boolean
+    reason?: string
+  }): boolean {
+    const active = this.activeStreams.get(input.streamId)
+    if (!active?.pendingApproval) return false
+    const pending = active.pendingApproval
+    if (
+      pending.approval.approvalId !== input.approvalId
+      || pending.approval.toolCallId !== input.toolCallId
+    ) {
+      return false
+    }
+
+    active.pendingApproval = undefined
+    pending.removeAbortListener()
+
+    const approval: ChatToolApproval = {
+      ...pending.approval,
+      status: input.approved ? 'approved' : 'rejected',
+    }
+    this.applyToolPart(active, {
+      type: 'tool',
+      approval,
+      output: input.approved ? undefined : (input.reason?.trim() || '已拒绝执行工具。'),
+      status: input.approved ? 'running' : 'done',
+      toolCallId: pending.approval.toolCallId,
+      toolName: pending.approval.toolName,
+    })
+    this.emitApproval(active, approval)
+    pending.resolve({
+      approved: input.approved,
+      reason: input.reason,
+    })
+    return true
   }
 
   private buildContextMessages(sessionId: string): ChatModelMessage[] {
@@ -572,6 +712,11 @@ export class ChatStreamService {
     }
 
     this.activeStreams.delete(streamId)
+    if (active.pendingApproval) {
+      active.pendingApproval.removeAbortListener()
+      active.pendingApproval.reject(new Error('AGENT_APPROVAL_CANCELLED: Stream was cancelled.'))
+      active.pendingApproval = undefined
+    }
     active.controller.abort('user_cancelled')
     return true
   }
@@ -639,6 +784,7 @@ export class ChatStreamService {
                 toolName: parsed.toolName,
                 status: 'running',
                 input: parsed.input,
+                approval: parsed.approval,
               })
               return
             }
@@ -650,6 +796,7 @@ export class ChatStreamService {
                 status: 'done',
                 input: parsed.input,
                 output: parsed.output,
+                approval: parsed.approval,
               })
               return
             }
@@ -661,10 +808,12 @@ export class ChatStreamService {
                 status: 'error',
                 input: parsed.input,
                 output: parsed.errorMessage ?? 'Tool failed',
+                approval: parsed.approval,
               })
             }
           }
         },
+        onApprovalRequired: (request) => this.requestToolApproval(active, request),
       })
 
       if (active.cancelled) {
@@ -692,7 +841,10 @@ export class ChatStreamService {
 
       if (!hasTextContent && (normalizedAnswer || toolOnlySummary)) {
         const visibleText = normalizedAnswer ? result.answer : toolOnlySummary
-        this.messageService.updateMessageParts(active.messageId, [{ type: 'text', text: visibleText }], 'streaming')
+        const preservedParts = (current?.parts ?? []).filter((part) =>
+          part.type !== 'text' || part.text.trim(),
+        )
+        this.messageService.updateMessageParts(active.messageId, [...preservedParts, { type: 'text', text: visibleText }], 'streaming')
         this.emit(active, 'chat.stream.delta', 'update', {
           partType: 'text',
           delta: visibleText,
