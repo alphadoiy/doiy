@@ -68,6 +68,33 @@ function stepIcon(status?: string) {
   return <Circle size={10} strokeWidth={2} />
 }
 
+function getApprovalToolLabel(toolName?: string | null): string {
+  switch (toolName) {
+    case 'note_write':
+      return '写入笔记'
+    case 'knowledge_create':
+      return '创建知识库文档'
+    case 'shell':
+      return '执行命令'
+    case 'wiki_write':
+      return '写入 Wiki 页面'
+    case 'wiki_delete':
+      return '删除 Wiki 页面'
+    default:
+      return toolName ?? '工具调用'
+  }
+}
+
+function getApprovalReason(part: ChatMessageToolPart, toolName?: string | null, fallbackReason?: string | null): string {
+  if (toolName === 'note_write') {
+    return '将创建或更新一条笔记。执行前需要你确认。'
+  }
+  if (toolName === 'knowledge_create') {
+    return '将在知识库中创建一个文档。执行前需要你确认。'
+  }
+  return fallbackReason || part.output || '该工具会修改本地数据，执行前需要你确认。'
+}
+
 function PlanPreview({ part }: { part: ChatMessageToolPart }) {
   const plan = getPlanPayload(part)
   const steps = getPlanSteps(plan)
@@ -127,6 +154,8 @@ function ApprovalPreview({ part }: { part: ChatMessageToolPart }) {
     ? input.toolCall as Record<string, unknown>
     : null
   const toolName = approval?.toolName ?? textValue(toolCall?.name)
+  const toolLabel = getApprovalToolLabel(toolName)
+  const approvalReason = getApprovalReason(part, toolName, reason)
   const isPending = approval?.status === 'pending'
   const statusText = approval?.status === 'approved'
     ? '已授权'
@@ -155,20 +184,20 @@ function ApprovalPreview({ part }: { part: ChatMessageToolPart }) {
   }
 
   return (
-    <div className="rounded-md border border-(--chat-tool-border) bg-(--surface) px-3 py-2 text-[12px] text-(--on-surface-variant)">
-      <div className="mb-1 flex items-center gap-2 font-medium text-(--on-surface)">
-        <span className="min-w-0 flex-1">需要确认后才能继续</span>
-        <span className="text-[11px] font-normal text-(--outline-variant)">{statusText}</span>
+    <div className="chat-approval-card px-3 py-2 text-[12px] text-(--on-surface-variant)">
+      <div className="mb-1.5 flex items-center gap-2 font-medium text-(--on-surface)">
+        <span className="min-w-0 flex-1">确认执行</span>
+        <span className="rounded border border-(--chat-tool-border) px-1.5 py-0.5 text-[11px] font-normal text-(--outline-variant)">{statusText}</span>
       </div>
-      {toolName && <div className="text-(--outline-variant)">工具：{toolName}</div>}
-      {reason && <div className="mt-1 leading-5 text-(--outline-variant)">{reason}</div>}
+      <div className="text-[12px] text-(--on-surface-variant)">工具：{toolLabel}</div>
+      <div className="mt-1 leading-5 text-(--outline-variant)">{approvalReason}</div>
       {isPending && approval && (
         <div className="mt-3 flex items-center justify-end gap-1.5 border-t border-(--chat-tool-border) pt-2">
           <button
             type="button"
             onClick={handleReject}
             disabled={Boolean(pendingAction)}
-            className="inline-flex items-center gap-1 rounded border border-(--chat-tool-border) bg-transparent px-2 py-1 text-[11px] text-(--on-surface-variant) transition-colors hover:bg-(--hover-bg) disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded border border-(--chat-tool-border) bg-transparent px-2.5 py-1 text-[11px] text-(--on-surface-variant) transition-colors hover:bg-(--hover-bg) disabled:opacity-40"
           >
             <X size={12} strokeWidth={2} />
             拒绝
@@ -177,7 +206,7 @@ function ApprovalPreview({ part }: { part: ChatMessageToolPart }) {
             type="button"
             onClick={handleApprove}
             disabled={Boolean(pendingAction)}
-            className="inline-flex items-center gap-1 rounded border border-(--on-surface) bg-(--on-surface) px-2 py-1 text-[11px] font-medium text-(--surface) transition-opacity hover:opacity-90 disabled:opacity-40"
+            className="inline-flex items-center gap-1 rounded border border-(--on-surface) bg-(--on-surface) px-3 py-1 text-[11px] font-medium text-(--surface) transition-opacity hover:opacity-90 disabled:opacity-40"
           >
             <Check size={12} strokeWidth={2} />
             执行

@@ -286,11 +286,11 @@ function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay {
       return { title: `搜索知识库：${compact(pattern ?? '查询')}`, detail: status ?? (count !== undefined ? `${count} 条结果` : undefined), expandable, variant: 'search' }
     }
     case 'knowledge_create':
-      return { title: `创建知识：${compact(title ?? path ?? '文档')}`, detail: status, expandable: true, variant: 'write' }
+      return { title: `创建知识：${compact(title ?? path ?? '文档')}`, detail: status, expandable: false, variant: 'write' }
     case 'note_read':
       return { title: noteId ? `读取笔记 ${compact(noteId)}` : '列出笔记', detail: status, expandable, variant: 'read' }
     case 'note_write':
-      return { title: `写入笔记：${compact(title ?? noteId ?? '未命名')}`, detail: status, expandable: true, variant: 'write' }
+      return { title: `写入笔记：${compact(title ?? noteId ?? '未命名')}`, detail: status, expandable: false, variant: 'write' }
     case 'wiki_list':
       return { title: '列出 Wiki 页面', detail: status, expandable, variant: 'read' }
     case 'wiki_read':
