@@ -585,14 +585,14 @@ export type AgentStreamEventPayloadMap = {
   'agent.query.tool.start': {
     toolCallId: string
     toolName: string
-    state: 'input-streaming' | 'input-available'
+    state: 'input-streaming' | 'input-available' | 'execution-started'
     inputPreview?: string
     startedAt?: number
   }
   'agent.query.tool.delta': {
     toolCallId: string
     toolName: string
-    state: 'input-streaming'
+    state: 'input-streaming' | 'approval-preparing'
     delta: string
     inputPreview?: string
     startedAt?: number
@@ -670,15 +670,37 @@ export type ChatToolApproval = {
   status: ChatToolApprovalStatus
 }
 
+export type ChatToolApprovalSubject = {
+  action?: string
+  contentScope?: string
+  fileName?: string
+  folderId?: string
+  intent?: string
+  noteId?: string
+  title?: string
+}
+
+export type ChatMessageToolPhase =
+  | 'preparing_approval'
+  | 'preparing_tool'
+  | 'awaiting_approval'
+  | 'execution_pending'
+  | 'executing'
+  | 'completed'
+  | 'failed'
+  | 'rejected'
+
 export type ChatMessageToolPart = {
   type: 'tool'
   toolCallId: string
   toolName: string
   status: 'running' | 'done' | 'error'
+  phase?: ChatMessageToolPhase
   input?: string
   output?: string
   display?: ToolCallDisplay
   approval?: ChatToolApproval
+  approvalSubject?: ChatToolApprovalSubject
 }
 
 export type ChatMessageCitationPart = {
@@ -845,14 +867,20 @@ export type ChatStreamEventPayloadMap = {
     toolCallId: string
     toolName: string
     status: 'running' | 'done' | 'error'
+    phase?: ChatMessageToolPhase
     input?: string
     output?: string
     display?: ToolCallDisplay
     approval?: ChatToolApproval
+    approvalSubject?: ChatToolApprovalSubject
   }
   'chat.stream.approval': {
     approval: ChatToolApproval
+    approvalSubject?: ChatToolApprovalSubject
+    display?: ToolCallDisplay
+    phase?: ChatMessageToolPhase
     inputPreview?: string
+    status?: 'running' | 'done' | 'error'
   }
   'chat.stream.meta': {
     model?: string

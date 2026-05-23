@@ -218,11 +218,13 @@ function upsertToolPart(
   payload: {
     toolCallId: string
     toolName: string
-    status: 'running' | 'done' | 'error'
+    status?: 'running' | 'done' | 'error'
+    phase?: Extract<ChatMessagePart, { type: 'tool' }>['phase']
     input?: string
     output?: string
     display?: Extract<ChatMessagePart, { type: 'tool' }>['display']
     approval?: ChatToolApproval
+    approvalSubject?: Extract<ChatMessagePart, { type: 'tool' }>['approvalSubject']
   },
 ): ChatMessagePart[] {
   const next = [...parts]
@@ -235,11 +237,13 @@ function upsertToolPart(
     type: 'tool',
     toolCallId: payload.toolCallId,
     toolName: payload.toolName,
-    status: payload.status,
+    status: payload.status ?? 'done',
+    ...(payload.phase ? { phase: payload.phase } : {}),
     ...(payload.input ? { input: payload.input } : {}),
     ...(payload.output ? { output: payload.output } : {}),
     ...(payload.display ? { display: payload.display } : {}),
     ...(payload.approval ? { approval: payload.approval } : {}),
+    ...(payload.approvalSubject ? { approvalSubject: payload.approvalSubject } : {}),
   }
 
   if (idx < 0) {
@@ -254,6 +258,8 @@ function upsertToolPart(
     output: payload.output ?? existing.output,
     display: payload.display ?? existing.display,
     approval: payload.approval ?? existing.approval,
+    approvalSubject: payload.approvalSubject ?? existing.approvalSubject,
+    phase: payload.phase ?? existing.phase,
   }
   return next
 }
@@ -360,8 +366,17 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
           status: 'streaming',
           parts: upsertToolPart(target.parts, {
             approval: e.payload.approval,
+            approvalSubject: e.payload.approvalSubject,
+            display: e.payload.display,
+            phase: e.payload.phase ?? (
+              e.payload.approval.status === 'pending'
+                ? 'awaiting_approval'
+                : e.payload.approval.status === 'rejected'
+                  ? 'rejected'
+                  : 'execution_pending'
+            ),
             input: e.payload.inputPreview,
-            status: e.payload.approval.status === 'rejected' ? 'done' : 'running',
+            status: e.payload.status ?? 'done',
             toolCallId: e.payload.approval.toolCallId,
             toolName: e.payload.approval.toolName,
           }),

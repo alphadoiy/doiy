@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { AlertCircle, Check, ChevronDown, ChevronRight, Circle, Clock3, ListChecks, X } from 'lucide-react'
+import { AlertCircle, Check, ChevronDown, ChevronRight, Circle, Clock3, Hand, ListChecks, X } from 'lucide-react'
 import type { ChatMessageToolPart } from '@/shared/ipc'
 import { useChatStore } from '../../store/useChatStore'
 import HypotrochoidLoader from '../ui/HypotrochoidLoader'
@@ -70,6 +70,10 @@ function stepIcon(status?: string) {
 
 function getApprovalToolLabel(toolName?: string | null): string {
   switch (toolName) {
+    case 'note_write_prepare':
+      return '准备写入笔记'
+    case 'knowledge_create_prepare':
+      return '准备创建知识库文档'
     case 'note_write':
       return '写入笔记'
     case 'knowledge_create':
@@ -86,6 +90,12 @@ function getApprovalToolLabel(toolName?: string | null): string {
 }
 
 function getApprovalReason(part: ChatMessageToolPart, toolName?: string | null, fallbackReason?: string | null): string {
+  if (toolName === 'note_write_prepare') {
+    return getPrepareIntent(part) ?? '确认后 AI 会按该目标和范围生成内容并写入笔记。'
+  }
+  if (toolName === 'knowledge_create_prepare') {
+    return getPrepareIntent(part) ?? '确认后 AI 会按该目标和范围生成内容并创建知识库文档。'
+  }
   if (toolName === 'note_write') {
     return '将创建或更新一条笔记。执行前需要你确认。'
   }
@@ -93,6 +103,36 @@ function getApprovalReason(part: ChatMessageToolPart, toolName?: string | null, 
     return '将在知识库中创建一个文档。执行前需要你确认。'
   }
   return fallbackReason || part.output || '该工具会修改本地数据，执行前需要你确认。'
+}
+
+function getPrepareIntent(part: ChatMessageToolPart): string | null {
+  return textValue(part.approvalSubject?.intent)
+}
+
+function getPrepareRows(part: ChatMessageToolPart, toolName?: string | null): Array<{ label: string; value: string }> {
+  if (toolName !== 'note_write_prepare' && toolName !== 'knowledge_create_prepare') return []
+  const input = part.approvalSubject
+  if (!input) return []
+  const rows: Array<{ label: string; value: string }> = []
+
+  const action = textValue(input.action)
+  if (toolName === 'note_write_prepare' && action) {
+    rows.push({ label: '操作', value: action === 'update' ? '更新笔记' : '创建笔记' })
+  }
+
+  const title = textValue(input.title)
+  const noteId = textValue(input.noteId)
+  const fileName = textValue(input.fileName)
+  const folderId = textValue(input.folderId)
+  const contentScope = textValue(input.contentScope)
+
+  if (title) rows.push({ label: '标题', value: title })
+  if (noteId) rows.push({ label: '笔记', value: noteId })
+  if (fileName) rows.push({ label: '文件', value: fileName })
+  if (folderId) rows.push({ label: '目录', value: folderId })
+  if (contentScope) rows.push({ label: '范围', value: contentScope })
+
+  return rows
 }
 
 function PlanPreview({ part }: { part: ChatMessageToolPart }) {
@@ -156,12 +196,15 @@ function ApprovalPreview({ part }: { part: ChatMessageToolPart }) {
   const toolName = approval?.toolName ?? textValue(toolCall?.name)
   const toolLabel = getApprovalToolLabel(toolName)
   const approvalReason = getApprovalReason(part, toolName, reason)
+  const prepareRows = getPrepareRows(part, toolName)
+  const isPrepareApproval = toolName === 'note_write_prepare' || toolName === 'knowledge_create_prepare'
   const isPending = approval?.status === 'pending'
   const statusText = approval?.status === 'approved'
     ? '已授权'
     : approval?.status === 'rejected'
       ? '已拒绝'
-      : '等待授权'
+      : '等待确认'
+  const approveLabel = isPrepareApproval ? '确认并继续' : '执行'
 
   const handleApprove = async () => {
     if (!approval || pendingAction) return
@@ -184,13 +227,23 @@ function ApprovalPreview({ part }: { part: ChatMessageToolPart }) {
   }
 
   return (
-    <div className="chat-approval-card px-3 py-2 text-[12px] text-(--on-surface-variant)">
+    <div className="text-[12px] text-(--on-surface-variant)">
       <div className="mb-1.5 flex items-center gap-2 font-medium text-(--on-surface)">
-        <span className="min-w-0 flex-1">确认执行</span>
+        <span className="min-w-0 flex-1">{isPrepareApproval ? '确认准备内容' : '确认执行'}</span>
         <span className="rounded border border-(--chat-tool-border) px-1.5 py-0.5 text-[11px] font-normal text-(--outline-variant)">{statusText}</span>
       </div>
-      <div className="text-[12px] text-(--on-surface-variant)">工具：{toolLabel}</div>
+      {!isPrepareApproval && <div className="text-[12px] text-(--on-surface-variant)">工具：{toolLabel}</div>}
       <div className="mt-1 leading-5 text-(--outline-variant)">{approvalReason}</div>
+      {prepareRows.length > 0 && (
+        <div className="mt-2 space-y-1 rounded border border-(--chat-tool-border) bg-(--surface) px-2.5 py-2">
+          {prepareRows.map((row) => (
+            <div key={row.label} className="grid grid-cols-[44px_1fr] gap-2 text-[11px] leading-5">
+              <span className="text-(--outline-variant)">{row.label}</span>
+              <span className="min-w-0 break-words text-(--on-surface-variant)">{row.value}</span>
+            </div>
+          ))}
+        </div>
+      )}
       {isPending && approval && (
         <div className="mt-3 flex items-center justify-end gap-1.5 border-t border-(--chat-tool-border) pt-2">
           <button
@@ -209,7 +262,7 @@ function ApprovalPreview({ part }: { part: ChatMessageToolPart }) {
             className="inline-flex items-center gap-1 rounded border border-(--on-surface) bg-(--on-surface) px-3 py-1 text-[11px] font-medium text-(--surface) transition-opacity hover:opacity-90 disabled:opacity-40"
           >
             <Check size={12} strokeWidth={2} />
-            执行
+            {approveLabel}
           </button>
         </div>
       )}
@@ -219,18 +272,33 @@ function ApprovalPreview({ part }: { part: ChatMessageToolPart }) {
 
 export function ToolCallCard({ part, initialExpanded = false, shinyTitle = false, shinyIcon = false }: ToolCallCardProps) {
   const display = part.display
-  const isPendingApproval = part.approval?.status === 'pending'
-  const isApprovalGate = Boolean(part.approval && part.approval.status !== 'approved')
+  const isPreparingApproval = part.phase === 'preparing_approval'
+  const isPreparingTool = part.phase === 'preparing_tool'
+  const isPendingApproval = part.phase === 'awaiting_approval' || part.approval?.status === 'pending'
+  const isExecutionPending = part.phase === 'execution_pending'
+  const isRejectedApproval = part.phase === 'rejected' || part.approval?.status === 'rejected'
+  const isApprovalGate = isPendingApproval || isRejectedApproval
+  const isPreExecution = isPreparingApproval || isPreparingTool || isPendingApproval || isExecutionPending
   const canExpand = Boolean(display?.expandable || isApprovalGate)
-  const defaultExpanded = canExpand && (initialExpanded || Boolean(display?.defaultExpanded) || part.status === 'running' || isPendingApproval)
+  const defaultExpanded = canExpand && (initialExpanded || Boolean(display?.defaultExpanded) || (part.status === 'running' && !isPreExecution) || isPendingApproval)
   const [expanded, setExpanded] = useState(defaultExpanded)
   const titleColor = part.status === 'error' ? 'var(--kb-danger-fg)' : 'var(--on-surface-variant)'
   const shineColor = part.status === 'error' ? 'var(--on-surface)' : 'var(--on-surface)'
   const title = display?.title ?? part.toolName
   const detail = display?.detail
   const detailLabel = detail
-    ?? (part.status === 'running' ? '运行中' : part.status === 'done' ? '完成' : '失败')
-  const isActive = part.status === 'running' || isPendingApproval
+    ?? (isPreparingApproval
+      ? '正在准备确认内容'
+      : isPreparingTool
+        ? '正在准备参数'
+      : isPendingApproval
+      ? '等待确认'
+      : isExecutionPending
+        ? '准备执行'
+      : isRejectedApproval
+        ? '已拒绝'
+        : part.status === 'running' ? '运行中' : part.status === 'done' ? '完成' : '失败')
+  const isActive = part.status === 'running' && !isPreExecution
   const isPlan = display?.variant === 'plan' || part.toolName === 'doiy_plan' || part.toolName === 'doiy_plan_update'
 
   useEffect(() => {
@@ -247,7 +315,13 @@ export function ToolCallCard({ part, initialExpanded = false, shinyTitle = false
         }}
         aria-expanded={canExpand ? expanded : undefined}
       >
-        <ToolIcon toolName={part.toolName} status={part.status} size={14} shiny={shinyIcon && isActive} />
+        {isPendingApproval ? (
+          <Hand size={14} strokeWidth={2} className="shrink-0 text-(--on-surface-variant)" />
+        ) : isPreparingApproval || isPreparingTool || isExecutionPending ? (
+          <Clock3 size={14} strokeWidth={2} className="shrink-0 text-(--on-surface-variant)" />
+        ) : (
+          <ToolIcon toolName={part.toolName} status={part.status} size={14} shiny={shinyIcon && isActive} />
+        )}
         <span className="min-w-0 flex-1 truncate">
           {shinyTitle && isActive ? (
             <ShinyText
@@ -265,14 +339,38 @@ export function ToolCallCard({ part, initialExpanded = false, shinyTitle = false
             title
           )}
         </span>
-        {part.status === 'running' && (
+        {isPendingApproval && (
+          <span className="inline-flex items-center gap-1 text-[11px] text-(--outline-variant)">
+            <Hand size={11} strokeWidth={2} />
+            {detailLabel}
+          </span>
+        )}
+        {isPreparingApproval && (
+          <span className="inline-flex items-center gap-1 text-[11px] text-(--outline-variant)">
+            <Clock3 size={11} strokeWidth={2} />
+            {detailLabel}
+          </span>
+        )}
+        {isPreparingTool && (
+          <span className="inline-flex items-center gap-1 text-[11px] text-(--outline-variant)">
+            <Clock3 size={11} strokeWidth={2} />
+            {detailLabel}
+          </span>
+        )}
+        {isExecutionPending && (
+          <span className="inline-flex items-center gap-1 text-[11px] text-(--outline-variant)">
+            <Clock3 size={11} strokeWidth={2} />
+            {detailLabel}
+          </span>
+        )}
+        {!isPreExecution && part.status === 'running' && (
           <span className="inline-flex items-center gap-1 text-[11px] text-(--outline-variant)">
             <HypotrochoidLoader size={11} className="!gap-0 text-(--on-surface-variant)" />
             {detailLabel}
           </span>
         )}
-        {part.status === 'done' && <span className="text-[11px] text-(--outline-variant)">{detailLabel}</span>}
-        {part.status === 'error' && (
+        {!isPreExecution && part.status === 'done' && <span className="text-[11px] text-(--outline-variant)">{detailLabel}</span>}
+        {!isPreExecution && part.status === 'error' && (
           <span className="inline-flex items-center gap-1 text-[11px] text-(--kb-danger-fg)">
             <AlertCircle size={11} strokeWidth={2} />
             {detailLabel}
@@ -290,7 +388,7 @@ export function ToolCallCard({ part, initialExpanded = false, shinyTitle = false
             className="grid overflow-hidden"
           >
             <div className="min-h-0 overflow-hidden">
-              <div className="space-y-2 border-t border-(--chat-tool-border) px-3 py-2">
+              <div className={`space-y-2 border-t border-(--chat-tool-border) px-3 py-2 ${isApprovalGate ? 'bg-(--chat-approval-bg)' : ''}`}>
                 {isPlan && <PlanPreview part={part} />}
                 <ApprovalPreview part={part} />
                 {!isApprovalGate && part.input && (

@@ -12,6 +12,7 @@ import type {
   ChatStreamEventKind,
   ChatStreamEventPayloadMap,
   ChatToolApproval,
+  ChatToolApprovalSubject,
   StartChatStreamInput,
   ToolCallDisplay,
 } from '@/shared/ipc'
@@ -226,18 +227,56 @@ function toolStatusDetail(status: ChatMessageToolPart['status']): string | undef
 }
 
 function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay {
-  if (part.approval?.status === 'pending' || part.approval?.status === 'rejected') {
+  const toolName = normalizeToolName(part.toolName)
+  const input = parseToolInput(part.input)
+
+  if (part.phase === 'preparing_approval') {
     return {
-      title: '等待工具授权',
-      detail: part.approval.status === 'rejected' ? '已拒绝' : '等待授权',
+      title: `准备确认：${approvalToolLabel(toolName)}`,
+      detail: '正在准备确认内容',
+      expandable: false,
+      variant: 'run',
+    }
+  }
+
+  if (part.phase === 'preparing_tool') {
+    return {
+      title: `准备执行：${approvalToolLabel(toolName)}`,
+      detail: '正在准备参数',
+      expandable: false,
+      variant: 'run',
+    }
+  }
+
+  if (part.phase === 'awaiting_approval' || part.approval?.status === 'pending') {
+    return {
+      title: `等待确认：${approvalToolLabel(toolName)}`,
+      detail: '等待确认',
       expandable: true,
       defaultExpanded: true,
       variant: 'run',
     }
   }
 
-  const toolName = normalizeToolName(part.toolName)
-  const input = parseToolInput(part.input)
+  if (part.phase === 'execution_pending') {
+    return {
+      title: `准备执行：${approvalToolLabel(toolName)}`,
+      detail: '准备执行',
+      expandable: false,
+      variant: 'run',
+    }
+  }
+
+  if (part.phase === 'rejected' || part.approval?.status === 'rejected') {
+    return {
+      title: `${approvalToolLabel(toolName)} 已拒绝`,
+      detail: '已拒绝',
+      expandable: true,
+      defaultExpanded: true,
+      variant: 'run',
+    }
+  }
+
   const status = toolStatusDetail(part.status)
   const expandable = EXPANDABLE_TOOL_DISPLAY.has(toolName)
     || part.status === 'error'
@@ -285,6 +324,10 @@ function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay {
       const count = countFromToolOutput(part.output, 'totalResults')
       return { title: `搜索知识库：${compact(pattern ?? '查询')}`, detail: status ?? (count !== undefined ? `${count} 条结果` : undefined), expandable, variant: 'search' }
     }
+    case 'note_write_prepare':
+      return { title: `准备写入笔记：${compact(title ?? noteId ?? '未命名')}`, detail: status, expandable: false, variant: 'write' }
+    case 'knowledge_create_prepare':
+      return { title: `准备创建知识：${compact(title ?? path ?? '文档')}`, detail: status, expandable: false, variant: 'write' }
     case 'knowledge_create':
       return { title: `创建知识：${compact(title ?? path ?? '文档')}`, detail: status, expandable: false, variant: 'write' }
     case 'note_read':
@@ -348,6 +391,27 @@ function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay {
   }
 }
 
+function approvalToolLabel(toolName: string): string {
+  switch (toolName) {
+    case 'note_write_prepare':
+      return '准备写入笔记'
+    case 'knowledge_create_prepare':
+      return '准备创建知识库文档'
+    case 'note_write':
+      return '写入笔记'
+    case 'knowledge_create':
+      return '创建知识库文档'
+    case 'shell':
+      return '执行命令'
+    case 'wiki_write':
+      return '写入 Wiki 页面'
+    case 'wiki_delete':
+      return '删除 Wiki 页面'
+    default:
+      return toolName || '工具调用'
+  }
+}
+
 function upsertToolPart(
   parts: ChatMessagePart[],
   nextPart: ChatMessageToolPart,
@@ -365,6 +429,9 @@ function upsertToolPart(
       input: nextPart.input ?? existing.input,
       output: nextPart.output ?? existing.output,
       display: nextPart.display ?? existing.display,
+      approval: nextPart.approval ?? existing.approval,
+      approvalSubject: nextPart.approvalSubject ?? existing.approvalSubject,
+      phase: nextPart.phase ?? existing.phase,
     }
     return next
   }
@@ -379,6 +446,7 @@ function readAgentToolPayload(payload: AgentToolEventPayload): {
   output?: string
   errorMessage?: string
   approval?: ChatToolApproval
+  state?: string
 } | null {
   const toolCallId = payload.toolCallId
   const toolName = payload.toolName
@@ -386,7 +454,8 @@ function readAgentToolPayload(payload: AgentToolEventPayload): {
   const input = payload.inputPreview
   const output = 'outputPreview' in payload ? payload.outputPreview : undefined
   const errorMessage = 'error' in payload ? payload.error.message : undefined
-  return { toolCallId, toolName, input, output, errorMessage }
+  const state = typeof payload.state === 'string' ? payload.state : undefined
+  return { toolCallId, toolName, input, output, errorMessage, state }
 }
 
 function toChatToolApproval(request: DoiyApprovalRequest): ChatToolApproval {
@@ -398,6 +467,20 @@ function toChatToolApproval(request: DoiyApprovalRequest): ChatToolApproval {
     toolCallId: request.toolCall?.id ?? request.id,
     toolName: request.toolCall?.name ?? 'approval_required',
   }
+}
+
+function pickApprovalSubject(toolName: string, args: unknown): ChatToolApprovalSubject | undefined {
+  const normalized = normalizeToolName(toolName)
+  if (normalized !== 'note_write_prepare' && normalized !== 'knowledge_create_prepare') return undefined
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return undefined
+  const input = args as Record<string, unknown>
+  const subject: ChatToolApprovalSubject = {}
+  for (const key of ['action', 'contentScope', 'fileName', 'folderId', 'intent', 'noteId', 'title'] as const) {
+    const value = input[key]
+    if (typeof value === 'string' && value.trim()) subject[key] = value.trim()
+    if (typeof value === 'number' || typeof value === 'boolean') subject[key] = String(value)
+  }
+  return Object.keys(subject).length > 0 ? subject : undefined
 }
 
 function toCitationPart(citation: AgentCitation): Extract<ChatMessagePart, { type: 'citation' }> {
@@ -466,9 +549,13 @@ export class ChatStreamService {
     return this.sessionService.createSession()
   }
 
-  private applyToolPart(active: ActiveChatStream, toolPart: ChatMessageToolPart): void {
+  private applyToolPart(
+    active: ActiveChatStream,
+    toolPart: ChatMessageToolPart,
+    options?: { emit?: boolean },
+  ): ChatMessageToolPart | null {
     const message = this.messageService.getMessage(active.messageId)
-    if (!message) return
+    if (!message) return null
     const existing = message.parts.find(
       (part): part is ChatMessageToolPart =>
         part.type === 'tool' && part.toolCallId === toolPart.toolCallId,
@@ -479,26 +566,36 @@ export class ChatStreamService {
       input: toolPart.input ?? existing?.input,
       output: toolPart.output ?? existing?.output,
       approval: toolPart.approval ?? existing?.approval,
+      approvalSubject: toolPart.approvalSubject ?? existing?.approvalSubject,
+      phase: toolPart.phase ?? existing?.phase,
     }
     mergedToolPart.display = buildToolCallDisplay(mergedToolPart)
 
     const nextParts = upsertToolPart(message.parts, mergedToolPart)
     this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
+    if (options?.emit === false) return mergedToolPart
     this.emit(active, 'chat.stream.tool', 'update', {
       toolCallId: mergedToolPart.toolCallId,
       toolName: mergedToolPart.toolName,
       status: mergedToolPart.status,
+      phase: mergedToolPart.phase,
       input: mergedToolPart.input,
       output: mergedToolPart.output,
       display: mergedToolPart.display,
       approval: mergedToolPart.approval,
+      approvalSubject: mergedToolPart.approvalSubject,
     })
+    return mergedToolPart
   }
 
-  private emitApproval(active: ActiveChatStream, approval: ChatToolApproval, inputPreview?: string): void {
+  private emitApproval(active: ActiveChatStream, approval: ChatToolApproval, part: ChatMessageToolPart, inputPreview?: string): void {
     this.emit(active, 'chat.stream.approval', 'update', {
       approval,
+      approvalSubject: part.approvalSubject,
+      display: part.display,
+      phase: part.phase,
       inputPreview,
+      status: part.status,
     })
   }
 
@@ -512,15 +609,18 @@ export class ChatStreamService {
 
     const approval = toChatToolApproval(request)
     const inputPreview = stringifyPreview(request.toolCall.arguments)
-    this.applyToolPart(active, {
+    const approvalSubject = pickApprovalSubject(request.toolCall.name, request.toolCall.arguments)
+    const part = this.applyToolPart(active, {
       type: 'tool',
       approval,
+      approvalSubject,
+      phase: 'awaiting_approval',
       input: inputPreview,
-      status: 'running',
+      status: 'done',
       toolCallId: request.toolCall.id,
       toolName: request.toolCall.name,
-    })
-    this.emitApproval(active, approval, inputPreview)
+    }, { emit: false })
+    if (part) this.emitApproval(active, approval, part, inputPreview)
 
     return new Promise((resolve, reject) => {
       const onAbort = () => {
@@ -564,15 +664,16 @@ export class ChatStreamService {
       ...pending.approval,
       status: input.approved ? 'approved' : 'rejected',
     }
-    this.applyToolPart(active, {
+    const part = this.applyToolPart(active, {
       type: 'tool',
       approval,
       output: input.approved ? undefined : (input.reason?.trim() || '已拒绝执行工具。'),
-      status: input.approved ? 'running' : 'done',
+      phase: input.approved ? 'execution_pending' : 'rejected',
+      status: 'done',
       toolCallId: pending.approval.toolCallId,
       toolName: pending.approval.toolName,
-    })
-    this.emitApproval(active, approval)
+    }, { emit: false })
+    if (part) this.emitApproval(active, approval, part)
     pending.resolve({
       approved: input.approved,
       reason: input.reason,
@@ -778,11 +879,18 @@ export class ChatStreamService {
             const parsed = readAgentToolPayload(event.payload)
             if (!parsed) return
             if (event.kind === 'agent.query.tool.start' || event.kind === 'agent.query.tool.delta') {
+              const isExecuting = parsed.state === 'execution-started'
+              const phase = parsed.state === 'approval-preparing'
+                ? 'preparing_approval'
+                : isExecuting
+                  ? 'executing'
+                  : 'preparing_tool'
               this.applyToolPart(active, {
                 type: 'tool',
                 toolCallId: parsed.toolCallId,
                 toolName: parsed.toolName,
-                status: 'running',
+                phase,
+                status: isExecuting ? 'running' : 'done',
                 input: parsed.input,
                 approval: parsed.approval,
               })
@@ -793,6 +901,7 @@ export class ChatStreamService {
                 type: 'tool',
                 toolCallId: parsed.toolCallId,
                 toolName: parsed.toolName,
+                phase: 'completed',
                 status: 'done',
                 input: parsed.input,
                 output: parsed.output,
@@ -805,6 +914,7 @@ export class ChatStreamService {
                 type: 'tool',
                 toolCallId: parsed.toolCallId,
                 toolName: parsed.toolName,
+                phase: 'failed',
                 status: 'error',
                 input: parsed.input,
                 output: parsed.errorMessage ?? 'Tool failed',

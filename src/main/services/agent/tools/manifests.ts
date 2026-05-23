@@ -12,6 +12,7 @@ import { createWikiDeleteTool } from './wikiDeleteTool'
 import { createWikiListTool } from './wikiListTool'
 import { createWikiReadTool } from './wikiReadTool'
 import { createWikiWriteTool } from './wikiWriteTool'
+import { createKnowledgeCreatePrepareTool, createNoteWritePrepareTool } from './writePrepareTools'
 import { createToolManifest, DoiyToolRegistry, type DoiyToolFactoryContext, type DoiyToolManifest } from './registry'
 
 function writeEnabled(context: DoiyToolFactoryContext): boolean {
@@ -101,12 +102,36 @@ export const doiyToolManifests: DoiyToolManifest[] = [
   }),
   createToolManifest({
     category: 'write',
-    create: (context) => maybeTool(writeEnabled(context), createNoteWriteTool),
-    description: 'Create or update notes.',
-    display: { defaultExpanded: true, title: '写入笔记', variant: 'write' },
+    create: (context) => maybeTool(writeEnabled(context), createNoteWritePrepareTool),
+    description: 'Ask user permission before preparing note write content.',
+    display: { defaultExpanded: true, title: '准备写入笔记', variant: 'write' },
     enabledByDefault: true,
     executionScope: 'main',
     humanIntervention: 'required',
+    name: 'note_write_prepare',
+    riskLevel: 'review',
+    title: '准备写入笔记',
+  }),
+  createToolManifest({
+    category: 'knowledge',
+    create: (context) => maybeTool(writeEnabled(context), createKnowledgeCreatePrepareTool),
+    description: 'Ask user permission before preparing knowledge document content.',
+    display: { defaultExpanded: true, title: '准备创建知识库文档', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'knowledge_create_prepare',
+    riskLevel: 'review',
+    title: '准备创建知识库文档',
+  }),
+  createToolManifest({
+    category: 'write',
+    create: (context) => maybeTool(writeEnabled(context), createNoteWriteTool),
+    description: 'Create or update notes with an approvalToken returned by note_write_prepare.',
+    display: { defaultExpanded: true, title: '写入笔记', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
     name: 'note_write',
     riskLevel: 'review',
     title: '写入笔记',
@@ -114,11 +139,11 @@ export const doiyToolManifests: DoiyToolManifest[] = [
   createToolManifest({
     category: 'knowledge',
     create: (context) => maybeTool(writeEnabled(context), createKnowledgeCreateTool),
-    description: 'Create a markdown document in the knowledge base.',
+    description: 'Create a markdown document in the knowledge base with an approvalToken returned by knowledge_create_prepare.',
     display: { defaultExpanded: true, title: '创建知识库文档', variant: 'write' },
     enabledByDefault: true,
     executionScope: 'main',
-    humanIntervention: 'required',
+    humanIntervention: 'never',
     name: 'knowledge_create',
     riskLevel: 'review',
     title: '创建知识库文档',

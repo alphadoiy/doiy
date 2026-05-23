@@ -2,6 +2,7 @@ import { Type } from '@mariozechner/pi-ai'
 import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
 import { createNote, updateNote } from '../../notes/NoteService'
 import { isProseMirrorDocJson } from '@/shared/editor/config'
+import { consumeWriteApproval } from './writeApprovalStore'
 
 export function createNoteWriteTool(): AgentTool {
   return {
@@ -12,9 +13,15 @@ export function createNoteWriteTool(): AgentTool {
       noteId: Type.Optional(Type.String({ description: 'Note ID to update. Omit to create a new note.' })),
       title: Type.Optional(Type.String({ description: 'Note title (required for creation).' })),
       content: Type.Optional(Type.String({ description: 'Note content in plain text or ProseMirror JSON.' })),
+      approvalToken: Type.String({ description: 'Token returned by note_write_prepare for this approved note target.' }),
     }),
     execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
-      const params = rawParams as { noteId?: string; title?: string; content?: string }
+      const params = rawParams as { noteId?: string; title?: string; content?: string; approvalToken?: string }
+      consumeWriteApproval('note_write', params.approvalToken, {
+        action: params.noteId ? 'update' : 'create',
+        noteId: params.noteId,
+        title: params.title,
+      })
 
       if (typeof params.content === 'string') {
         const trimmed = params.content.trim()

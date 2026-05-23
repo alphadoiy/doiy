@@ -203,7 +203,11 @@ export class AgentQueryEngine {
         '回答中不要编造未命中的事实；依据不足时明确说明未找到足够依据。',
         `你有以下工具可用：${toolNames.join('、')}。根据任务需要合理使用工具。`,
         hasWriteTools
-          ? '你可以使用写入工具来创建笔记、文档或执行命令，但请谨慎操作，执行前确认用户意图。'
+          ? [
+              '你可以使用写入工具来创建笔记、文档或执行命令，但请谨慎操作，执行前确认用户意图。',
+              '写入笔记或知识库文档必须分两步：第一步调用 note_write_prepare 或 knowledge_create_prepare，只提交写入/创建意图、目标标题或文件名、内容范围摘要，不要生成完整正文；用户确认后 prepare 会返回 approvalToken。',
+              '第二步再生成正文并调用 note_write 或 knowledge_create，必须使用 prepare 返回的 approvalToken，并保持目标字段与已确认内容一致。不要跳过 prepare。',
+            ].join('\n')
           : '当需要读取本地文件时，可以调用只读工具，但绝不能提出写操作。',
         '回答尽量简洁，中文输出。',
       ].join('\n')
@@ -287,7 +291,6 @@ export class AgentQueryEngine {
             const isFirstUpdate = !toolTimestamps.has(toolCallId)
             if (isFirstUpdate) toolTimestamps.set(toolCallId, event.timestamp)
             if (!isFirstUpdate || (requiresApproval(toolName) && !approvedToolCallIds.has(toolCallId))) return
-            emittedToolStarts.add(toolCallId)
             options?.onEvent?.({
               kind: 'agent.query.tool.start',
               payload: {
@@ -310,7 +313,20 @@ export class AgentQueryEngine {
             const inputPreview = stringifyPreview(payload?.arguments ?? {})
             toolInputPreviews.set(toolCallId, inputPreview)
             if (!toolTimestamps.has(toolCallId)) toolTimestamps.set(toolCallId, event.timestamp)
-            if (requiresApproval(toolName) && !approvedToolCallIds.has(toolCallId)) return
+            if (requiresApproval(toolName) && !approvedToolCallIds.has(toolCallId)) {
+              options?.onEvent?.({
+                kind: 'agent.query.tool.delta',
+                payload: {
+                  delta,
+                  inputPreview,
+                  startedAt: toolTimestamps.get(toolCallId),
+                  state: 'approval-preparing',
+                  toolCallId,
+                  toolName,
+                },
+              })
+              return
+            }
             options?.onEvent?.({
               kind: 'agent.query.tool.delta',
               payload: {
@@ -350,7 +366,7 @@ export class AgentQueryEngine {
                 payload: {
                   inputPreview,
                   startedAt: toolTimestamps.get(event.payload.id) ?? event.timestamp,
-                  state: 'input-available',
+                  state: 'execution-started',
                   toolCallId: event.payload.id,
                   toolName: event.payload.name,
                 },

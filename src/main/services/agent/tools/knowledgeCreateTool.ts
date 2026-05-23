@@ -1,6 +1,7 @@
 import { Type } from '@mariozechner/pi-ai'
 import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
 import { createDocumentFromText } from '../../knowledge'
+import { consumeWriteApproval } from './writeApprovalStore'
 
 export function createKnowledgeCreateTool(): AgentTool {
   return {
@@ -11,9 +12,14 @@ export function createKnowledgeCreateTool(): AgentTool {
       folderId: Type.String({ description: 'Folder ID to place the document in.' }),
       fileName: Type.String({ description: 'File name for the document (e.g. "research-notes.md").' }),
       content: Type.String({ description: 'Markdown content of the document.' }),
+      approvalToken: Type.String({ description: 'Token returned by knowledge_create_prepare for this approved document target.' }),
     }),
     execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
-      const params = rawParams as { folderId: string; fileName: string; content: string }
+      const params = rawParams as { folderId: string; fileName: string; content: string; approvalToken?: string }
+      consumeWriteApproval('knowledge_create', params.approvalToken, {
+        fileName: params.fileName,
+        folderId: params.folderId,
+      })
 
       const doc = createDocumentFromText(params.folderId, params.fileName, params.content)
 
