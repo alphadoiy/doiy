@@ -50,6 +50,13 @@ export function getNote(id: string): Note | null {
   return normalizeNoteForRead(note)
 }
 
+export function getNoteTitle(id: string): string | null {
+  const db = getDatabase()
+  const stmt = db.prepare('SELECT title FROM notes WHERE id = ?')
+  const row = stmt.get(id) as { title?: string } | undefined
+  return typeof row?.title === 'string' && row.title.trim() ? row.title : null
+}
+
 /**
  * Create a new note
  */

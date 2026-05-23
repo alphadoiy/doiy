@@ -73,6 +73,25 @@ function limitPreview(value: string): string {
   return `${value.slice(0, MAX_TOOL_PREVIEW_CHARS)}…`
 }
 
+const TOOL_PREVIEW_FIELDS: Record<string, readonly string[]> = {
+  knowledge_create: ['folderId', 'fileName', 'approvalToken'],
+  note_write: ['noteId', 'title', 'approvalToken'],
+}
+
+function omitLargeToolFields(toolName: string, value: unknown): unknown {
+  const fields = TOOL_PREVIEW_FIELDS[toolName]
+  if (!fields) return value
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return value
+
+  const record = value as Record<string, unknown>
+  const preview: Record<string, unknown> = {}
+  for (const key of fields) {
+    if (record[key] !== undefined) preview[key] = record[key]
+  }
+  if (typeof record.content === 'string') preview.contentLength = record.content.length
+  return preview
+}
+
 function stringifyPreview(value: unknown): string {
   if (typeof value === 'string') return limitPreview(value)
   try {
@@ -286,7 +305,7 @@ export class AgentQueryEngine {
             const toolName = typeof payload?.toolName === 'string' ? payload.toolName : undefined
             if (!toolCallId || !toolName) return
             hasToolEvent = true
-            const inputPreview = stringifyPreview(payload?.arguments ?? {})
+            const inputPreview = stringifyPreview(omitLargeToolFields(toolName, payload?.arguments ?? {}))
             toolInputPreviews.set(toolCallId, inputPreview)
             const isFirstUpdate = !toolTimestamps.has(toolCallId)
             if (isFirstUpdate) toolTimestamps.set(toolCallId, event.timestamp)
@@ -310,7 +329,7 @@ export class AgentQueryEngine {
             const delta = typeof payload?.delta === 'string' ? payload.delta : ''
             if (!toolCallId || !toolName || !delta) return
             hasToolEvent = true
-            const inputPreview = stringifyPreview(payload?.arguments ?? {})
+            const inputPreview = stringifyPreview(omitLargeToolFields(toolName, payload?.arguments ?? {}))
             toolInputPreviews.set(toolCallId, inputPreview)
             if (!toolTimestamps.has(toolCallId)) toolTimestamps.set(toolCallId, event.timestamp)
             if (requiresApproval(toolName) && !approvedToolCallIds.has(toolCallId)) {
@@ -348,7 +367,7 @@ export class AgentQueryEngine {
           case 'tool_call_started': {
             if (!isDoiyToolCall(event.payload)) return
             hasToolEvent = true
-            const inputPreview = stringifyPreview(event.payload.arguments)
+            const inputPreview = stringifyPreview(omitLargeToolFields(event.payload.name, event.payload.arguments))
             toolInputPreviews.set(event.payload.id, inputPreview)
             if (requiresApproval(event.payload.name) && !approvedToolCallIds.has(event.payload.id)) {
               if (!toolTimestamps.has(event.payload.id)) {

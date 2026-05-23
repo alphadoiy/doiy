@@ -18,6 +18,7 @@ import type {
 } from '@/shared/ipc'
 import type { DoiyApprovalRequest } from '../agent/runtime'
 import { loadChatModelSettings } from '../preferences/PreferenceService'
+import { getNoteTitle } from '../notes/NoteService'
 import { ChatMessageService } from './ChatMessageService'
 import { ChatSessionService, DEFAULT_CHAT_SESSION_TITLE } from './ChatSessionService'
 import { getLogger } from '../logging/LoggerService'
@@ -220,6 +221,26 @@ function countFromToolOutput(output: string | undefined, key: string): number | 
   return undefined
 }
 
+function pickStringFromJson(output: string | undefined, keys: string[]): string | undefined {
+  if (!output) return undefined
+  try {
+    const parsed = JSON.parse(output) as unknown
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined
+    return pickString(parsed as Record<string, unknown>, keys)
+  } catch {
+    return undefined
+  }
+}
+
+function lookupNoteTitle(noteId: string | undefined): string | undefined {
+  if (!noteId) return undefined
+  try {
+    return getNoteTitle(noteId) ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
 function toolStatusDetail(status: ChatMessageToolPart['status']): string | undefined {
   if (status === 'running') return '运行中'
   if (status === 'error') return '失败'
@@ -289,7 +310,10 @@ function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay {
   const url = pickString(input, ['url'])
   const noteId = pickString(input, ['noteId'])
   const slug = pickString(input, ['slug'])
-  const title = pickString(input, ['title', 'name'])
+  const noteTitle = lookupNoteTitle(noteId)
+  const outputTitle = pickStringFromJson(part.output, ['title', 'name', 'originalName'])
+  const subjectTitle = pickString(part.approvalSubject ?? null, ['title', 'fileName'])
+  const title = pickString(input, ['title', 'name']) ?? subjectTitle ?? noteTitle ?? outputTitle
 
   switch (toolName) {
     case 'read': {
@@ -325,15 +349,15 @@ function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay {
       return { title: `搜索知识库：${compact(pattern ?? '查询')}`, detail: status ?? (count !== undefined ? `${count} 条结果` : undefined), expandable, variant: 'search' }
     }
     case 'note_write_prepare':
-      return { title: `准备写入笔记：${compact(title ?? noteId ?? '未命名')}`, detail: status, expandable: false, variant: 'write' }
+      return { title: `准备写入笔记：${compact(title ?? noteTitle ?? noteId ?? '未命名')}`, detail: status, expandable: false, variant: 'write' }
     case 'knowledge_create_prepare':
       return { title: `准备创建知识：${compact(title ?? path ?? '文档')}`, detail: status, expandable: false, variant: 'write' }
     case 'knowledge_create':
       return { title: `创建知识：${compact(title ?? path ?? '文档')}`, detail: status, expandable: false, variant: 'write' }
     case 'note_read':
-      return { title: noteId ? `读取笔记 ${compact(noteId)}` : '列出笔记', detail: status, expandable, variant: 'read' }
+      return { title: noteId ? `读取笔记：${compact(noteTitle ?? outputTitle ?? title ?? noteId)}` : '列出笔记', detail: status, expandable, variant: 'read' }
     case 'note_write':
-      return { title: `写入笔记：${compact(title ?? noteId ?? '未命名')}`, detail: status, expandable: false, variant: 'write' }
+      return { title: `写入笔记：${compact(title ?? noteTitle ?? noteId ?? '笔记')}`, detail: status, expandable: false, variant: 'write' }
     case 'wiki_list':
       return { title: '列出 Wiki 页面', detail: status, expandable, variant: 'read' }
     case 'wiki_read':
@@ -479,6 +503,10 @@ function pickApprovalSubject(toolName: string, args: unknown): ChatToolApprovalS
     const value = input[key]
     if (typeof value === 'string' && value.trim()) subject[key] = value.trim()
     if (typeof value === 'number' || typeof value === 'boolean') subject[key] = String(value)
+  }
+  if (normalized === 'note_write_prepare' && subject.noteId && !subject.title) {
+    const noteTitle = lookupNoteTitle(subject.noteId)
+    if (noteTitle) subject.title = noteTitle
   }
   return Object.keys(subject).length > 0 ? subject : undefined
 }

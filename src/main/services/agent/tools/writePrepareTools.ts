@@ -9,27 +9,34 @@ function result(payload: Record<string, unknown>): AgentToolResult<any> {
   }
 }
 
+function textValue(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
 export function createNoteWritePrepareTool(): AgentTool {
   return {
     name: 'note_write_prepare',
     label: '准备写入笔记',
-    description: 'Request user approval before preparing note_write content. Provide only concise intent, target, and content scope. Do not include the full note body.',
+    description: 'Request user approval before preparing note_write content. Provide only concise intent, target title, and content scope. Do not include the full note body.',
     parameters: Type.Object({
       action: Type.Union([
         Type.Literal('create'),
         Type.Literal('update'),
       ], { description: 'Whether the later note_write will create or update a note.' }),
       noteId: Type.Optional(Type.String({ description: 'Target note ID for updates. Omit for new notes.' })),
-      title: Type.Optional(Type.String({ description: 'Expected note title or title change.' })),
+      title: Type.String({ description: 'Target note title. Required for creation; for updates pass the current title unless intentionally changing it.' }),
       intent: Type.String({ description: 'Concise explanation of what will be written and why.' }),
       contentScope: Type.Optional(Type.String({ description: 'Short summary of the content scope.' })),
     }),
     execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
       const params = rawParams as Record<string, unknown>
+      const action = textValue(params.action)
+      const noteId = textValue(params.noteId)
+      const title = textValue(params.title)
       const constraints = {
-        action: params.action,
-        noteId: params.noteId,
-        title: params.title,
+        action,
+        noteId,
+        ...(action === 'create' ? { title } : {}),
       }
       const approvalToken = createWriteApproval('note_write', constraints)
       return result({

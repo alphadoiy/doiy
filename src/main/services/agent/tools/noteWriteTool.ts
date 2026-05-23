@@ -4,6 +4,10 @@ import { createNote, updateNote } from '../../notes/NoteService'
 import { isProseMirrorDocJson } from '@/shared/editor/config'
 import { consumeWriteApproval } from './writeApprovalStore'
 
+function textValue(value: unknown): string | undefined {
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
 export function createNoteWriteTool(): AgentTool {
   return {
     name: 'note_write',
@@ -17,10 +21,12 @@ export function createNoteWriteTool(): AgentTool {
     }),
     execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
       const params = rawParams as { noteId?: string; title?: string; content?: string; approvalToken?: string }
+      const noteId = textValue(params.noteId)
+      const title = textValue(params.title)
       consumeWriteApproval('note_write', params.approvalToken, {
-        action: params.noteId ? 'update' : 'create',
-        noteId: params.noteId,
-        title: params.title,
+        action: noteId ? 'update' : 'create',
+        noteId,
+        ...(noteId ? {} : { title }),
       })
 
       if (typeof params.content === 'string') {
@@ -30,21 +36,21 @@ export function createNoteWriteTool(): AgentTool {
         }
       }
 
-      if (params.noteId) {
-        const updated = updateNote(params.noteId, {
-          title: params.title,
+      if (noteId) {
+        const updated = updateNote(noteId, {
+          title,
           content: params.content,
         })
-        if (!updated) throw new Error(`Note not found: ${params.noteId}`)
+        if (!updated) throw new Error(`Note not found: ${noteId}`)
 
         const result = { action: 'updated', id: updated.id, title: updated.title }
         return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result }
       }
 
-      if (!params.title) throw new Error('title is required to create a note.')
+      if (!title) throw new Error('title is required to create a note.')
 
       const note = createNote({
-        title: params.title,
+        title,
         content: params.content,
       })
 

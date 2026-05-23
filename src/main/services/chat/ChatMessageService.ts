@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto'
 import type { ChatMessage, ChatMessagePart, ChatMessageRole, ChatMessageStatus } from '@/shared/ipc'
 import { getDatabase } from '../database'
 import { getLogger } from '../logging/LoggerService'
+import { getNoteTitle } from '../notes/NoteService'
 
 type ChatMessageRow = {
   id: string
@@ -18,10 +19,57 @@ type ChatMessageRow = {
 
 const logger = getLogger('chat.message')
 
+function parseToolInput(input?: string): Record<string, unknown> | null {
+  if (!input) return null
+  try {
+    const parsed = JSON.parse(input) as unknown
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? parsed as Record<string, unknown>
+      : null
+  } catch {
+    return null
+  }
+}
+
+function pickString(input: Record<string, unknown> | null, key: string): string | undefined {
+  const value = input?.[key]
+  return typeof value === 'string' && value.trim() ? value.trim() : undefined
+}
+
+function lookupNoteTitle(noteId: string | undefined): string | undefined {
+  if (!noteId) return undefined
+  try {
+    return getNoteTitle(noteId) ?? undefined
+  } catch {
+    return undefined
+  }
+}
+
+function normalizeToolPartForRead(part: ChatMessagePart): ChatMessagePart {
+  if (part.type !== 'tool' || part.toolName !== 'note_read') return part
+  const input = parseToolInput(part.input)
+  const noteId = pickString(input, 'noteId')
+  const title = lookupNoteTitle(noteId)
+  if (!noteId || !title) return part
+  const currentTitle = part.display?.title ?? ''
+  if (currentTitle && currentTitle !== `读取笔记 ${noteId}` && currentTitle !== `读取笔记：${noteId}`) {
+    return part
+  }
+  return {
+    ...part,
+    display: {
+      ...part.display,
+      title: `读取笔记：${title}`,
+    },
+  }
+}
+
 function parseParts(partsJson: string): ChatMessagePart[] {
   try {
     const parsed = JSON.parse(partsJson)
-    return Array.isArray(parsed) ? (parsed as ChatMessagePart[]) : []
+    return Array.isArray(parsed)
+      ? (parsed as ChatMessagePart[]).map(normalizeToolPartForRead)
+      : []
   } catch (error) {
     logger.warn({
       error: error instanceof Error ? error.message : String(error),

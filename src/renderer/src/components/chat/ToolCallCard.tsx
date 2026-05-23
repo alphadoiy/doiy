@@ -127,7 +127,7 @@ function getPrepareRows(part: ChatMessageToolPart, toolName?: string | null): Ar
   const contentScope = textValue(input.contentScope)
 
   if (title) rows.push({ label: '标题', value: title })
-  if (noteId) rows.push({ label: '笔记', value: noteId })
+  if (noteId && !title) rows.push({ label: '笔记', value: noteId })
   if (fileName) rows.push({ label: '文件', value: fileName })
   if (folderId) rows.push({ label: '目录', value: folderId })
   if (contentScope) rows.push({ label: '范围', value: contentScope })
@@ -199,11 +199,6 @@ function ApprovalPreview({ part }: { part: ChatMessageToolPart }) {
   const prepareRows = getPrepareRows(part, toolName)
   const isPrepareApproval = toolName === 'note_write_prepare' || toolName === 'knowledge_create_prepare'
   const isPending = approval?.status === 'pending'
-  const statusText = approval?.status === 'approved'
-    ? '已授权'
-    : approval?.status === 'rejected'
-      ? '已拒绝'
-      : '等待确认'
   const approveLabel = isPrepareApproval ? '确认并继续' : '执行'
 
   const handleApprove = async () => {
@@ -228,16 +223,15 @@ function ApprovalPreview({ part }: { part: ChatMessageToolPart }) {
 
   return (
     <div className="text-[12px] text-(--on-surface-variant)">
-      <div className="mb-1.5 flex items-center gap-2 font-medium text-(--on-surface)">
-        <span className="min-w-0 flex-1">{isPrepareApproval ? '确认准备内容' : '确认执行'}</span>
-        <span className="rounded border border-(--chat-tool-border) px-1.5 py-0.5 text-[11px] font-normal text-(--outline-variant)">{statusText}</span>
+      <div className="mb-2 flex items-center gap-2 font-medium text-(--on-surface)">
+        <span className="min-w-0 flex-1 text-[13px]">{isPrepareApproval ? '确认准备内容' : '确认执行'}</span>
       </div>
       {!isPrepareApproval && <div className="text-[12px] text-(--on-surface-variant)">工具：{toolLabel}</div>}
-      <div className="mt-1 leading-5 text-(--outline-variant)">{approvalReason}</div>
+      <div className="mt-1 leading-5 text-(--on-surface-variant)">{approvalReason}</div>
       {prepareRows.length > 0 && (
-        <div className="mt-2 space-y-1 rounded border border-(--chat-tool-border) bg-(--surface) px-2.5 py-2">
+        <div className="mt-3 divide-y divide-(--chat-tool-border) rounded-md border border-(--chat-tool-border) bg-(--chat-tool-bg)">
           {prepareRows.map((row) => (
-            <div key={row.label} className="grid grid-cols-[44px_1fr] gap-2 text-[11px] leading-5">
+            <div key={row.label} className="grid grid-cols-[56px_1fr] gap-3 px-3 py-2 text-[12px] leading-5">
               <span className="text-(--outline-variant)">{row.label}</span>
               <span className="min-w-0 break-words text-(--on-surface-variant)">{row.value}</span>
             </div>
@@ -245,7 +239,7 @@ function ApprovalPreview({ part }: { part: ChatMessageToolPart }) {
         </div>
       )}
       {isPending && approval && (
-        <div className="mt-3 flex items-center justify-end gap-1.5 border-t border-(--chat-tool-border) pt-2">
+        <div className="mt-4 flex items-center justify-end gap-2 border-t border-(--chat-tool-border) pt-3">
           <button
             type="button"
             onClick={handleReject}
@@ -388,7 +382,7 @@ export function ToolCallCard({ part, initialExpanded = false, shinyTitle = false
             className="grid overflow-hidden"
           >
             <div className="min-h-0 overflow-hidden">
-              <div className={`space-y-2 border-t border-(--chat-tool-border) px-3 py-2 ${isApprovalGate ? 'bg-(--chat-approval-bg)' : ''}`}>
+              <div className={`space-y-2 border-t border-(--chat-tool-border) px-3 py-3 ${isApprovalGate ? 'bg-(--chat-approval-bg)' : ''}`}>
                 {isPlan && <PlanPreview part={part} />}
                 <ApprovalPreview part={part} />
                 {!isApprovalGate && part.input && (
