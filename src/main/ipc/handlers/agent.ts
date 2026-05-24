@@ -1,5 +1,4 @@
 import type { IpcMain, WebContents } from 'electron'
-import { BrowserWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
 import type { AgentStreamEvent, IpcError, StartAgentQueryStreamInput } from '@/shared/ipc'
 import { IPC_CHANNELS } from '../channels'

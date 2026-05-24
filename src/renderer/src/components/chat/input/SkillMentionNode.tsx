@@ -42,7 +42,7 @@ type SkillMentionProps = {
   label: string
 }
 
-function SkillMention({ identifier, label }: SkillMentionProps) {
+function skillMentionElement({ identifier, label }: SkillMentionProps) {
   return (
     <span
       className="chat-input-skill-mention"
@@ -154,7 +154,7 @@ export class SkillMentionNode extends DecoratorNode<ReactNode> {
   }
 
   decorate(_editor: LexicalEditor): ReactNode {
-    return <SkillMention identifier={this.__identifier} label={this.__label} />
+    return skillMentionElement({ identifier: this.__identifier, label: this.__label })
   }
 }
 

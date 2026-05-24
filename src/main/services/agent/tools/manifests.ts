@@ -10,7 +10,7 @@ import { createNoteWriteTool } from './noteWriteTool'
 import { createReadTool } from './readTool'
 import { createRgTool } from './rgTool'
 import { createShellKillTool, createShellOutputTool, createShellTool } from './shellTool'
-import { createSkillActivateTool, createSkillCreateTool, createSkillImportZipTool, createSkillReadResourceTool } from './skillTools'
+import { createSkillActivateTool, createSkillCreateTool, createSkillImportZipTool, createSkillReadResourceTool, createSkillSearchTool } from './skillTools'
 import { createWebFetchTool } from './webFetchTool'
 import { createWikiDeleteTool } from './wikiDeleteTool'
 import { createWikiListTool } from './wikiListTool'
@@ -143,6 +143,18 @@ export const doiyToolManifests: DoiyToolManifest[] = [
     name: 'skill_activate',
     riskLevel: 'safe',
     title: '激活 Skill',
+  }),
+  createToolManifest({
+    category: 'skill',
+    create: (context) => maybeTool(skillToolsEnabled(context), createSkillSearchTool),
+    description: 'Search enabled Doiy skills and return compact metadata for lazy activation.',
+    display: { title: '搜索 Skill', variant: 'search' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'skill_search',
+    riskLevel: 'safe',
+    title: '搜索 Skill',
   }),
   createToolManifest({
     category: 'skill',

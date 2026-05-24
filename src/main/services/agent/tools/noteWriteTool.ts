@@ -19,7 +19,7 @@ export function createNoteWriteTool(): AgentTool {
       content: Type.Optional(Type.String({ description: 'Note content in plain text or ProseMirror JSON.' })),
       approvalToken: Type.String({ description: 'Token returned by note_write_prepare for this approved note target.' }),
     }),
-    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
       const params = rawParams as { noteId?: string; title?: string; content?: string; approvalToken?: string }
       const noteId = textValue(params.noteId)
       const title = textValue(params.title)

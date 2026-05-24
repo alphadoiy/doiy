@@ -15,7 +15,7 @@ export function createReadTool(roots: string[]): AgentTool {
       startLine: Type.Optional(Type.Number({ minimum: 1 })),
       endLine: Type.Optional(Type.Number({ minimum: 1 })),
     }),
-    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
       const params = rawParams as { path: string; startLine?: number; endLine?: number }
       const resolved = normalizePath(params.path)
       if (!isPathWithinRoots(resolved, roots)) throw new Error('Path is outside workspace.')

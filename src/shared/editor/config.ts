@@ -309,7 +309,7 @@ const notesMarkdownSerializer = new MarkdownSerializer(
       state.closeBlock(node)
     },
     table(state, node) {
-      node.forEach((row, _offset, i) => {
+      node.forEach((row) => {
         const cells: string[] = []
         let isHeader = false
         row.forEach((cell) => {
@@ -404,7 +404,11 @@ export function pmJsonToMarkdown(pmJson: string): string {
     const parsedDoc = parsePmDocJson(pmJson)
     return notesMarkdownSerializer.serialize(parsedDoc)
   } catch (error) {
-    throw new Error(`ProseMirror to Markdown conversion failed: ${error instanceof Error ? error.message : String(error)}`)
+    const wrapped = new Error(`ProseMirror to Markdown conversion failed: ${error instanceof Error ? error.message : String(error)}`) as Error & {
+      cause?: unknown
+    }
+    wrapped.cause = error
+    throw wrapped
   }
 }
 

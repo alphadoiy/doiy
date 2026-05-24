@@ -31,12 +31,9 @@ interface ThumbnailDocumentRow {
 }
 
 let thumbnailsPath: string | null = null
-let processingQueue: string[] = []
+const processingQueue: string[] = []
 const queuedDocumentIds = new Set<string>()
 let isProcessing = false
-
-// CJK font family name used in canvas ctx.font strings
-let cjkFont = 'sans-serif'
 
 function registerCJKFonts(): void {
   // @napi-rs/canvas uses Skia which has no built-in CJK fallback.
@@ -54,14 +51,6 @@ function registerCJKFonts(): void {
     if (fs.existsSync(fontPath) && !GlobalFonts.has(alias)) {
       GlobalFonts.registerFromPath(fontPath, alias)
     }
-  }
-
-  // Pick the first successfully registered font as our CJK stack
-  const registered = ['STHeiti', 'STHeitiLight', 'HiraginoSansGB', 'NotoSansCJK']
-    .find((name) => GlobalFonts.has(name))
-
-  if (registered) {
-    cjkFont = registered
   }
 }
 

@@ -2,7 +2,7 @@ import { Type } from '@mariozechner/pi-ai'
 import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
 import { createWriteApproval } from './writeApprovalStore'
 
-function result(payload: Record<string, unknown>): AgentToolResult<any> {
+function result(payload: Record<string, unknown>): AgentToolResult<unknown> {
   return {
     content: [{ type: 'text', text: JSON.stringify(payload) }],
     details: payload,
@@ -28,7 +28,7 @@ export function createNoteWritePrepareTool(): AgentTool {
       intent: Type.String({ description: 'Concise explanation of what will be written and why.' }),
       contentScope: Type.Optional(Type.String({ description: 'Short summary of the content scope.' })),
     }),
-    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
       const params = rawParams as Record<string, unknown>
       const action = textValue(params.action)
       const noteId = textValue(params.noteId)
@@ -61,7 +61,7 @@ export function createKnowledgeCreatePrepareTool(): AgentTool {
       intent: Type.String({ description: 'Concise explanation of what document will be created and why.' }),
       contentScope: Type.Optional(Type.String({ description: 'Short summary of the document scope.' })),
     }),
-    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
       const params = rawParams as Record<string, unknown>
       const constraints = {
         fileName: params.fileName,

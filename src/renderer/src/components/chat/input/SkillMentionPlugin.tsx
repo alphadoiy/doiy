@@ -46,7 +46,7 @@ export default function SkillMentionPlugin({
   onMentionStateChange,
   onSubmit,
   onTextChange,
-  skills,
+  skills: _skills,
 }: SkillMentionPluginProps) {
   const [editor] = useLexicalComposerContext()
 

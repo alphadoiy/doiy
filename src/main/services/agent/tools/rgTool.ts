@@ -20,7 +20,7 @@ export function createRgTool(roots: string[]): AgentTool {
       maxResults: Type.Optional(Type.Number({ minimum: 1, maximum: 500 })),
       caseInsensitive: Type.Optional(Type.Boolean()),
     }),
-    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
       const params = rawParams as { pattern: string; rootPath?: string; maxResults?: number; caseInsensitive?: boolean }
       const root = normalizePath(params.rootPath ?? process.cwd())
       if (!isPathWithinRoots(root, roots)) throw new Error('rootPath is outside workspace.')

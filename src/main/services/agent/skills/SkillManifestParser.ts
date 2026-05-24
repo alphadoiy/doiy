@@ -68,7 +68,11 @@ export function parseSkillManifest(input: {
       const parsed = JSON.parse(input.manifestJson) as Partial<AgentSkillManifest>
       if (parsed && typeof parsed === 'object') explicit = parsed
     } catch (error) {
-      throw new Error(`Invalid skill.json: ${error instanceof Error ? error.message : String(error)}`)
+      const wrapped = new Error(`Invalid skill.json: ${error instanceof Error ? error.message : String(error)}`) as Error & {
+        cause?: unknown
+      }
+      wrapped.cause = error
+      throw wrapped
     }
   }
 

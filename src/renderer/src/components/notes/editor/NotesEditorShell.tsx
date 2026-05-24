@@ -8,7 +8,7 @@ import { keymap } from 'prosemirror-keymap'
 import type { Node as ProseMirrorNode } from 'prosemirror-model'
 import { notesSchema, parseNoteContent } from '@/shared/editor/config'
 import type { AnchorPayloadV1 } from '@/shared/ipc'
-import { selectThreadsForCurrentNote, useAnnotationsStore, useAiEditStore, type AiSuggestion } from '@/renderer/src/store'
+import { selectThreadsForCurrentNote, useAnnotationsStore, useAiEditStore } from '@/renderer/src/store'
 import { getLogger } from '@/renderer/src/lib/logger'
 import { useEditorView } from './hooks/useEditorView'
 import { createPlaceholderPlugin } from './plugins/placeholderPlugin'
@@ -275,7 +275,7 @@ export function NotesEditorShell({
   }, [editorState, view])
 
   // Load/replace document content
-  const [editorErrorState, setEditorError] = [editorError, useCallback((err: string | null) => {
+  const setEditorError = useCallback((err: string | null) => {
     if (err) {
       editableRef.current = false
     } else {
@@ -283,7 +283,7 @@ export function NotesEditorShell({
     }
     // Force editable update on view
     view?.setProps({ editable: () => editableRef.current })
-  }, [view])]
+  }, [view])
 
   useEffect(() => {
     if (!view) return
@@ -503,7 +503,7 @@ export function NotesEditorShell({
     if (!view || aiEditResolution === 'none') return
 
     if (aiEditResolution === 'accepted') {
-      let tr = view.state.tr.setMeta(aiDiffPluginKey, EMPTY_AI_DIFF_PAYLOAD).setMeta('addToHistory', false)
+      const tr = view.state.tr.setMeta(aiDiffPluginKey, EMPTY_AI_DIFF_PAYLOAD).setMeta('addToHistory', false)
       view.dispatch(tr)
 
       editableRef.current = true
@@ -532,7 +532,7 @@ export function NotesEditorShell({
     const parsed = parseNoteContent(initialContent)
     if (!parsed.ok) return parsed.error.message
     return null
-  }, [view, initialContent, editorState, isAiSuggestionPreviewing])
+  }, [view, initialContent, isAiSuggestionPreviewing])
 
   const contextValue = useMemo(() => ({
     view,

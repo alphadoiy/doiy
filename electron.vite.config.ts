@@ -2,6 +2,7 @@ import { defineConfig, externalizeDepsPlugin } from "electron-vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
+import type { PluginOption } from "vite";
 
 export default defineConfig({
   main: {
@@ -48,7 +49,7 @@ export default defineConfig({
   renderer: {
     root: "src/renderer",
     publicDir: "../../public",
-    plugins: [tailwindcss() as any, react()],
+    plugins: [tailwindcss() as unknown as PluginOption, react()],
     resolve: {
       dedupe: ["react", "react-dom"],
       alias: {

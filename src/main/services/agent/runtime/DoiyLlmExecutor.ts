@@ -2,6 +2,7 @@ import {
   streamSimple,
   type AssistantMessage,
   type AssistantMessageEvent,
+  type Api,
   type Message,
   type Model,
   type SimpleStreamOptions,
@@ -11,7 +12,7 @@ import type { AgentTool } from '@mariozechner/pi-agent-core'
 import type { DoiyAgentEvent, DoiyAgentState, DoiyInstructionExecutor } from './types'
 
 export interface DoiyLlmExecutorOptions {
-  model: Model<any>
+  model: Model<Api>
   apiKey?: string
   systemPrompt?: string
   tools: AgentTool[]
@@ -91,6 +92,7 @@ export function createDoiyLlmExecutor(options: DoiyLlmExecutorOptions): DoiyInst
     const events: DoiyAgentEvent[] = []
     let fullText = ''
     let finalMessage: AssistantMessage | null = null
+    const streamedToolCalls = new Map<string, ToolCall>()
 
     for await (const streamEvent of stream) {
       fullText = appendDelta(fullText, streamEvent)
@@ -102,6 +104,7 @@ export function createDoiyLlmExecutor(options: DoiyLlmExecutorOptions): DoiyInst
       if (streamEvent.type === 'toolcall_start') {
         const toolCall = partialToolCall(streamEvent)
         if (toolCall) {
+          streamedToolCalls.set(toolCall.id, toolCall)
           pushEvent(events, state, 'tool_call_detected', {
             arguments: toolCall.arguments,
             source: 'llm',
@@ -114,6 +117,7 @@ export function createDoiyLlmExecutor(options: DoiyLlmExecutorOptions): DoiyInst
       if (streamEvent.type === 'toolcall_delta') {
         const toolCall = partialToolCall(streamEvent)
         if (toolCall) {
+          streamedToolCalls.set(toolCall.id, toolCall)
           pushEvent(events, state, 'tool_call_delta', {
             arguments: toolCall.arguments,
             delta: streamEvent.delta,
@@ -125,6 +129,7 @@ export function createDoiyLlmExecutor(options: DoiyLlmExecutorOptions): DoiyInst
       }
 
       if (streamEvent.type === 'toolcall_end') {
+        streamedToolCalls.set(streamEvent.toolCall.id, streamEvent.toolCall)
         pushEvent(events, state, 'tool_call_detected', {
           toolCallId: streamEvent.toolCall.id,
           toolName: streamEvent.toolCall.name,
@@ -164,6 +169,7 @@ export function createDoiyLlmExecutor(options: DoiyLlmExecutorOptions): DoiyInst
     pushEvent(events, nextState, 'llm_completed', {
       content,
       finishReason: finalMessage.stopReason,
+      streamedToolCalls: streamedToolCalls.size,
       toolCalls,
       usage: finalMessage.usage,
     })
@@ -178,6 +184,7 @@ export function createDoiyLlmExecutor(options: DoiyLlmExecutorOptions): DoiyInst
         payload: {
           content,
           finishReason: finalMessage.stopReason,
+          streamedToolCalls: streamedToolCalls.size,
           toolCalls,
           usage: finalMessage.usage,
         },

@@ -103,6 +103,7 @@ export default function NoteViewer({ content, citationFocus, onCitationFocusCons
     citationFocus?.startOffset,
     citationFocus?.endOffset,
     citationFocus?.offsetScope,
+    citationFocus,
     onCitationFocusConsumed,
   ])
 

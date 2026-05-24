@@ -74,3 +74,15 @@ export interface AgentSkillActivation {
   skill: AgentSkillDetail
   hasResources: boolean
 }
+
+export interface AgentSkillSearchResult {
+  id: string
+  identifier: string
+  name: string
+  description: string
+  source: AgentSkillSource
+  resources: AgentSkillResourceMeta[]
+  score: number
+  updatedAt: number
+  accessedAt?: number | null
+}

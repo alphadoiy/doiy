@@ -74,6 +74,7 @@ export default function MarkdownViewer({ content, citationFocus, onCitationFocus
     citationFocus?.startOffset,
     citationFocus?.endOffset,
     citationFocus?.offsetScope,
+    citationFocus,
     onCitationFocusConsumed,
   ]);
 

@@ -220,6 +220,7 @@ export default function PdfViewer({ content, citationFocus, onCitationFocusConsu
     citationFocus?.startOffset,
     citationFocus?.endOffset,
     citationFocus?.offsetScope,
+    citationFocus,
     numPages,
     onCitationFocusConsumed,
   ]);

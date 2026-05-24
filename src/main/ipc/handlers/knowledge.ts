@@ -2,7 +2,6 @@ import type { IpcMain } from 'electron'
 import { IPC_CHANNELS } from '../channels'
 import { fail, ok } from '../response'
 import {
-  getAllFolders,
   getAllFoldersWithStats,
   getFolderTree,
   createFolder,

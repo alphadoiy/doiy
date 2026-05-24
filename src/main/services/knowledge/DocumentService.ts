@@ -25,7 +25,7 @@ interface DocumentRow {
   created_at: number
   updated_at: number
   thumbnail_path?: string | null
-  thumbnail_status?: string
+  thumbnail_status?: Document['thumbnailStatus']
 }
 
 // ── Queries ───────────────────────────────────────────────────────────────────
@@ -63,7 +63,7 @@ function rowToDocument(row: DocumentRow): Document {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     thumbnailPath: row.thumbnail_path,
-    thumbnailStatus: row.thumbnail_status as any
+    thumbnailStatus: row.thumbnail_status
   }
 }
 

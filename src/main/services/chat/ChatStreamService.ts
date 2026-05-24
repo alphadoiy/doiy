@@ -140,6 +140,7 @@ const READ_ONLY_TOOL_DISPLAY = new Set([
   'memory_search',
   'memory_get',
   'note_read',
+  'skill_search',
   'shell_output',
   'wiki_list',
   'wiki_read',
@@ -366,6 +367,8 @@ function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay {
       return { title: `读取记忆：${compact(id ?? '条目')}`, detail: status, expandable, variant: 'read' }
     case 'skill_activate':
       return { title: `激活 Skill：${compact(pickString(input, ['name']) ?? 'Skill')}`, detail: status, expandable, variant: 'generic' }
+    case 'skill_search':
+      return { title: `搜索 Skill：${compact(pattern ?? pickString(input, ['query']) ?? '查询')}`, detail: status, expandable, variant: 'search' }
     case 'skill_read_resource':
       return { title: `读取 Skill 参考：${compact(path ?? 'reference')}`, detail: status, expandable, variant: 'read' }
     case 'skill_create':
@@ -457,6 +460,8 @@ function approvalToolLabel(toolName: string): string {
       return '读取记忆'
     case 'memory_write':
       return '写入记忆'
+    case 'skill_search':
+      return '搜索 Skill'
     case 'skill_create':
       return '安装 Skill'
     case 'skill_import_zip':
@@ -535,9 +540,19 @@ function toChatToolApproval(request: DoiyApprovalRequest): ChatToolApproval {
 
 function pickApprovalSubject(toolName: string, args: unknown): ChatToolApprovalSubject | undefined {
   const normalized = normalizeToolName(toolName)
-  if (normalized !== 'note_write_prepare' && normalized !== 'knowledge_create_prepare') return undefined
   if (!args || typeof args !== 'object' || Array.isArray(args)) return undefined
   const input = args as Record<string, unknown>
+  if (normalized === 'shell') {
+    const subject: ChatToolApprovalSubject = {}
+    for (const key of ['command', 'cwd', 'runInBackground', 'timeoutMs'] as const) {
+      const value = input[key]
+      if (typeof value === 'string' && value.trim()) subject[key] = value.trim()
+      if (typeof value === 'number' || typeof value === 'boolean') subject[key] = String(value)
+    }
+    return Object.keys(subject).length > 0 ? subject : undefined
+  }
+
+  if (normalized !== 'note_write_prepare' && normalized !== 'knowledge_create_prepare') return undefined
   const subject: ChatToolApprovalSubject = {}
   for (const key of ['action', 'contentScope', 'fileName', 'folderId', 'intent', 'noteId', 'title'] as const) {
     const value = input[key]

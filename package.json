@@ -12,6 +12,7 @@
     "ai-edit:eval": "tsx evals/ai-edit/src/runner.ts",
     "ai-edit:eval:guards": "tsx evals/ai-edit/src/tool-guards.ts",
     "ai-edit:eval:typecheck": "tsc --noEmit -p evals/ai-edit/tsconfig.json",
+    "lint": "eslint .",
     "typecheck": "tsc --noEmit",
     "start": "electron-vite preview",
     "ui:dev": "ladle serve --host 127.0.0.1",
@@ -68,6 +69,7 @@
   },
   "devDependencies": {
     "@electron/rebuild": "^4.0.3",
+    "@eslint/js": "^10.0.1",
     "@ladle/react": "^5.1.1",
     "@tailwindcss/vite": "^4.2.2",
     "@types/adm-zip": "^0.5.8",
@@ -80,10 +82,15 @@
     "@vitejs/plugin-react": "^5.0.4",
     "electron": "^37.10.3",
     "electron-vite": "^3.1.0",
+    "eslint": "^10.4.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "eslint-plugin-react-refresh": "^0.5.2",
+    "globals": "^17.6.0",
     "rimraf": "^6.0.1",
     "tailwindcss": "^4.2.2",
     "tsx": "^4.21.0",
     "typescript": "^5.9.2",
+    "typescript-eslint": "^8.59.4",
     "vite": "^6.0.0"
   },
   "pnpm": {

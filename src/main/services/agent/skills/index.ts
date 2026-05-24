@@ -7,6 +7,7 @@ export {
   listSkills,
   openSkillZipDialogAndImport,
   readResource,
+  searchSkills,
   updateSkill,
 } from './SkillService'
 export { ensureBuiltinSkills } from './BuiltinSkills'

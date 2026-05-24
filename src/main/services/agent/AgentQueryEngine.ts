@@ -10,7 +10,8 @@ import type { HybridSearchService } from '../retrieval/HybridSearchService'
 import { getWikiRecallService } from '../wiki'
 import { resolveModelConfig } from './PiModelResolver'
 import { buildAgentTools, createDefaultToolRegistry } from './tools'
-import { getSkill, listSkills } from './skills'
+import { listSkills, searchSkills } from './skills'
+import type { AgentSkill, AgentSkillSearchResult } from './skills'
 import {
   createDoiyQueryRuntime,
   DoiyAgentRuntime,
@@ -26,6 +27,9 @@ import type { AgentCitation, AgentQueryRequest, AgentQueryResult } from './types
 const MAX_CITATIONS = 5
 const MAX_AGENT_LOG_CHARS = 4000
 const MAX_TOOL_PREVIEW_CHARS = 1600
+const MAX_SKILL_INDEX_ITEMS = 20
+const MAX_SKILL_INDEX_CHARS = 5000
+const MAX_SKILL_SEARCH_QUERY_CHARS = 1200
 
 type AgentQueryStreamEvent = {
   [K in AgentStreamEventKind]: {
@@ -79,6 +83,8 @@ function limitPreview(value: string): string {
 const TOOL_PREVIEW_FIELDS: Record<string, readonly string[]> = {
   knowledge_create: ['folderId', 'fileName', 'approvalToken'],
   note_write: ['noteId', 'title', 'approvalToken'],
+  skill_create: ['name', 'identifier', 'workspaceId'],
+  skill_import_zip: ['zipPath', 'workspaceId'],
 }
 
 function omitLargeToolFields(toolName: string, value: unknown): unknown {
@@ -123,43 +129,82 @@ function escapeXml(value: string): string {
     .replace(/"/g, '&quot;')
 }
 
-function formatAvailableSkills(): string | null {
-  const skills = listSkills().filter((skill) => skill.enabled)
-  if (skills.length === 0) return null
-  const lines = [
-    '<available_skills>',
-    ...skills.map((skill) =>
-      `  <skill identifier="${escapeXml(skill.identifier)}" name="${escapeXml(skill.name)}" description="${escapeXml(skill.description)}" />`,
-    ),
-    '</available_skills>',
-  ]
-  return [
-    '以下是可用 Skill。Skill 是可复用工作流说明；当用户任务匹配某个 Skill 且其全文未被显式提供时，先调用 skill_activate 获取完整说明，再按说明执行。',
-    '若用户要求创建、改进、安装、导入或验证 Skill，优先激活 skill-creator；若用户要求从 ClawHub 搜索、安装或同步 Skill，优先激活 clawhub。',
-    lines.join('\n'),
-  ].join('\n')
+function buildSkillSearchQuery(question: string, messages: ModelMessageInput[]): string {
+  const recentMessages = messages
+    .slice(-4)
+    .map((message) => `${message.role}: ${message.content}`)
+    .join('\n')
+  return limitPreview([question, recentMessages].filter(Boolean).join('\n')).slice(0, MAX_SKILL_SEARCH_QUERY_CHARS)
 }
 
-function formatSelectedSkills(skillIds?: string[]): string | null {
-  if (!skillIds || skillIds.length === 0) return null
-  const selected = skillIds
-    .map((id) => getSkill(id))
-    .filter((skill): skill is NonNullable<ReturnType<typeof getSkill>> => Boolean(skill))
-  if (selected.length === 0) return null
+function selectedSkillRefs(skillIds?: string[]): AgentSkill[] {
+  if (!skillIds || skillIds.length === 0) return []
+  const selectedIds = new Set(skillIds)
+  return listSkills().filter((skill) => selectedIds.has(skill.id) || selectedIds.has(skill.identifier) || selectedIds.has(skill.name))
+}
+
+function skillIndexLine(
+  skill: Pick<AgentSkillSearchResult, 'description' | 'id' | 'identifier' | 'name' | 'resources' | 'source'>,
+  selected: boolean,
+): string {
+  return [
+    `  <skill identifier="${escapeXml(skill.identifier)}"`,
+    ` name="${escapeXml(skill.name)}"`,
+    ` id="${escapeXml(skill.id)}"`,
+    ` source="${escapeXml(skill.source)}"`,
+    ` selected="${selected ? 'true' : 'false'}"`,
+    ` hasResources="${skill.resources.length > 0 ? 'true' : 'false'}">`,
+    escapeXml(skill.description),
+    '</skill>',
+  ].join('')
+}
+
+function formatSkillDiscoveryContext(input: {
+  question: string
+  modelMessages: ModelMessageInput[]
+  selectedSkillIds?: string[]
+}): string | null {
+  const enabledCount = listSkills().filter((skill) => skill.enabled).length
+  if (enabledCount === 0) return null
+
+  const selected = selectedSkillRefs(input.selectedSkillIds).filter((skill) => skill.enabled)
+  const selectedIdentifiers = new Set(selected.map((skill) => skill.identifier))
+  const query = buildSkillSearchQuery(input.question, input.modelMessages)
+  const discovered = searchSkills({
+    limit: MAX_SKILL_INDEX_ITEMS,
+    query,
+  })
+  const maxItems = Math.max(MAX_SKILL_INDEX_ITEMS, selected.length)
+  const ordered: Array<Pick<AgentSkillSearchResult, 'description' | 'id' | 'identifier' | 'name' | 'resources' | 'source'>> = [
+    ...selected,
+    ...discovered.filter((skill) => !selectedIdentifiers.has(skill.identifier)),
+  ].slice(0, maxItems)
+
   const lines = [
-    '用户已为本次请求显式选择以下 Skill。其完整说明已经加载，不要再为这些 Skill 调用 skill_activate，直接遵循内容。',
-    '<selected_skills>',
+    '## Skill Discovery',
+    'Skill 采用按需加载：这里仅提供轻量索引，不包含完整 SKILL.md。任务明确匹配某个 Skill 时，先调用 skill_activate 获取完整说明，再按说明执行。',
+    '若用户显式选择了 Skill，必须先调用 skill_activate 激活这些 selected=true 的 Skill；不要把下方描述当作完整指令。',
+    '若索引里没有合适项，先调用 skill_search 检索，再对最相关结果调用 skill_activate。',
+    '若用户要求创建、改进、安装、导入或验证 Skill，优先激活 skill-creator；若用户要求从 ClawHub 搜索、安装或同步 Skill，优先激活 clawhub。',
+    `<available_skills total="${enabledCount}" shown="${ordered.length}" truncated="${enabledCount > ordered.length ? 'true' : 'false'}">`,
   ]
-  for (const skill of selected) {
-    lines.push(`  <skill identifier="${escapeXml(skill.identifier)}" name="${escapeXml(skill.name)}">`)
-    lines.push(skill.content)
-    if (skill.resources.length > 0) {
-      lines.push('可用 references：')
-      for (const resource of skill.resources) lines.push(`- ${resource.path}`)
+
+  let truncatedByBudget = false
+  for (const skill of ordered) {
+    const line = skillIndexLine(skill, selectedIdentifiers.has(skill.identifier))
+    const nextLength = [...lines, line, '</available_skills>'].join('\n').length
+    const isSelected = selectedIdentifiers.has(skill.identifier)
+    if (!isSelected && nextLength > MAX_SKILL_INDEX_CHARS) {
+      lines.push('  <truncated reason="skill_index_budget_exceeded" />')
+      truncatedByBudget = true
+      break
     }
-    lines.push('  </skill>')
+    lines.push(line)
   }
-  lines.push('</selected_skills>')
+  if (!truncatedByBudget && enabledCount > ordered.length) {
+    lines.push('  <truncated reason="skill_index_item_limit_exceeded" />')
+  }
+  lines.push('</available_skills>')
   return lines.join('\n')
 }
 
@@ -280,8 +325,11 @@ export class AgentQueryEngine {
         return Boolean(manifest && manifest.humanIntervention !== 'never')
       }
       const hasWriteTools = toolNames.some((n) => n === 'note_write' || n === 'shell' || n === 'knowledge_create')
-      const availableSkillContext = formatAvailableSkills()
-      const selectedSkillContext = formatSelectedSkills(request.selectedSkillIds)
+      const skillDiscoveryContext = formatSkillDiscoveryContext({
+        modelMessages: contextMessages,
+        question,
+        selectedSkillIds: request.selectedSkillIds,
+      })
       const activeContext = [
         knowledgeContext
           ? ['## 知识库引用', '以下内容来自知识库检索，若使用其中事实必须保持可追溯：', knowledgeContext].join('\n')
@@ -301,8 +349,7 @@ export class AgentQueryEngine {
         toolNames.includes('skill_create') || toolNames.includes('skill_import_zip')
           ? '当用户要求安装、创建、导入或保存 Skill 时，必须使用 skill_create 或 skill_import_zip；不要用 note_write 或 knowledge_create 代替 Skill 安装。'
           : null,
-        availableSkillContext,
-        selectedSkillContext,
+        skillDiscoveryContext,
         hasWriteTools
           ? [
               '你可以使用写入工具来创建笔记、文档或执行命令，但请谨慎操作，执行前确认用户意图。',
@@ -371,6 +418,7 @@ export class AgentQueryEngine {
       const toolTimestamps = new Map<string, number>()
       const toolInputPreviews = new Map<string, string>()
       const emittedToolStarts = new Set<string>()
+      const approvalPreparingToolCalls = new Map<string, { toolName: string; inputPreview: string }>()
       let hasToolEvent = false
 
       const emitRuntimeEvent = (event: DoiyAgentEvent): void => {
@@ -417,6 +465,7 @@ export class AgentQueryEngine {
             toolInputPreviews.set(toolCallId, inputPreview)
             if (!toolTimestamps.has(toolCallId)) toolTimestamps.set(toolCallId, event.timestamp)
             if (requiresApproval(toolName) && !approvedToolCallIds.has(toolCallId)) {
+              approvalPreparingToolCalls.set(toolCallId, { inputPreview, toolName })
               options?.onEvent?.({
                 kind: 'agent.query.tool.delta',
                 payload: {
@@ -446,6 +495,29 @@ export class AgentQueryEngine {
           case 'llm_completed': {
             const payload = asRecord(event.payload)
             finalText = typeof payload?.content === 'string' ? payload.content.trim() : ''
+            const toolCalls = Array.isArray(payload?.toolCalls) ? payload.toolCalls : []
+            const finalToolCallIds = new Set(
+              toolCalls
+                .map((toolCall) => asRecord(toolCall)?.id)
+                .filter((id): id is string => typeof id === 'string'),
+            )
+            const missingApprovalToolCalls = Array.from(approvalPreparingToolCalls.entries())
+              .filter(([toolCallId]) => !finalToolCallIds.has(toolCallId))
+              .map(([toolCallId, item]) => ({
+                inputPreview: item.inputPreview,
+                toolCallId,
+                toolName: item.toolName,
+              }))
+            if (missingApprovalToolCalls.length > 0) {
+              this.logger.warn({
+                finishReason: payload?.finishReason,
+                missingApprovalToolCalls,
+                runId,
+                streamedToolCalls: payload?.streamedToolCalls,
+                toolCallCount: toolCalls.length,
+              }, 'approval tool calls were streamed but missing from final assistant message')
+            }
+            approvalPreparingToolCalls.clear()
             break
           }
           case 'tool_call_started': {
@@ -459,6 +531,7 @@ export class AgentQueryEngine {
               }
               break
             }
+            approvalPreparingToolCalls.delete(event.payload.id)
             if (!emittedToolStarts.has(event.payload.id)) {
               if (!toolTimestamps.has(event.payload.id)) {
                 toolTimestamps.set(event.payload.id, event.timestamp)
@@ -486,6 +559,7 @@ export class AgentQueryEngine {
           case 'tool_call_completed': {
             if (!isDoiyToolResult(event.payload)) return
             hasToolEvent = true
+            approvalPreparingToolCalls.delete(event.payload.toolCallId)
             const startedAt = toolTimestamps.get(event.payload.toolCallId)
             const inputPreview = toolInputPreviews.get(event.payload.toolCallId) ?? ''
             const finishedAt = event.timestamp
@@ -532,7 +606,10 @@ export class AgentQueryEngine {
             const payload = asRecord(event.payload)
             const toolCall = isDoiyToolCall(payload?.toolCall) ? payload.toolCall : null
             hasToolEvent = true
-            if (toolCall && !toolTimestamps.has(toolCall.id)) toolTimestamps.set(toolCall.id, event.timestamp)
+            if (toolCall) {
+              approvalPreparingToolCalls.delete(toolCall.id)
+              if (!toolTimestamps.has(toolCall.id)) toolTimestamps.set(toolCall.id, event.timestamp)
+            }
             break
           }
           case 'plan_created': {

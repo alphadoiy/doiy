@@ -17,6 +17,7 @@ import { useKnowledgeQueryStore } from "./useKnowledgeQueryStore";
 import { useChatStore } from "./useChatStore";
 import { createDocumentFromNoteAndRefresh } from "./knowledgeDocumentActions";
 import { getLogger } from "../lib/logger";
+import type { FolderSessionEvent } from "./folderSessionMachine";
 
 const logger = getLogger("knowledge.actions");
 
@@ -31,7 +32,7 @@ interface KnowledgeActions {
   readWikiFile: (slug: string) => Promise<{ file: WikiFileEntry; content: string } | null>;
   saveWikiFile: (slug: string, content: string) => Promise<WikiFileEntry | null>;
 
-  bindFolderSessionSend: (send: ((event: any) => void) | null) => void;
+  bindFolderSessionSend: (send: ((event: FolderSessionEvent) => void) | null) => void;
   navigateTo: (folderId: string, pushHistory?: boolean) => void;
   goBack: () => void;
   goForward: () => void;
@@ -85,7 +86,7 @@ interface KnowledgeActions {
   submitQuery: (text: string) => void;
 }
 
-let folderSessionSend: ((event: any) => void) | null = null;
+let folderSessionSend: ((event: FolderSessionEvent) => void) | null = null;
 const trackedWikiCleanupJobs = new Map<string, { sourceId: string; sourceName: string }>();
 let cleanupWikiStatusListener: (() => void) | null = null;
 

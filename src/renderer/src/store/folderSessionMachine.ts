@@ -27,7 +27,7 @@ interface FolderSessionContext {
   pendingDocumentIds: Set<string>;
 }
 
-type FolderSessionEvent =
+export type FolderSessionEvent =
   | { type: "BOOT" }
   | { type: "NAVIGATE"; folderId: string; direction?: "push" | "replace" }
   | { type: "GO_BACK" }

@@ -146,7 +146,7 @@ export function createAiDiffPlugin(): Plugin<AiDiffPluginState> {
   return new Plugin<AiDiffPluginState>({
     key: aiDiffPluginKey,
     state: {
-      init(_config, state) {
+      init(_config, _state) {
         return {
           payload: EMPTY_AI_DIFF_PAYLOAD,
           decorations: DecorationSet.empty,

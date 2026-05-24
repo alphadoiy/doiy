@@ -745,11 +745,15 @@ export type ChatToolApproval = {
 
 export type ChatToolApprovalSubject = {
   action?: string
+  command?: string
   contentScope?: string
+  cwd?: string
   fileName?: string
   folderId?: string
   intent?: string
   noteId?: string
+  runInBackground?: string
+  timeoutMs?: string
   title?: string
 }
 

@@ -191,7 +191,6 @@ function AiEditDiffDebugger() {
     docJson: markdownToDocJson(scenario.markdown),
   })), [])
   const originalDoc = useMemo(() => notesSchema.nodeFromJSON(originalDocJson), [originalDocJson])
-  const modifiedDoc = useMemo(() => notesSchema.nodeFromJSON(modifiedDocJson), [modifiedDocJson])
 
   const { hostRef, view } = useMiniEditor(originalDoc)
 
@@ -331,7 +330,7 @@ function AiEditDiffDebugger() {
 
     host.addEventListener(AI_SUGGESTION_ACTION_EVENT, handler)
     return () => host.removeEventListener(AI_SUGGESTION_ACTION_EVENT, handler)
-  }, [resolveSuggestion])
+  }, [hostRef, resolveSuggestion])
 
   // ── Accept all / reject all (for bar buttons) ──
   useEffect(() => {

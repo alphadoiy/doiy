@@ -13,6 +13,7 @@ import type {
   AgentSkill,
   AgentSkillActivation,
   AgentSkillDetail,
+  AgentSkillSearchResult,
   CreateAgentSkillInput,
   ImportAgentSkillZipInput,
   ImportAgentSkillZipResult,
@@ -33,8 +34,64 @@ function withContent(skill: AgentSkill): AgentSkillDetail {
   }
 }
 
+function tokenize(value: string): string[] {
+  return value
+    .toLowerCase()
+    .split(/[^a-z0-9\u4e00-\u9fff]+/g)
+    .map((item) => item.trim())
+    .filter((item) => item.length > 1)
+}
+
+function scoreSkill(skill: AgentSkill, query: string): number {
+  const normalizedQuery = query.trim().toLowerCase()
+  if (!normalizedQuery) return skill.accessedAt ? 0.2 : 0.1
+  const haystack = `${skill.identifier}\n${skill.name}\n${skill.description}`.toLowerCase()
+  let score = 0
+  if (skill.identifier.toLowerCase() === normalizedQuery) score += 12
+  if (skill.name.toLowerCase() === normalizedQuery) score += 10
+  if (skill.identifier.toLowerCase().includes(normalizedQuery)) score += 6
+  if (skill.name.toLowerCase().includes(normalizedQuery)) score += 5
+  if (skill.description.toLowerCase().includes(normalizedQuery)) score += 3
+  for (const token of tokenize(normalizedQuery)) {
+    if (skill.identifier.toLowerCase().includes(token)) score += 4
+    if (skill.name.toLowerCase().includes(token)) score += 3
+    if (skill.description.toLowerCase().includes(token)) score += 1
+    if (haystack.includes(token)) score += 0.25
+  }
+  if (skill.accessedAt) score += 0.15
+  return score
+}
+
+function toSearchResult(skill: AgentSkill, score: number): AgentSkillSearchResult {
+  return {
+    accessedAt: skill.accessedAt,
+    description: skill.description,
+    id: skill.id,
+    identifier: skill.identifier,
+    name: skill.name,
+    resources: skill.resources,
+    score,
+    source: skill.source,
+    updatedAt: skill.updatedAt,
+  }
+}
+
 export function listSkills(workspaceId?: string): AgentSkill[] {
   return repository.list(workspaceOrDefault(workspaceId))
+}
+
+export function searchSkills(input: {
+  query: string
+  limit?: number
+  workspaceId?: string
+}): AgentSkillSearchResult[] {
+  const limit = Math.max(1, Math.min(Math.floor(input.limit ?? 12), 50))
+  return listSkills(input.workspaceId)
+    .filter((skill) => skill.enabled)
+    .map((skill) => toSearchResult(skill, scoreSkill(skill, input.query)))
+    .filter((skill) => input.query.trim() ? skill.score > 0 : true)
+    .sort((a, b) => b.score - a.score || b.updatedAt - a.updatedAt || a.name.localeCompare(b.name))
+    .slice(0, limit)
 }
 
 export function getSkill(id: string): AgentSkillDetail | null {

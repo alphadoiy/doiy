@@ -1,4 +1,4 @@
-import type { Model } from '@mariozechner/pi-ai'
+import type { Api, Model } from '@mariozechner/pi-ai'
 import type { AgentTool } from '@mariozechner/pi-agent-core'
 import type { HybridSearchService } from '../../retrieval/HybridSearchService'
 import { createDefaultToolRegistry } from '../tools'
@@ -13,7 +13,7 @@ export interface CreateDoiyQueryRuntimeOptions {
   roots: string[]
   messages?: unknown[]
   tools: AgentTool[]
-  model: Model<any>
+  model: Model<Api>
   apiKey?: string
   systemPrompt?: string
   maxSteps?: number

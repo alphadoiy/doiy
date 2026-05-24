@@ -321,7 +321,7 @@ function StreamingMarkdown({
     () => streamingRenderEngine.getRuntime((partKey ?? '__anonymous__:markdown:0') as StreamPartKey),
     [partKey],
   )
-  const streamAnimateState = useMemo<StreamAnimateState>(() => ({ births: [] }), [partKey])
+  const streamAnimateState = useMemo<StreamAnimateState>(() => ({ births: [] }), [])
   const snapshot = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot, runtime.getSnapshot)
 
   useEffect(() => {

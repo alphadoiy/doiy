@@ -10,7 +10,7 @@ export function createWebFetchTool(): AgentTool {
       url: Type.String({ description: 'HTTP or HTTPS URL' }),
       maxChars: Type.Optional(Type.Number({ minimum: 500, maximum: 20000 })),
     }),
-    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
       const params = rawParams as { url: string; maxChars?: number }
       const url = new URL(params.url)
       if (url.protocol !== 'https:' && url.protocol !== 'http:') {

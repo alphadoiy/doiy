@@ -10,7 +10,7 @@ export function createNoteReadTool(): AgentTool {
     parameters: Type.Object({
       noteId: Type.Optional(Type.String({ description: 'Note ID to read. Omit to list all notes.' })),
     }),
-    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
       const params = rawParams as { noteId?: string }
 
       if (params.noteId) {

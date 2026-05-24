@@ -102,6 +102,9 @@ function getApprovalReason(part: ChatMessageToolPart, toolName?: string | null, 
   if (toolName === 'knowledge_create') {
     return '将在知识库中创建一个文档。执行前需要你确认。'
   }
+  if (toolName === 'shell') {
+    return '将执行本地 shell 命令。请确认命令、工作目录和运行方式后再执行。'
+  }
   return fallbackReason || part.output || '该工具会修改本地数据，执行前需要你确认。'
 }
 
@@ -133,6 +136,36 @@ function getPrepareRows(part: ChatMessageToolPart, toolName?: string | null): Ar
   if (contentScope) rows.push({ label: '范围', value: contentScope })
 
   return rows
+}
+
+function getShellRows(part: ChatMessageToolPart): Array<{ label: string; value: string; mono?: boolean }> {
+  const input = parseJsonObject(part.input)
+  const subject = part.approvalSubject
+  const command = textValue(subject?.command) ?? textValue(input?.command)
+  const cwd = textValue(subject?.cwd) ?? textValue(input?.cwd)
+  const runInBackground = textValue(subject?.runInBackground) ?? textValue(input?.runInBackground)
+  const timeoutMs = textValue(subject?.timeoutMs) ?? textValue(input?.timeoutMs)
+  const rows: Array<{ label: string; value: string; mono?: boolean }> = []
+
+  if (command) rows.push({ label: '命令', value: command, mono: true })
+  if (cwd) rows.push({ label: '目录', value: cwd, mono: true })
+  if (runInBackground) rows.push({ label: '后台', value: runInBackground === 'true' ? '是' : '否' })
+  if (timeoutMs) rows.push({ label: '超时', value: `${timeoutMs} ms` })
+  return rows
+}
+
+function DetailRows({ rows }: { rows: Array<{ label: string; value: string; mono?: boolean }> }) {
+  if (rows.length === 0) return null
+  return (
+    <div className="mt-3 divide-y divide-(--chat-tool-border) rounded-md border border-(--chat-tool-border) bg-(--chat-tool-bg)">
+      {rows.map((row) => (
+        <div key={row.label} className="grid grid-cols-[56px_1fr] gap-3 px-3 py-2 text-[12px] leading-5">
+          <span className="text-(--outline-variant)">{row.label}</span>
+          <span className={`min-w-0 break-words text-(--on-surface-variant) ${row.mono ? 'font-mono text-[11px]' : ''}`}>{row.value}</span>
+        </div>
+      ))}
+    </div>
+  )
 }
 
 function PlanPreview({ part }: { part: ChatMessageToolPart }) {
@@ -197,6 +230,7 @@ function ApprovalPreview({ part }: { part: ChatMessageToolPart }) {
   const toolLabel = getApprovalToolLabel(toolName)
   const approvalReason = getApprovalReason(part, toolName, reason)
   const prepareRows = getPrepareRows(part, toolName)
+  const shellRows = toolName === 'shell' ? getShellRows(part) : []
   const isPrepareApproval = toolName === 'note_write_prepare' || toolName === 'knowledge_create_prepare'
   const isPending = approval?.status === 'pending'
   const approveLabel = isPrepareApproval ? '确认并继续' : '执行'
@@ -228,16 +262,8 @@ function ApprovalPreview({ part }: { part: ChatMessageToolPart }) {
       </div>
       {!isPrepareApproval && <div className="text-[12px] text-(--on-surface-variant)">工具：{toolLabel}</div>}
       <div className="mt-1 leading-5 text-(--on-surface-variant)">{approvalReason}</div>
-      {prepareRows.length > 0 && (
-        <div className="mt-3 divide-y divide-(--chat-tool-border) rounded-md border border-(--chat-tool-border) bg-(--chat-tool-bg)">
-          {prepareRows.map((row) => (
-            <div key={row.label} className="grid grid-cols-[56px_1fr] gap-3 px-3 py-2 text-[12px] leading-5">
-              <span className="text-(--outline-variant)">{row.label}</span>
-              <span className="min-w-0 break-words text-(--on-surface-variant)">{row.value}</span>
-            </div>
-          ))}
-        </div>
-      )}
+      <DetailRows rows={prepareRows} />
+      <DetailRows rows={shellRows} />
       {isPending && approval && (
         <div className="mt-4 flex items-center justify-end gap-2 border-t border-(--chat-tool-border) pt-3">
           <button

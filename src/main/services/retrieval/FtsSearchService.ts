@@ -5,7 +5,7 @@ import { RetrievalRepository } from './RetrievalRepository'
 function buildFtsQuery(question: string): string {
   const normalized = question
     .replace(/["'`]/g, ' ')
-    .replace(/[()\[\]{}:;!?.,，。！？；：、]+/g, ' ')
+    .replace(/[()[\]{}:;!?.,，。！？；：、]+/g, ' ')
     .trim()
 
   if (!normalized) return ''

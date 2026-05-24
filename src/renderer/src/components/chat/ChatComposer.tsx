@@ -120,7 +120,6 @@ export default function ChatComposer({
   autoFocus = true,
 }: ChatComposerProps) {
   const [draft, setDraft] = useState('')
-  const [replaceTextRequest, setReplaceTextRequest] = useState<{ id: number; text: string } | undefined>()
   const [replaceRangeRequest, setReplaceRangeRequest] = useState<{ id: number; from: number; to: number; text: string } | undefined>()
   const [insertTextRequest, setInsertTextRequest] = useState<{ id: number; text: string } | undefined>()
   const skills = useAgentSkillsStore((s) => s.skills)
@@ -253,7 +252,6 @@ export default function ChatComposer({
         autoFocus={autoFocus}
         onSubmit={handleSubmit}
         onTextChange={handleTextChange}
-        replaceTextRequest={replaceTextRequest}
         replaceRangeRequest={replaceRangeRequest}
         insertTextRequest={insertTextRequest}
         mentionTokens={mentionTokens}

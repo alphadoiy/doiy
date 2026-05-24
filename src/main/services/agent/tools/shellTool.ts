@@ -41,7 +41,7 @@ export function createShellTool(roots: string[], operationId?: string, manager =
       runInBackground: Type.Optional(Type.Boolean({ description: 'Start the command in the background and return a shellId for shell_output/shell_kill.' })),
       timeoutMs: Type.Optional(Type.Number({ description: 'Foreground command timeout in milliseconds. Defaults to 30000 and is capped.' })),
     }),
-    execute: async (_toolCallId, rawParams, signal?): Promise<AgentToolResult<any>> => {
+    execute: async (_toolCallId, rawParams, signal?): Promise<AgentToolResult<unknown>> => {
       const params = rawParams as { command: string; cwd?: string; runInBackground?: boolean; timeoutMs?: number }
       const result = await manager.run(params, signal)
       return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result }
@@ -58,7 +58,7 @@ export function createShellOutputTool(roots: string[], operationId?: string, man
       shellId: Type.String({ description: 'Shell ID returned by a background shell call.' }),
       filter: Type.Optional(Type.String({ description: 'Optional regular expression used to filter output lines.' })),
     }),
-    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
       const params = rawParams as { shellId: string; filter?: string }
       const result = manager.getOutput(params.shellId, params.filter)
       return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result }
@@ -74,7 +74,7 @@ export function createShellKillTool(roots: string[], operationId?: string, manag
     parameters: Type.Object({
       shellId: Type.String({ description: 'Shell ID returned by a background shell call.' }),
     }),
-    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
       const params = rawParams as { shellId: string }
       const result = manager.kill(params.shellId)
       return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result }

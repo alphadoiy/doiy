@@ -48,7 +48,7 @@ export function createGlobTool(roots: string[]): AgentTool {
       rootPath: Type.Optional(Type.String()),
       maxResults: Type.Optional(Type.Number({ minimum: 1, maximum: 500 })),
     }),
-    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
       const params = rawParams as { pattern: string; rootPath?: string; maxResults?: number }
       const root = normalizePath(params.rootPath ?? process.cwd())
       if (!isPathWithinRoots(root, roots)) throw new Error('rootPath is outside workspace.')

@@ -14,7 +14,7 @@ export function createKnowledgeCreateTool(): AgentTool {
       content: Type.String({ description: 'Markdown content of the document.' }),
       approvalToken: Type.String({ description: 'Token returned by knowledge_create_prepare for this approved document target.' }),
     }),
-    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<unknown>> => {
       const params = rawParams as { folderId: string; fileName: string; content: string; approvalToken?: string }
       consumeWriteApproval('knowledge_create', params.approvalToken, {
         fileName: params.fileName,

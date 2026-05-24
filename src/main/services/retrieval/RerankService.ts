@@ -1,6 +1,6 @@
 import { Agent } from '@mariozechner/pi-agent-core'
 import type { AgentMessage } from '@mariozechner/pi-agent-core'
-import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as PiUserMessage } from '@mariozechner/pi-ai'
+import type { Message, UserMessage as PiUserMessage } from '@mariozechner/pi-ai'
 import type { App } from 'electron'
 import { resolveModelConfig } from '../agent/PiModelResolver'
 import { getLogger } from '../logging/LoggerService'
