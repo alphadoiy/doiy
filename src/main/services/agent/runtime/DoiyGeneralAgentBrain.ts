@@ -128,7 +128,8 @@ export class DoiyGeneralAgentBrain implements DoiyAgentBrain {
         for (const toolCall of toolCalls) {
           const manifest = this.options.toolRegistry.get(toolCall.name)
           if (!manifest || !this.activeToolNames.has(toolCall.name)) {
-            throw new Error(`DOIY_TOOL_NOT_AVAILABLE: Tool is not active in this runtime: ${toolCall.name}`)
+            safeToolCalls.push(toolCall)
+            continue
           }
 
           if (manifest.humanIntervention !== 'never') {

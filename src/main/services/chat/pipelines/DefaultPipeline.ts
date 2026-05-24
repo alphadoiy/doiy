@@ -9,13 +9,13 @@ export class DefaultPipeline implements ChatPipeline {
     const modelMessages = buildPipelineModelMessages(ctx.contextMessages)
 
     const result = await this.queryEngine.execute(
-      { question: ctx.question, mode: 'global' },
+      { question: ctx.question, mode: 'global', selectedSkillIds: ctx.selectedSkillIds },
       ctx.runId,
       {
         abortSignal: ctx.abortSignal,
         skipKnowledgeRetrieval: true,
         modelId: ctx.modelId,
-        enableWriteTools: true,
+        enableWriteTools: Boolean(ctx.onApprovalRequired),
         onApprovalRequired: ctx.onApprovalRequired,
         modelMessages,
         onEvent: ctx.onEvent,

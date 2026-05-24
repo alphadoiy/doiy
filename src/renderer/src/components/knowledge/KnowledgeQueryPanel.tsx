@@ -279,10 +279,10 @@ export default function KnowledgeQueryPanel() {
               <button
                 type="button"
                 data-rich-input-submit="true"
-                className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full bg-[var(--kb-accent)] text-white transition-[transform,opacity] duration-100 hover:opacity-[0.85] active:scale-[0.92]"
+                className="inline-flex h-[32px] w-[32px] items-center justify-center rounded-full border border-[color-mix(in_oklch,var(--surface),transparent_62%)] bg-[var(--on-surface)] text-[var(--surface)] shadow-[0_2px_10px_rgba(0,0,0,0.18),0_0_0_1px_color-mix(in_oklch,var(--on-surface),transparent_82%)] transition-[transform,box-shadow,opacity] duration-150 hover:opacity-95 hover:shadow-[0_4px_14px_rgba(0,0,0,0.22),0_0_0_1px_color-mix(in_oklch,var(--on-surface),transparent_72%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-focus)] active:scale-[0.94]"
                 aria-label="发送问题"
               >
-                <Send size={14} />
+                <Send size={15} strokeWidth={2.2} />
               </button>
             )}
           />

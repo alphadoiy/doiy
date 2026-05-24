@@ -113,6 +113,81 @@ function runMigrations(database: Database.Database): void {
   if (userVersion < 15) {
     migrateToV15(database)
   }
+
+  if (userVersion < 16) {
+    migrateToV16(database)
+  }
+
+  if (userVersion < 17) {
+    migrateToV17(database)
+  }
+}
+
+function migrateToV17(database: Database.Database): void {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS memory_items (
+      id TEXT PRIMARY KEY,
+      layer TEXT NOT NULL,
+      title TEXT NOT NULL,
+      body TEXT NOT NULL,
+      tags_json TEXT NOT NULL DEFAULT '[]',
+      source TEXT NOT NULL DEFAULT 'agent',
+      source_run_id TEXT,
+      confidence REAL NOT NULL DEFAULT 0.7,
+      status TEXT NOT NULL DEFAULT 'active',
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      accessed_at INTEGER
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_memory_items_layer_status
+      ON memory_items(layer, status, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_memory_items_source_run
+      ON memory_items(source_run_id);
+
+    CREATE VIRTUAL TABLE IF NOT EXISTS memory_items_fts
+      USING fts5(
+        id UNINDEXED,
+        title,
+        body,
+        tags,
+        tokenize = 'unicode61'
+      );
+  `)
+
+  database.pragma('user_version = 17')
+}
+
+function migrateToV16(database: Database.Database): void {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS agent_skills (
+      id TEXT PRIMARY KEY,
+      workspace_id TEXT NOT NULL,
+      identifier TEXT NOT NULL,
+      name TEXT NOT NULL,
+      description TEXT NOT NULL,
+      source TEXT NOT NULL,
+      storage_path TEXT NOT NULL,
+      manifest_json TEXT NOT NULL DEFAULT '{}',
+      content_path TEXT NOT NULL,
+      resources_json TEXT NOT NULL DEFAULT '[]',
+      source_zip_path TEXT,
+      zip_hash TEXT,
+      enabled INTEGER NOT NULL DEFAULT 1,
+      created_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      accessed_at INTEGER
+    );
+
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_skills_workspace_identifier
+      ON agent_skills(workspace_id, identifier);
+    CREATE INDEX IF NOT EXISTS idx_agent_skills_workspace_updated
+      ON agent_skills(workspace_id, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_agent_skills_zip_hash
+      ON agent_skills(zip_hash);
+  `)
+
+  database.pragma('user_version = 16')
 }
 
 function migrateToV15(database: Database.Database): void {

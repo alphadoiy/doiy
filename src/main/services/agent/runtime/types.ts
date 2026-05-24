@@ -29,6 +29,7 @@ export type DoiyToolCategory =
   | 'wiki'
   | 'note'
   | 'knowledge'
+  | 'skill'
   | 'plan'
   | 'memory'
 

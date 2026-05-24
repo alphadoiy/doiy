@@ -1,55 +1,83 @@
-import { execFile } from 'node:child_process'
 import { Type } from '@mariozechner/pi-ai'
 import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
+import { ShellProcessManager } from './shellProcessManager'
 
-const MAX_OUTPUT_CHARS = 8000
-const TIMEOUT_MS = 30_000
+const managers = new Map<string, ShellProcessManager>()
+const MANAGER_RETENTION_MS = 20 * 60_000
 
-export function createShellTool(roots: string[]): AgentTool {
+function managerKey(roots: string[], operationId?: string): string {
+  return `${operationId ?? 'global'}\n${roots.join('\n')}`
+}
+
+function getShellProcessManager(roots: string[], operationId?: string): ShellProcessManager {
+  const key = managerKey(roots, operationId)
+  const existing = managers.get(key)
+  if (existing) return existing
+  const manager = new ShellProcessManager(roots)
+  managers.set(key, manager)
+  scheduleManagerCleanup(key, manager)
+  return manager
+}
+
+function scheduleManagerCleanup(key: string, manager: ShellProcessManager): void {
+  const cleanupTimer = setTimeout(() => {
+    if (manager.isIdle()) {
+      managers.delete(key)
+      return
+    }
+    scheduleManagerCleanup(key, manager)
+  }, MANAGER_RETENTION_MS)
+  cleanupTimer.unref?.()
+}
+
+export function createShellTool(roots: string[], operationId?: string, manager = getShellProcessManager(roots, operationId)): AgentTool {
   return {
     name: 'shell',
     label: '执行命令',
-    description: 'Execute a shell command in the workspace directory. Use for running scripts, git operations, or inspecting system state. Commands that take longer than 30 seconds will be killed.',
+    description: 'Execute a shell command in the workspace directory. Use for running scripts, git operations, or inspecting system state. Supports foreground commands and background commands that return a shellId for later polling.',
     parameters: Type.Object({
       command: Type.String({ description: 'Shell command to execute.' }),
       cwd: Type.Optional(Type.String({ description: 'Working directory (defaults to workspace root).' })),
+      runInBackground: Type.Optional(Type.Boolean({ description: 'Start the command in the background and return a shellId for shell_output/shell_kill.' })),
+      timeoutMs: Type.Optional(Type.Number({ description: 'Foreground command timeout in milliseconds. Defaults to 30000 and is capped.' })),
     }),
     execute: async (_toolCallId, rawParams, signal?): Promise<AgentToolResult<any>> => {
-      const params = rawParams as { command: string; cwd?: string }
-      const workDir = params.cwd || roots[0] || process.cwd()
+      const params = rawParams as { command: string; cwd?: string; runInBackground?: boolean; timeoutMs?: number }
+      const result = await manager.run(params, signal)
+      return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result }
+    },
+  }
+}
 
-      return new Promise((resolve, reject) => {
-        const shell = process.platform === 'win32' ? 'cmd' : '/bin/sh'
-        const shellArgs = process.platform === 'win32' ? ['/c', params.command] : ['-c', params.command]
+export function createShellOutputTool(roots: string[], operationId?: string, manager = getShellProcessManager(roots, operationId)): AgentTool {
+  return {
+    name: 'shell_output',
+    label: '读取命令输出',
+    description: 'Read incremental stdout/stderr from a background shell command started by shell with runInBackground.',
+    parameters: Type.Object({
+      shellId: Type.String({ description: 'Shell ID returned by a background shell call.' }),
+      filter: Type.Optional(Type.String({ description: 'Optional regular expression used to filter output lines.' })),
+    }),
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
+      const params = rawParams as { shellId: string; filter?: string }
+      const result = manager.getOutput(params.shellId, params.filter)
+      return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result }
+    },
+  }
+}
 
-        const child = execFile(shell, shellArgs, {
-          cwd: workDir,
-          timeout: TIMEOUT_MS,
-          maxBuffer: 1024 * 1024,
-          env: { ...process.env, LANG: 'en_US.UTF-8' },
-        }, (error, stdout, stderr) => {
-          const output = (stdout || '').slice(0, MAX_OUTPUT_CHARS)
-          const errorOutput = (stderr || '').slice(0, MAX_OUTPUT_CHARS)
-          const exitCode = error?.code ?? (error ? 1 : 0)
-
-          const result = {
-            command: params.command,
-            exitCode,
-            stdout: output,
-            stderr: errorOutput,
-          }
-
-          if (error && !stdout && !stderr) {
-            reject(new Error(`Command failed: ${error.message}`))
-          } else {
-            resolve({ content: [{ type: 'text', text: JSON.stringify(result) }], details: result })
-          }
-        })
-
-        if (signal) {
-          signal.addEventListener('abort', () => child.kill(), { once: true })
-        }
-      })
+export function createShellKillTool(roots: string[], operationId?: string, manager = getShellProcessManager(roots, operationId)): AgentTool {
+  return {
+    name: 'shell_kill',
+    label: '终止命令',
+    description: 'Kill a background shell command started by shell with runInBackground.',
+    parameters: Type.Object({
+      shellId: Type.String({ description: 'Shell ID returned by a background shell call.' }),
+    }),
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
+      const params = rawParams as { shellId: string }
+      const result = manager.kill(params.shellId)
+      return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result }
     },
   }
 }

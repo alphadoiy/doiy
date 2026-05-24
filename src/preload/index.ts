@@ -7,6 +7,11 @@ import type {
   AgentQueryRequest,
   AgentQueryResponseResult,
   AgentScheduledTaskFiredPayload,
+  AgentSkillDeleteResult,
+  AgentSkillImportZipResult,
+  AgentSkillListResult,
+  AgentSkillResourceReadResult,
+  AgentSkillResult,
   AgentStreamEvent,
   AgentTaskLogAppendedPayload,
   AgentTaskStatusChangedPayload,
@@ -33,6 +38,7 @@ import type {
   ChatToolApprovalDecisionInput,
   ChatToolApprovalDecisionResult,
   CreateAnnotationFromSelectionInput,
+  CreateAgentSkillInput,
   CreateChatSessionInput,
   CreateChatSessionResult,
   CreateNoteInput,
@@ -52,6 +58,7 @@ import type {
   FolderListResult,
   FolderResult,
   IpcResponse,
+  ImportAgentSkillZipInput,
   ListAgentJobsInput,
   ListChatMessagesInput,
   ListChatMessagesResult,
@@ -87,6 +94,7 @@ import type {
   ThumbnailRegenerateResult,
   TwitterImportPrepareResult,
   UpdateAnnotationStatusInput,
+  UpdateAgentSkillInput,
   UpdateChatModelSettingsInput,
   UpdateEmbeddingSettingsInput,
   UpdateNoteInput,
@@ -326,6 +334,26 @@ const api: WorkbenchApi = {
     ipcRenderer.on(IPC_CHANNELS.agentQueryStreamEvent, handler)
     return () => ipcRenderer.removeListener(IPC_CHANNELS.agentQueryStreamEvent, handler)
   },
+
+  // Agent Skills API
+  listAgentSkills: (workspaceId?: string): Promise<IpcResponse<AgentSkillListResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentSkillsList, { workspaceId }),
+  getAgentSkill: (id: string): Promise<IpcResponse<AgentSkillResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentSkillsGet, { id }),
+  createAgentSkill: (input: CreateAgentSkillInput): Promise<IpcResponse<AgentSkillResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentSkillsCreate, input),
+  updateAgentSkill: (input: UpdateAgentSkillInput): Promise<IpcResponse<AgentSkillResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentSkillsUpdate, input),
+  deleteAgentSkill: (id: string): Promise<IpcResponse<AgentSkillDeleteResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentSkillsDelete, { id }),
+  importAgentSkillZip: (input?: ImportAgentSkillZipInput): Promise<IpcResponse<AgentSkillImportZipResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentSkillsImportZip, input),
+  readAgentSkillResource: (
+    idOrIdentifier: string,
+    path: string,
+    workspaceId?: string
+  ): Promise<IpcResponse<AgentSkillResourceReadResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentSkillsReadResource, { idOrIdentifier, path, workspaceId }),
 
   // Runtime API
   getRuntimeStatus: (): Promise<IpcResponse<RuntimeStatusListResult>> =>

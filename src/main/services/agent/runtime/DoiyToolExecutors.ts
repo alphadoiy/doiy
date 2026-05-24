@@ -67,6 +67,11 @@ function isAgentToolResult(value: unknown): value is AgentToolResult<unknown> {
   )
 }
 
+function toolResultSucceeded(result: AgentToolResult<unknown>): boolean {
+  const details = result.details
+  return !(details && typeof details === 'object' && (details as { success?: unknown }).success === false)
+}
+
 function toDoiyToolResult(
   toolCall: DoiyToolCall,
   ok: boolean,
@@ -153,13 +158,25 @@ export function createDoiyToolExecutors(options: DoiyToolExecutorsOptions): Pick
         },
       )
       pushEvent(events, state, 'tool_call_completed', result)
-      throw new Error(`${result.error?.code}: ${result.error?.message}`)
+      return {
+        events,
+        result,
+      }
     }
 
     try {
       const args = normalizeToolArguments(tool, toolCall)
       const rawResult = await tool.execute(toolCall.id, args as never, options.abortSignal)
-      const result = toDoiyToolResult(toolCall, true, rawResult)
+      const ok = toolResultSucceeded(rawResult)
+      const result = toDoiyToolResult(
+        toolCall,
+        ok,
+        rawResult,
+        ok ? undefined : {
+          code: 'DOIY_TOOL_EXECUTION_FAILED',
+          message: String((rawResult.details as { error?: unknown } | undefined)?.error ?? 'Tool returned an unsuccessful result.'),
+        },
+      )
       pushEvent(events, state, 'tool_call_completed', result)
       return {
         events,
@@ -168,7 +185,10 @@ export function createDoiyToolExecutors(options: DoiyToolExecutorsOptions): Pick
     } catch (error) {
       const result = toDoiyToolResult(toolCall, false, undefined, safeError(error))
       pushEvent(events, state, 'tool_call_completed', result)
-      throw new Error(`${result.error?.code}: ${result.error?.message}`)
+      return {
+        events,
+        result,
+      }
     }
   }
 

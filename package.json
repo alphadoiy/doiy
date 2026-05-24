@@ -18,6 +18,11 @@
     "ui:build": "ladle build"
   },
   "dependencies": {
+    "@lexical/history": "^0.44.0",
+    "@lexical/plain-text": "^0.44.0",
+    "@lexical/react": "^0.44.0",
+    "@lexical/selection": "^0.44.0",
+    "@lexical/utils": "^0.44.0",
     "@mariozechner/pi-agent-core": "^0.67.3",
     "@mariozechner/pi-ai": "^0.67.3",
     "@napi-rs/canvas": "^0.1.97",
@@ -26,10 +31,12 @@
     "@radix-ui/react-tabs": "^1.1.13",
     "@radix-ui/react-tooltip": "^1.2.8",
     "@xstate/react": "^5.0.5",
+    "adm-zip": "^0.5.17",
     "better-sqlite3": "^12.8.0",
     "date-fns": "^4.1.0",
     "framer-motion": "^12.23.12",
     "highlight.js": "^11.11.1",
+    "lexical": "^0.44.0",
     "lucide-react": "^0.542.0",
     "markdown-it": "^14.1.1",
     "marknative": "^0.3.1",
@@ -61,7 +68,9 @@
   },
   "devDependencies": {
     "@electron/rebuild": "^4.0.3",
+    "@ladle/react": "^5.1.1",
     "@tailwindcss/vite": "^4.2.2",
+    "@types/adm-zip": "^0.5.8",
     "@types/better-sqlite3": "^7.6.13",
     "@types/markdown-it": "^14.1.2",
     "@types/react": "^19.1.13",
@@ -75,8 +84,7 @@
     "tailwindcss": "^4.2.2",
     "tsx": "^4.21.0",
     "typescript": "^5.9.2",
-    "vite": "^6.0.0",
-    "@ladle/react": "^5.1.1"
+    "vite": "^6.0.0"
   },
   "pnpm": {
     "onlyBuiltDependencies": [

@@ -50,6 +50,7 @@ interface ChatState {
   model: string
   pipelineMode: ChatPipelineMode
   wikiWritebackEnabled: boolean
+  selectedSkillIds: string[]
 }
 
 interface ChatActions {
@@ -68,6 +69,9 @@ interface ChatActions {
   setModel: (model: string) => Promise<boolean>
   setPipelineMode: (mode: ChatPipelineMode) => void
   setWikiWritebackEnabled: (enabled: boolean) => void
+  toggleSelectedSkill: (skillId: string) => void
+  setSelectedSkillIds: (skillIds: string[]) => void
+  clearSelectedSkills: () => void
   applyChatStreamEvent: (event: ChatStreamEvent) => void
   subscribeChatStream: (handler?: (event: ChatStreamEvent) => void) => () => void
 }
@@ -457,6 +461,7 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
     model: '',
     pipelineMode: 'default',
     wikiWritebackEnabled: true,
+    selectedSkillIds: [],
 
     applyChatStreamEvent: (event) => {
       applyStreamEvent(event)
@@ -689,6 +694,7 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         sessionId,
         model: get().model,
         messageLength: content.length,
+        selectedSkillCount: get().selectedSkillIds.length,
       }, 'chat.send.request')
 
       const result = await api.startChatStream({
@@ -696,6 +702,7 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         message: content,
         model: activeModel,
         mode: get().pipelineMode,
+        selectedSkillIds: get().selectedSkillIds,
         wikiWriteback: get().pipelineMode === 'wiki' ? get().wikiWritebackEnabled : undefined,
       })
 
@@ -850,6 +857,28 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       set({ wikiWritebackEnabled: enabled })
     },
 
+    toggleSelectedSkill: (skillId) => {
+      const id = skillId.trim()
+      if (!id) return
+      set((state) => {
+        const exists = state.selectedSkillIds.includes(id)
+        return {
+          selectedSkillIds: exists
+            ? state.selectedSkillIds.filter((item) => item !== id)
+            : [...state.selectedSkillIds, id],
+        }
+      })
+    },
+
+    setSelectedSkillIds: (skillIds) => {
+      const unique = Array.from(new Set(skillIds.map((id) => id.trim()).filter(Boolean)))
+      set({ selectedSkillIds: unique })
+    },
+
+    clearSelectedSkills: () => {
+      set({ selectedSkillIds: [] })
+    },
+
     subscribeChatStream: (handler) => {
       const api = window.workbench
       if (!api?.onChatStreamEvent) return () => {}
@@ -902,3 +931,4 @@ export const selectChatError = (s: ChatState & ChatActions) => s.error
 export const selectChatModel = (s: ChatState & ChatActions) => s.model
 export const selectChatPipelineMode = (s: ChatState & ChatActions) => s.pipelineMode
 export const selectWikiWritebackEnabled = (s: ChatState & ChatActions) => s.wikiWritebackEnabled
+export const selectSelectedSkillIds = (s: ChatState & ChatActions) => s.selectedSkillIds

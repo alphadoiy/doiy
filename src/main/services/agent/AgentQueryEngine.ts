@@ -4,10 +4,13 @@ import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as Pi
 import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
 import { getDatabase } from '../database'
 import { getLogger } from '../logging/LoggerService'
+import { getMemoryRecallService } from '../memory'
 import { loadAgentWorkspaceSettings } from '../preferences/PreferenceService'
 import type { HybridSearchService } from '../retrieval/HybridSearchService'
+import { getWikiRecallService } from '../wiki'
 import { resolveModelConfig } from './PiModelResolver'
 import { buildAgentTools, createDefaultToolRegistry } from './tools'
+import { getSkill, listSkills } from './skills'
 import {
   createDoiyQueryRuntime,
   DoiyAgentRuntime,
@@ -112,6 +115,54 @@ function stringifyFull(value: unknown): string {
   }
 }
 
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+}
+
+function formatAvailableSkills(): string | null {
+  const skills = listSkills().filter((skill) => skill.enabled)
+  if (skills.length === 0) return null
+  const lines = [
+    '<available_skills>',
+    ...skills.map((skill) =>
+      `  <skill identifier="${escapeXml(skill.identifier)}" name="${escapeXml(skill.name)}" description="${escapeXml(skill.description)}" />`,
+    ),
+    '</available_skills>',
+  ]
+  return [
+    '以下是可用 Skill。Skill 是可复用工作流说明；当用户任务匹配某个 Skill 且其全文未被显式提供时，先调用 skill_activate 获取完整说明，再按说明执行。',
+    '若用户要求创建、改进、安装、导入或验证 Skill，优先激活 skill-creator；若用户要求从 ClawHub 搜索、安装或同步 Skill，优先激活 clawhub。',
+    lines.join('\n'),
+  ].join('\n')
+}
+
+function formatSelectedSkills(skillIds?: string[]): string | null {
+  if (!skillIds || skillIds.length === 0) return null
+  const selected = skillIds
+    .map((id) => getSkill(id))
+    .filter((skill): skill is NonNullable<ReturnType<typeof getSkill>> => Boolean(skill))
+  if (selected.length === 0) return null
+  const lines = [
+    '用户已为本次请求显式选择以下 Skill。其完整说明已经加载，不要再为这些 Skill 调用 skill_activate，直接遵循内容。',
+    '<selected_skills>',
+  ]
+  for (const skill of selected) {
+    lines.push(`  <skill identifier="${escapeXml(skill.identifier)}" name="${escapeXml(skill.name)}">`)
+    lines.push(skill.content)
+    if (skill.resources.length > 0) {
+      lines.push('可用 references：')
+      for (const resource of skill.resources) lines.push(`- ${resource.path}`)
+    }
+    lines.push('  </skill>')
+  }
+  lines.push('</selected_skills>')
+  return lines.join('\n')
+}
+
 function flattenWorkspaceRoots(baseCwd: string, additionalWorkingDirectories: string[]): string[] {
   return [baseCwd, ...additionalWorkingDirectories]
     .map((item) => path.resolve(item))
@@ -202,12 +253,24 @@ export class AgentQueryEngine {
         .map((chunk, index) => `[${index + 1}] ${chunk.documentName}${chunk.page ? ` 第${chunk.page}页` : chunk.paragraph ? ` 第${chunk.paragraph}段` : ''}\n${chunk.content}`)
         .join('\n\n')
 
+      const contextMessages = options?.modelMessages ?? []
+      const memoryRecall = await getMemoryRecallService().recall({
+        question,
+        contextMessages,
+      })
+      const wikiRecall = getWikiRecallService().recall({
+        question,
+        contextMessages,
+      })
+
       const workspace = loadAgentWorkspaceSettings(this.app)
       const roots = flattenWorkspaceRoots(process.cwd(), workspace.additionalWorkingDirectories)
       const searchService = this.hybridSearchService
       const agentTools = buildAgentTools(roots, {
+        enableSkillTools: true,
         enableWriteTools: options?.enableWriteTools,
         getSearchService: () => searchService,
+        operationId: runId,
       })
       const toolRegistry = createDefaultToolRegistry()
       const toolNames = agentTools.map((t) => t.name)
@@ -217,19 +280,40 @@ export class AgentQueryEngine {
         return Boolean(manifest && manifest.humanIntervention !== 'never')
       }
       const hasWriteTools = toolNames.some((n) => n === 'note_write' || n === 'shell' || n === 'knowledge_create')
+      const availableSkillContext = formatAvailableSkills()
+      const selectedSkillContext = formatSelectedSkills(request.selectedSkillIds)
+      const activeContext = [
+        knowledgeContext
+          ? ['## 知识库引用', '以下内容来自知识库检索，若使用其中事实必须保持可追溯：', knowledgeContext].join('\n')
+          : null,
+        memoryRecall.summary
+          ? ['## Active Memory', '以下是持久记忆召回，只在相关时使用；若与用户当前输入冲突，以当前输入为准：', memoryRecall.summary].join('\n')
+          : null,
+        wikiRecall.summary
+          ? ['## Wiki Recall', '以下是 Doiy Wiki 中与当前问题相关的整理页摘要，可用于补充上下文；不要把它当作原始证据：', wikiRecall.summary].join('\n')
+          : null,
+      ].filter(Boolean).join('\n\n')
       const systemPrompt = options?.systemPrompt ?? [
         '你是 Doiy Agent。若知识库引用存在，必须优先基于引用内容回答。',
         '回答中不要编造未命中的事实；依据不足时明确说明未找到足够依据。',
+        activeContext,
         `你有以下工具可用：${toolNames.join('、')}。根据任务需要合理使用工具。`,
+        toolNames.includes('skill_create') || toolNames.includes('skill_import_zip')
+          ? '当用户要求安装、创建、导入或保存 Skill 时，必须使用 skill_create 或 skill_import_zip；不要用 note_write 或 knowledge_create 代替 Skill 安装。'
+          : null,
+        availableSkillContext,
+        selectedSkillContext,
         hasWriteTools
           ? [
               '你可以使用写入工具来创建笔记、文档或执行命令，但请谨慎操作，执行前确认用户意图。',
+              '执行命令时优先使用 shell。短命令直接前台执行；长时间运行的服务、watch、dev server 使用 runInBackground: true，然后用 shell_output 读取增量输出，必要时用 shell_kill 终止。',
+              '命令失败会作为工具结果返回，不代表任务失败；请基于 exitCode、stdout、stderr 分析原因并尝试其他合理方法。',
               '写入笔记或知识库文档必须分两步：第一步调用 note_write_prepare 或 knowledge_create_prepare，只提交写入/创建意图、目标标题或文件名、内容范围摘要，不要生成完整正文；用户确认后 prepare 会返回 approvalToken。',
               '第二步再生成正文并调用 note_write 或 knowledge_create，必须使用 prepare 返回的 approvalToken，并保持目标字段与已确认内容一致。不要跳过 prepare。',
             ].join('\n')
           : '当需要读取本地文件时，可以调用只读工具，但绝不能提出写操作。',
         '回答尽量简洁，中文输出。',
-      ].join('\n')
+      ].filter(Boolean).join('\n')
 
       const modelMessages: ModelMessageInput[] = options?.modelMessages?.length
         ? options.modelMessages
@@ -557,11 +641,8 @@ export class AgentQueryEngine {
         throw new Error('MODEL_EMPTY_RESPONSE: No text delta or tool events were emitted.')
       }
 
-      if (!trimmedText) {
-        throw new Error('MODEL_EMPTY_RESPONSE: The model finished without a final answer.')
-      }
+      const answer = trimmedText || '工具已执行，但模型没有返回最终总结。请查看上方工具结果。'
 
-      const answer = trimmedText
       this.persistCitations(runId, citations)
       this.logger.info({ runId, answerLength: answer.length, citationCount: citations.length }, 'query complete')
       return { answer, citations, runId }

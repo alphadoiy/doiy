@@ -404,6 +404,9 @@ export class AgentOrchestrator {
             ? payload.contextDocumentIds.filter((v): v is string => typeof v === 'string')
             : undefined,
           mode: payload.mode === 'focused' ? 'focused' : 'global',
+          selectedSkillIds: Array.isArray(payload.selectedSkillIds)
+            ? payload.selectedSkillIds.filter((v): v is string => typeof v === 'string')
+            : undefined,
         }
         const result = await this.queryEngine.execute(request, runId, {
           abortSignal,

@@ -320,6 +320,7 @@ export function registerAgentHandlers(ipcMain: IpcMain): void {
           question,
           contextDocumentIds: payload?.contextDocumentIds,
           mode: payload?.mode,
+          selectedSkillIds: payload?.selectedSkillIds,
           pipelineMode: payload?.pipelineMode,
           wikiWriteback: payload?.wikiWriteback,
         },

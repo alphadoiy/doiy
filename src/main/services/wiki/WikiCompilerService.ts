@@ -177,6 +177,7 @@ export class WikiCompilerService {
         '2. 用 wiki_read 阅读相关页面，识别需要更新的页面。',
         '3. 用 wiki_write 更新相关页面，并保证页面之间有交叉引用。',
         '4. 若出现矛盾，请在页面中显式标注冲突来源与待确认点。',
+        '5. 每个被更新页面必须保留“来源/依据”或“待验证”小节，记录来源 ID、来源标题、来源哈希或问答 runId。',
         '输出要求：简洁中文。你可以写多个页面。',
       ].join('\n')
 
@@ -285,6 +286,7 @@ export class WikiCompilerService {
         '1. 用 wiki_list / wiki_read 找到相关页面。',
         '2. 用 wiki_write 更新页面；如需新增页面，请同步在 index 中可被发现。',
         '3. 若结论不确定，明确写出“待验证”。',
+        '4. 写回内容必须保留“来源/依据”小节，记录本次问题、sourceRunId/runId，避免无来源二手结论。',
         '输出要求：简洁中文。',
       ].join('\n')
 

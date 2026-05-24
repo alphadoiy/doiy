@@ -35,12 +35,16 @@ export async function executePipelineQueryTask(
   }
 
   const contextMessages: ChatModelMessage[] = [{ role: 'user', content: question }]
+  const selectedSkillIds = Array.isArray(input.payload.selectedSkillIds)
+    ? input.payload.selectedSkillIds.filter((value): value is string => typeof value === 'string')
+    : undefined
   const pipeline = resolvePipeline(pipelineMode)
   const result = await pipeline.execute({
     question,
     contextMessages,
     modelId,
     runId: input.runId,
+    selectedSkillIds,
     wikiWriteback: input.payload.wikiWriteback !== false,
     abortSignal: input.abortSignal,
     onApprovalRequired: input.onApprovalRequired,

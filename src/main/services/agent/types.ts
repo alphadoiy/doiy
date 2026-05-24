@@ -40,6 +40,7 @@ export interface AgentQueryRequest {
   question: string
   contextDocumentIds?: string[]
   mode?: 'global' | 'focused'
+  selectedSkillIds?: string[]
 }
 
 export interface AgentQueryResult {

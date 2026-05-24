@@ -2,11 +2,15 @@ import type { AgentTool } from '@mariozechner/pi-agent-core'
 import { createGlobTool } from './globTool'
 import { createKnowledgeCreateTool } from './knowledgeCreateTool'
 import { createKnowledgeSearchTool } from './knowledgeSearchTool'
+import { createMemoryGetTool } from './memoryGetTool'
+import { createMemorySearchTool } from './memorySearchTool'
+import { createMemoryWriteTool } from './memoryWriteTool'
 import { createNoteReadTool } from './noteReadTool'
 import { createNoteWriteTool } from './noteWriteTool'
 import { createReadTool } from './readTool'
 import { createRgTool } from './rgTool'
-import { createShellTool } from './shellTool'
+import { createShellKillTool, createShellOutputTool, createShellTool } from './shellTool'
+import { createSkillActivateTool, createSkillCreateTool, createSkillImportZipTool, createSkillReadResourceTool } from './skillTools'
 import { createWebFetchTool } from './webFetchTool'
 import { createWikiDeleteTool } from './wikiDeleteTool'
 import { createWikiListTool } from './wikiListTool'
@@ -21,6 +25,10 @@ function writeEnabled(context: DoiyToolFactoryContext): boolean {
 
 function wikiWriteEnabled(context: DoiyToolFactoryContext): boolean {
   return context.allowWikiWrite === true
+}
+
+function skillToolsEnabled(context: DoiyToolFactoryContext): boolean {
+  return context.enableSkillTools === true
 }
 
 function maybeTool(enabled: boolean, create: () => AgentTool): AgentTool | null {
@@ -101,6 +109,78 @@ export const doiyToolManifests: DoiyToolManifest[] = [
     title: '搜索知识库',
   }),
   createToolManifest({
+    category: 'memory',
+    create: () => createMemorySearchTool(),
+    description: 'Search persistent memory for preferences, decisions, and durable context.',
+    display: { title: '搜索记忆', variant: 'search' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'memory_search',
+    riskLevel: 'safe',
+    title: '搜索记忆',
+  }),
+  createToolManifest({
+    category: 'memory',
+    create: () => createMemoryGetTool(),
+    description: 'Read a persistent memory item by id.',
+    display: { title: '读取记忆', variant: 'read' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'memory_get',
+    riskLevel: 'safe',
+    title: '读取记忆',
+  }),
+  createToolManifest({
+    category: 'skill',
+    create: (context) => maybeTool(skillToolsEnabled(context), createSkillActivateTool),
+    description: 'Activate reusable Doiy skill instructions by name or identifier.',
+    display: { defaultExpanded: true, title: '激活 Skill', variant: 'generic' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'skill_activate',
+    riskLevel: 'safe',
+    title: '激活 Skill',
+  }),
+  createToolManifest({
+    category: 'skill',
+    create: (context) => maybeTool(skillToolsEnabled(context), createSkillReadResourceTool),
+    description: 'Read reference files attached to an activated skill.',
+    display: { title: '读取 Skill 参考', variant: 'read' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'skill_read_resource',
+    riskLevel: 'safe',
+    title: '读取 Skill 参考',
+  }),
+  createToolManifest({
+    category: 'skill',
+    create: (context) => maybeTool(skillToolsEnabled(context) && writeEnabled(context), createSkillCreateTool),
+    description: 'Install a Doiy skill from generated SKILL.md content.',
+    display: { defaultExpanded: true, title: '安装 Skill', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'skill_create',
+    riskLevel: 'review',
+    title: '安装 Skill',
+  }),
+  createToolManifest({
+    category: 'skill',
+    create: (context) => maybeTool(skillToolsEnabled(context) && writeEnabled(context), createSkillImportZipTool),
+    description: 'Install a Doiy skill from a local ZIP file path.',
+    display: { defaultExpanded: true, title: '导入 Skill ZIP', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'skill_import_zip',
+    riskLevel: 'review',
+    title: '导入 Skill ZIP',
+  }),
+  createToolManifest({
     category: 'write',
     create: (context) => maybeTool(writeEnabled(context), createNoteWritePrepareTool),
     description: 'Ask user permission before preparing note write content.',
@@ -149,8 +229,20 @@ export const doiyToolManifests: DoiyToolManifest[] = [
     title: '创建知识库文档',
   }),
   createToolManifest({
+    category: 'memory',
+    create: (context) => maybeTool(writeEnabled(context), createMemoryWriteTool),
+    description: 'Create a durable memory item after user review.',
+    display: { defaultExpanded: true, title: '写入记忆', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'memory_write',
+    riskLevel: 'review',
+    title: '写入记忆',
+  }),
+  createToolManifest({
     category: 'run',
-    create: (context) => maybeTool(writeEnabled(context), () => createShellTool(context.roots)),
+    create: (context) => maybeTool(writeEnabled(context), () => createShellTool(context.roots, context.operationId)),
     description: 'Execute a shell command in an approved workspace directory.',
     display: { defaultExpanded: true, title: '执行命令', variant: 'run' },
     enabledByDefault: true,
@@ -159,6 +251,30 @@ export const doiyToolManifests: DoiyToolManifest[] = [
     name: 'shell',
     riskLevel: 'dangerous',
     title: '执行命令',
+  }),
+  createToolManifest({
+    category: 'run',
+    create: (context) => maybeTool(writeEnabled(context), () => createShellOutputTool(context.roots, context.operationId)),
+    description: 'Read incremental output from a background shell command.',
+    display: { defaultExpanded: true, title: '读取命令输出', variant: 'run' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'shell_output',
+    riskLevel: 'safe',
+    title: '读取命令输出',
+  }),
+  createToolManifest({
+    category: 'run',
+    create: (context) => maybeTool(writeEnabled(context), () => createShellKillTool(context.roots, context.operationId)),
+    description: 'Kill a background shell command.',
+    display: { defaultExpanded: true, title: '终止命令', variant: 'run' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'shell_kill',
+    riskLevel: 'review',
+    title: '终止命令',
   }),
   createToolManifest({
     category: 'wiki',

@@ -102,6 +102,15 @@ export const IPC_CHANNELS = {
   agentTaskLogAppended: 'agent:task-log-appended',
   agentScheduledTaskFired: 'agent:scheduled-task-fired',
 
+  // Agent Skills
+  agentSkillsList: 'agent-skills:list',
+  agentSkillsGet: 'agent-skills:get',
+  agentSkillsCreate: 'agent-skills:create',
+  agentSkillsUpdate: 'agent-skills:update',
+  agentSkillsDelete: 'agent-skills:delete',
+  agentSkillsImportZip: 'agent-skills:import-zip',
+  agentSkillsReadResource: 'agent-skills:read-resource',
+
   // Runtime
   runtimeGetStatus: 'runtime:get-status',
   runtimeDetect: 'runtime:detect',

@@ -10,8 +10,10 @@ import type { HybridSearchService } from '../../retrieval/HybridSearchService'
 
 export interface DoiyToolFactoryContext {
   roots: string[]
+  operationId?: string
   enableWriteTools?: boolean
   allowWikiWrite?: boolean
+  enableSkillTools?: boolean
   getSearchService?: () => HybridSearchService
 }
 

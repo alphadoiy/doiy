@@ -95,7 +95,7 @@ export type WindowState = {
 export type WindowPinState = { isPinned: boolean }
 export type WindowControlResult = { action: WindowControlAction }
 
-export type SidebarItemId = 'knowledge' | 'notes' | 'chat' | 'settings'
+export type SidebarItemId = 'knowledge' | 'notes' | 'chat' | 'skills' | 'settings'
 
 export type MarkdownDocRef = {
   provider: 'wiki'
@@ -469,6 +469,7 @@ export type AgentQueryRequest = {
   question: string
   contextDocumentIds?: string[]
   mode?: 'global' | 'focused'
+  selectedSkillIds?: string[]
 }
 
 export type AgentQueryResult = {
@@ -534,6 +535,77 @@ export type AgentJobListResult = { jobs: AgentJob[] }
 export type CancelAgentJobResult = { success: boolean; jobId: string }
 export type AgentQueryResponseResult = { result: AgentQueryResult }
 
+export type AgentSkillSource = 'builtin' | 'user' | 'zip'
+
+export type AgentSkillManifest = {
+  author?: string | { name: string; url?: string }
+  description: string
+  identifier?: string
+  license?: string
+  name: string
+  permissions?: string[]
+  repository?: string
+  sourceUrl?: string
+  version?: string
+  [key: string]: unknown
+}
+
+export type AgentSkillResourceMeta = {
+  path: string
+  size: number
+  fileType: string
+}
+
+export type AgentSkill = {
+  id: string
+  workspaceId: string
+  identifier: string
+  name: string
+  description: string
+  source: AgentSkillSource
+  storagePath: string
+  manifest: AgentSkillManifest
+  contentPath: string
+  resources: AgentSkillResourceMeta[]
+  sourceZipPath?: string | null
+  zipHash?: string | null
+  enabled: boolean
+  createdAt: number
+  updatedAt: number
+  accessedAt?: number | null
+}
+
+export type AgentSkillDetail = AgentSkill & {
+  content: string
+}
+
+export type CreateAgentSkillInput = {
+  workspaceId?: string
+  identifier?: string
+  name: string
+  description: string
+  content: string
+}
+
+export type UpdateAgentSkillInput = {
+  id: string
+  name?: string
+  description?: string
+  content?: string
+  enabled?: boolean
+}
+
+export type ImportAgentSkillZipInput = {
+  workspaceId?: string
+  zipPath?: string
+}
+
+export type AgentSkillListResult = { skills: AgentSkill[] }
+export type AgentSkillResult = { skill: AgentSkillDetail }
+export type AgentSkillDeleteResult = { deleted: boolean; skill?: AgentSkill }
+export type AgentSkillImportZipResult = { skill: AgentSkillDetail | null; status: 'created' | 'cancelled' }
+export type AgentSkillResourceReadResult = { content: string }
+
 export type AgentStreamLifecycleStage = 'start' | 'update' | 'complete'
 
 export type AgentStreamStatus = 'initializing' | 'streaming' | 'completed' | 'failed' | 'cancelled'
@@ -542,6 +614,7 @@ export type StartAgentQueryStreamInput = {
   question: string
   contextDocumentIds?: string[]
   mode?: 'global' | 'focused'
+  selectedSkillIds?: string[]
   pipelineMode?: ChatPipelineMode
   wikiWriteback?: boolean
   idempotencyKey?: string
@@ -804,6 +877,7 @@ export type StartChatStreamInput = {
   message: string
   model?: string
   mode?: ChatPipelineMode
+  selectedSkillIds?: string[]
   wikiWriteback?: boolean
   clientViewId?: string
 }
@@ -1154,6 +1228,18 @@ export interface WorkbenchApi {
   onAgentTaskLogAppended: (listener: (payload: AgentTaskLogAppendedPayload) => void) => (() => void)
   onAgentScheduledTaskFired: (listener: (payload: AgentScheduledTaskFiredPayload) => void) => (() => void)
   onAgentQueryStreamEvent: (listener: (payload: AgentStreamEvent) => void) => (() => void)
+
+  listAgentSkills: (workspaceId?: string) => Promise<IpcResponse<AgentSkillListResult>>
+  getAgentSkill: (id: string) => Promise<IpcResponse<AgentSkillResult>>
+  createAgentSkill: (input: CreateAgentSkillInput) => Promise<IpcResponse<AgentSkillResult>>
+  updateAgentSkill: (input: UpdateAgentSkillInput) => Promise<IpcResponse<AgentSkillResult>>
+  deleteAgentSkill: (id: string) => Promise<IpcResponse<AgentSkillDeleteResult>>
+  importAgentSkillZip: (input?: ImportAgentSkillZipInput) => Promise<IpcResponse<AgentSkillImportZipResult>>
+  readAgentSkillResource: (
+    idOrIdentifier: string,
+    path: string,
+    workspaceId?: string
+  ) => Promise<IpcResponse<AgentSkillResourceReadResult>>
 
   getRuntimeStatus: () => Promise<IpcResponse<RuntimeStatusListResult>>
   detectRuntime: (runtimeId: string) => Promise<IpcResponse<RuntimeDetectSingleResult>>

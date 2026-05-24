@@ -36,6 +36,9 @@ export {
 export {
   useAgentStore,
 } from "./useAgentStore";
+export {
+  useAgentSkillsStore,
+} from "./useAgentSkillsStore";
 
 export {
   useDocumentViewerStore,

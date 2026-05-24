@@ -140,6 +140,7 @@ export const useAgentStore = create<AgentState & AgentActions>((set, get) => ({
       question,
       contextDocumentIds: input.contextDocumentIds,
       mode: input.mode,
+      selectedSkillIds: input.selectedSkillIds,
     });
 
     if (!res.ok) {

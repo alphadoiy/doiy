@@ -5,6 +5,7 @@ import type { AgentOrchestrator } from '../agent/AgentOrchestrator'
 import { getLogger } from '../logging/LoggerService'
 import { appendWikiLog, listWikiPages, readWikiPage } from './WikiStorageService'
 import { WikiAgentEngine } from './WikiAgentEngine'
+import { getWikiWritebackGate } from './WikiWritebackGate'
 
 const logger = getLogger('wiki.query')
 const MAX_INDEX_CHARS = 3000
@@ -53,6 +54,7 @@ export class WikiQueryService {
       '你只能基于现有 Wiki 页面回答，不要把回答建立在知识库检索上。',
       '回答应结构化、简洁、中文输出。',
       '可以使用 wiki_list、wiki_read 查看已有页面。',
+      'Wiki 是整理层，不是原始证据层；涉及不确定内容时明确标注“待验证”。',
     ]
 
     if (wikiIndexContext) {
@@ -90,7 +92,11 @@ export class WikiQueryService {
       status: 'succeeded',
     })
 
-    if (input.writebackEnabled) {
+    const writebackDecision = input.writebackEnabled
+      ? getWikiWritebackGate().shouldPersist({ question: input.question, answer: result.answer })
+      : { shouldPersist: false, reason: 'disabled' }
+
+    if (writebackDecision.shouldPersist) {
       try {
         const job = this.orchestrator.startJob({
           taskType: 'wiki_persist_insight',
@@ -107,6 +113,7 @@ export class WikiQueryService {
           runId: input.runId,
           trigger: 'post-query',
           jobId: job.id,
+          reason: writebackDecision.reason,
           status: 'queued',
         }, 'wiki writeback job scheduled')
       } catch (error) {
@@ -120,6 +127,15 @@ export class WikiQueryService {
           error: error instanceof Error ? error.message : String(error),
         }, 'wiki writeback scheduling failed (silent)')
       }
+    } else if (input.writebackEnabled) {
+      logger.info({
+        traceId: input.runId,
+        stage: 'writeback-gate',
+        runId: input.runId,
+        trigger: 'post-query',
+        reason: writebackDecision.reason,
+        status: 'skipped',
+      }, 'wiki writeback skipped by gate')
     }
 
     return result

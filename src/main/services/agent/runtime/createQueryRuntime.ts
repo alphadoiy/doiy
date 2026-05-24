@@ -37,6 +37,7 @@ export function createDoiyQueryRuntime(options: CreateDoiyQueryRuntimeOptions): 
   const factoryContext = {
     enableWriteTools: options.enableWriteTools,
     getSearchService: options.getSearchService,
+    operationId: options.operationId,
     roots: options.roots,
   }
   const toolExecutors = createDoiyToolExecutors({

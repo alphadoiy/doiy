@@ -137,7 +137,10 @@ const READ_ONLY_TOOL_DISPLAY = new Set([
   'rg',
   'web_fetch',
   'knowledge_search',
+  'memory_search',
+  'memory_get',
   'note_read',
+  'shell_output',
   'wiki_list',
   'wiki_read',
   'doc_read',
@@ -150,7 +153,10 @@ const READ_ONLY_TOOL_DISPLAY = new Set([
 const EXPANDABLE_TOOL_DISPLAY = new Set([
   'shell',
   'knowledge_create',
+  'memory_write',
   'note_write',
+  'skill_create',
+  'skill_import_zip',
   'wiki_write',
   'wiki_delete',
   'doc_plan',
@@ -164,6 +170,7 @@ const EXPANDABLE_TOOL_DISPLAY = new Set([
   'doc_insert',
   'doc_append',
   'doc_rewrite',
+  'shell_kill',
 ])
 
 function normalizeToolName(toolName: string): string {
@@ -309,6 +316,7 @@ function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay {
   const command = pickString(input, ['command'])
   const url = pickString(input, ['url'])
   const noteId = pickString(input, ['noteId'])
+  const id = pickString(input, ['id'])
   const slug = pickString(input, ['slug'])
   const noteTitle = lookupNoteTitle(noteId)
   const outputTitle = pickStringFromJson(part.output, ['title', 'name', 'originalName'])
@@ -344,16 +352,34 @@ function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay {
       return { title: `获取 ${compact(url ?? '网页')}`, detail: status, expandable, variant: 'web' }
     case 'shell':
       return { title: `运行 ${compact(command ?? '命令')}`, detail: status, expandable: true, defaultExpanded: part.status === 'error', variant: 'run' }
+    case 'shell_output':
+      return { title: `读取命令输出：${compact(pickString(input, ['shellId']) ?? '后台命令')}`, detail: status, expandable, variant: 'run' }
+    case 'shell_kill':
+      return { title: `终止命令：${compact(pickString(input, ['shellId']) ?? '后台命令')}`, detail: status, expandable: true, variant: 'run' }
     case 'knowledge_search': {
       const count = countFromToolOutput(part.output, 'totalResults')
       return { title: `搜索知识库：${compact(pattern ?? '查询')}`, detail: status ?? (count !== undefined ? `${count} 条结果` : undefined), expandable, variant: 'search' }
     }
+    case 'memory_search':
+      return { title: `搜索记忆：${compact(pattern ?? '查询')}`, detail: status, expandable, variant: 'search' }
+    case 'memory_get':
+      return { title: `读取记忆：${compact(id ?? '条目')}`, detail: status, expandable, variant: 'read' }
+    case 'skill_activate':
+      return { title: `激活 Skill：${compact(pickString(input, ['name']) ?? 'Skill')}`, detail: status, expandable, variant: 'generic' }
+    case 'skill_read_resource':
+      return { title: `读取 Skill 参考：${compact(path ?? 'reference')}`, detail: status, expandable, variant: 'read' }
+    case 'skill_create':
+      return { title: `安装 Skill：${compact(title ?? pickString(input, ['name']) ?? 'Skill')}`, detail: status, expandable: true, variant: 'write' }
+    case 'skill_import_zip':
+      return { title: `导入 Skill ZIP：${compact(path ?? pickString(input, ['zipPath']) ?? 'ZIP')}`, detail: status, expandable: true, variant: 'write' }
     case 'note_write_prepare':
       return { title: `准备写入笔记：${compact(title ?? noteTitle ?? noteId ?? '未命名')}`, detail: status, expandable: false, variant: 'write' }
     case 'knowledge_create_prepare':
       return { title: `准备创建知识：${compact(title ?? path ?? '文档')}`, detail: status, expandable: false, variant: 'write' }
     case 'knowledge_create':
       return { title: `创建知识：${compact(title ?? path ?? '文档')}`, detail: status, expandable: false, variant: 'write' }
+    case 'memory_write':
+      return { title: `写入记忆：${compact(title ?? '记忆')}`, detail: status, expandable: true, variant: 'write' }
     case 'note_read':
       return { title: noteId ? `读取笔记：${compact(noteTitle ?? outputTitle ?? title ?? noteId)}` : '列出笔记', detail: status, expandable, variant: 'read' }
     case 'note_write':
@@ -425,8 +451,22 @@ function approvalToolLabel(toolName: string): string {
       return '写入笔记'
     case 'knowledge_create':
       return '创建知识库文档'
+    case 'memory_search':
+      return '搜索记忆'
+    case 'memory_get':
+      return '读取记忆'
+    case 'memory_write':
+      return '写入记忆'
+    case 'skill_create':
+      return '安装 Skill'
+    case 'skill_import_zip':
+      return '导入 Skill ZIP'
     case 'shell':
       return '执行命令'
+    case 'shell_output':
+      return '读取命令输出'
+    case 'shell_kill':
+      return '终止命令'
     case 'wiki_write':
       return '写入 Wiki 页面'
     case 'wiki_delete':
@@ -811,7 +851,7 @@ export class ChatStreamService {
 
     const mode: ChatPipelineMode = input.mode ?? 'default'
     const wikiWriteback = input.wikiWriteback !== false
-    void this.runModelStream(active, session.id, contextMessages, requestedModel, mode, wikiWriteback)
+    void this.runModelStream(active, session.id, contextMessages, requestedModel, mode, wikiWriteback, input.selectedSkillIds)
 
     return {
       streamId,
@@ -857,6 +897,7 @@ export class ChatStreamService {
     requestedModel: string,
     mode: ChatPipelineMode,
     wikiWriteback: boolean,
+    selectedSkillIds?: string[],
   ): Promise<void> {
     try {
       const modelId = requestedModel
@@ -878,6 +919,7 @@ export class ChatStreamService {
         contextMessages,
         modelId,
         runId,
+        selectedSkillIds,
         wikiWriteback,
         abortSignal: active.controller.signal,
         onEvent: (event) => {

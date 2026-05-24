@@ -26,6 +26,9 @@ export function createWikiWriteTool(): AgentTool {
       if (!slug) throw new Error('slug 参数不能为空。')
       if (!content) throw new Error('content 参数不能为空。')
       if (safeSlug === 'log') throw new Error('不能写入 log 页面，该页面由系统维护。')
+      if (safeSlug !== 'index' && !/(来源|依据|待验证|source|evidence)/i.test(content)) {
+        throw new Error('Wiki 内容必须包含“来源/依据”或“待验证”信息，以保持可追溯。')
+      }
 
       const page = writeWikiPage(slug, content)
       const result = { slug: page.slug, title: page.title, contentLength: page.content.length }
