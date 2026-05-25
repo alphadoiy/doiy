@@ -13,11 +13,14 @@ export class KnowledgePipeline implements ChatPipeline {
       ctx.runId,
       {
         abortSignal: ctx.abortSignal,
+        allowedWriteTools: ctx.allowedWriteTools,
         skipKnowledgeRetrieval: false,
         modelId: ctx.modelId,
         onApprovalRequired: ctx.onApprovalRequired,
         modelMessages,
         onEvent: ctx.onEvent,
+        onRuntimeEvent: ctx.onRuntimeEvent,
+        approvalResume: ctx.approvalResume,
       },
     )
 

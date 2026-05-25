@@ -20,6 +20,7 @@ export { createDefaultToolRegistry, doiyToolManifests }
 
 export type BuildAgentToolsOptions = {
   enableWriteTools?: boolean
+  allowedWriteTools?: string[]
   getSearchService?: () => HybridSearchService
 }
 
@@ -30,11 +31,12 @@ export interface BuildWikiToolsOptions {
 /**
  * Build all Doiy agent tools for a given set of workspace roots.
  *
- * Read-only tools are always included. Write tools (note_write, knowledge_create,
- * shell) are included only when explicitly enabled via options.
+ * Read-only tools are always included. Write tools are included only when all
+ * write tools are enabled or when their names are explicitly allowlisted.
  */
 export function buildAgentTools(roots: string[], options?: BuildAgentToolsOptions): AgentTool[] {
   return createDefaultToolRegistry().createTools({
+    allowedWriteTools: options?.allowedWriteTools,
     enableWriteTools: options?.enableWriteTools,
     getSearchService: options?.getSearchService,
     roots,

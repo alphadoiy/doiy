@@ -1,7 +1,12 @@
 import type { IpcMain, WebContents } from 'electron'
 import { BrowserWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
-import type { AgentStreamEvent, IpcError, StartAgentQueryStreamInput } from '@/shared/ipc'
+import type {
+  AgentRuntimeStatusChangedPayload,
+  AgentStreamEvent,
+  IpcError,
+  StartAgentQueryStreamInput,
+} from '@/shared/ipc'
 import { IPC_CHANNELS } from '../channels'
 import { fail, ok } from '../response'
 import { getAgentOrchestrator, getAgentScheduler } from '../../services/agent'
@@ -199,6 +204,10 @@ export function registerAgentHandlers(ipcMain: IpcMain): void {
 
   orchestrator.onLogAppended((payload) => {
     emitToSubscribers(IPC_CHANNELS.agentTaskLogAppended, payload)
+  })
+
+  orchestrator.onRuntimeStatusChanged((payload: AgentRuntimeStatusChangedPayload) => {
+    emitToSubscribers(IPC_CHANNELS.agentRuntimeStatusChanged, payload)
   })
 
   orchestrator.onQueryStreamUpdate((payload) => {
@@ -412,6 +421,16 @@ export function registerAgentHandlers(ipcMain: IpcMain): void {
     } catch (error) {
       const msg = error instanceof Error ? error.message : 'Unknown error'
       return fail('AGENT_RUN_LINT_FAILED', msg)
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.agentGetRuntimeStatus, (event) => {
+    trackSender(event.sender)
+    try {
+      return ok(orchestrator.getRuntimeStatus())
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'Unknown error'
+      return fail('AGENT_RUNTIME_STATUS_FAILED', msg)
     }
   })
 }

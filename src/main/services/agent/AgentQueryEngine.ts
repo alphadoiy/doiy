@@ -2,6 +2,7 @@ import path from 'node:path'
 import type { App } from 'electron'
 import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as PiUserMessage } from '@mariozechner/pi-ai'
 import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
+import { asRecord, stringifyFull, stringifyPreview, truncateText } from '@/shared/textPreview'
 import { getDatabase } from '../database'
 import { getLogger } from '../logging/LoggerService'
 import { loadAgentWorkspaceSettings } from '../preferences/PreferenceService'
@@ -22,7 +23,6 @@ import type { AgentCitation, AgentQueryRequest, AgentQueryResult } from './types
 
 const MAX_CITATIONS = 5
 const MAX_AGENT_LOG_CHARS = 4000
-const MAX_TOOL_PREVIEW_CHARS = 1600
 
 type AgentQueryStreamEvent = {
   [K in AgentStreamEventKind]: {
@@ -34,7 +34,16 @@ type AgentQueryStreamEvent = {
 type ExecuteOptions = {
   abortSignal?: AbortSignal
   onEvent?: (event: AgentQueryStreamEvent) => void
-  onApprovalRequired?: (request: DoiyApprovalRequest) => Promise<{ approved: boolean; reason?: string }>
+  onRuntimeEvent?: (event: DoiyAgentEvent) => void
+  onApprovalRequired?: (
+    request: DoiyApprovalRequest,
+    state: DoiyAgentState,
+  ) => Promise<{ approved: boolean; reason?: string } | { paused: true }>
+  approvalResume?: {
+    state: DoiyAgentState
+    decision: { approved: boolean; reason?: string }
+  }
+  allowedWriteTools?: string[]
   enableWriteTools?: boolean
   skipKnowledgeRetrieval?: boolean
   systemPrompt?: string
@@ -47,13 +56,24 @@ type ExecuteOptions = {
 
 type ModelMessageInput = { role: 'system' | 'user' | 'assistant'; content: string }
 
+export class AgentApprovalPausedError extends Error {
+  readonly code = 'AGENT_APPROVAL_PAUSED'
+
+  constructor(
+    readonly approval: DoiyApprovalRequest,
+    readonly state: DoiyAgentState,
+  ) {
+    super('Agent runtime paused for tool approval.')
+    this.name = 'AgentApprovalPausedError'
+  }
+}
+
 function buildNoEvidenceAnswer(question: string): string {
   return `当前索引范围未找到足够依据来回答「${question}」。请缩小范围、补充文档，或等待索引完成后再试。`
 }
 
 function clipForLog(value: string): string {
-  if (value.length <= MAX_AGENT_LOG_CHARS) return value
-  return `${value.slice(0, MAX_AGENT_LOG_CHARS)}…`
+  return truncateText(value, MAX_AGENT_LOG_CHARS)
 }
 
 function normalizeModelMessages(messages: ModelMessageInput[]): ModelMessageInput[] {
@@ -68,39 +88,10 @@ function normalizeModelMessages(messages: ModelMessageInput[]): ModelMessageInpu
   return normalized
 }
 
-function limitPreview(value: string): string {
-  if (value.length <= MAX_TOOL_PREVIEW_CHARS) return value
-  return `${value.slice(0, MAX_TOOL_PREVIEW_CHARS)}…`
-}
-
-function stringifyPreview(value: unknown): string {
-  if (typeof value === 'string') return limitPreview(value)
-  try {
-    const serialized = JSON.stringify(value, null, 2)
-    return limitPreview(serialized ?? String(value))
-  } catch {
-    return '[unserializable result]'
-  }
-}
-
-function stringifyFull(value: unknown): string {
-  if (typeof value === 'string') return value
-  try {
-    const serialized = JSON.stringify(value, null, 2)
-    return serialized ?? String(value)
-  } catch {
-    return '[unserializable result]'
-  }
-}
-
 function flattenWorkspaceRoots(baseCwd: string, additionalWorkingDirectories: string[]): string[] {
   return [baseCwd, ...additionalWorkingDirectories]
     .map((item) => path.resolve(item))
     .filter((item, index, arr) => arr.indexOf(item) === index)
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' ? value as Record<string, unknown> : null
 }
 
 function isDoiyToolCall(value: unknown): value is DoiyToolCall {
@@ -187,6 +178,7 @@ export class AgentQueryEngine {
       const roots = flattenWorkspaceRoots(process.cwd(), workspace.additionalWorkingDirectories)
       const searchService = this.hybridSearchService
       const agentTools = buildAgentTools(roots, {
+        allowedWriteTools: options?.allowedWriteTools,
         enableWriteTools: options?.enableWriteTools,
         getSearchService: () => searchService,
       })
@@ -267,6 +259,7 @@ export class AgentQueryEngine {
       let hasToolEvent = false
 
       const emitRuntimeEvent = (event: DoiyAgentEvent): void => {
+        options?.onRuntimeEvent?.(event)
         switch (event.type) {
           case 'llm_delta': {
             const payload = asRecord(event.payload)
@@ -286,7 +279,7 @@ export class AgentQueryEngine {
             toolInputPreviews.set(toolCallId, inputPreview)
             const isFirstUpdate = !toolTimestamps.has(toolCallId)
             if (isFirstUpdate) toolTimestamps.set(toolCallId, event.timestamp)
-            if (!isFirstUpdate || (requiresApproval(toolName) && !approvedToolCallIds.has(toolCallId))) return
+            if (!isFirstUpdate) return
             emittedToolStarts.add(toolCallId)
             options?.onEvent?.({
               kind: 'agent.query.tool.start',
@@ -310,7 +303,6 @@ export class AgentQueryEngine {
             const inputPreview = stringifyPreview(payload?.arguments ?? {})
             toolInputPreviews.set(toolCallId, inputPreview)
             if (!toolTimestamps.has(toolCallId)) toolTimestamps.set(toolCallId, event.timestamp)
-            if (requiresApproval(toolName) && !approvedToolCallIds.has(toolCallId)) return
             options?.onEvent?.({
               kind: 'agent.query.tool.delta',
               payload: {
@@ -334,12 +326,6 @@ export class AgentQueryEngine {
             hasToolEvent = true
             const inputPreview = stringifyPreview(event.payload.arguments)
             toolInputPreviews.set(event.payload.id, inputPreview)
-            if (requiresApproval(event.payload.name) && !approvedToolCallIds.has(event.payload.id)) {
-              if (!toolTimestamps.has(event.payload.id)) {
-                toolTimestamps.set(event.payload.id, event.timestamp)
-              }
-              break
-            }
             if (!emittedToolStarts.has(event.payload.id)) {
               if (!toolTimestamps.has(event.payload.id)) {
                 toolTimestamps.set(event.payload.id, event.timestamp)
@@ -398,7 +384,7 @@ export class AgentQueryEngine {
                 payload: {
                   finishedAt,
                   inputPreview,
-                  outputPreview: limitPreview(outputPreview),
+                  outputPreview: stringifyPreview(outputPreview),
                   result,
                   startedAt,
                   state: 'result',
@@ -475,12 +461,29 @@ export class AgentQueryEngine {
         roots,
         systemPrompt,
         tools: agentTools,
+        allowedWriteTools: options?.allowedWriteTools,
         enableWriteTools: options?.enableWriteTools,
       })
 
       let state: DoiyAgentState = initialState
       let context: DoiyAgentContext | undefined
-      let runtimeResult = await runtime.run(state, context)
+      let runtimeResult
+      if (options?.approvalResume) {
+        const approval = options.approvalResume.state.pendingApproval
+        if (options.approvalResume.decision.approved && approval?.toolCall) {
+          approvedToolCallIds.add(approval.toolCall.id)
+        }
+        const resumed = DoiyAgentRuntime.createApprovalResume({
+          approved: options.approvalResume.decision.approved,
+          reason: options.approvalResume.decision.reason,
+          state: options.approvalResume.state,
+        })
+        state = resumed.state
+        context = resumed.context
+        runtimeResult = await runtime.run(state, context)
+      } else {
+        runtimeResult = await runtime.run(state, context)
+      }
 
       while (runtimeResult.state.status === 'waiting_for_approval') {
         const approval = runtimeResult.state.pendingApproval
@@ -491,7 +494,10 @@ export class AgentQueryEngine {
           throw new Error('AGENT_REQUIRES_APPROVAL: This query requested a tool that requires user approval.')
         }
 
-        const decision = await options.onApprovalRequired(approval)
+        const decision = await options.onApprovalRequired(approval, runtimeResult.state)
+        if (!('approved' in decision)) {
+          throw new AgentApprovalPausedError(approval, runtimeResult.state)
+        }
         if (!decision.approved) {
           finalText = decision.reason?.trim() || '已拒绝执行需要授权的工具调用。'
         } else if (approval.toolCall) {

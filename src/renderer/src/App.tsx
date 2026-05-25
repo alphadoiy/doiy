@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { Home, Library, MessageSquare, NotebookPen, Plus, Settings2, X } from "lucide-react";
+import { Activity, Home, Library, MessageSquare, NotebookPen, Plus, Settings2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 
@@ -29,7 +29,10 @@ import {
   selectTabs,
 } from "./store/useTabStore";
 import type { SidebarItemId } from "./store/useTabStore";
-import { useAgentStore } from "./store/useAgentStore";
+import {
+  selectPrimaryActiveAgentRuntimeIndicator,
+  useAgentStore,
+} from "./store/useAgentStore";
 
 type SidebarItem = {
   id: SidebarItemId;
@@ -51,6 +54,70 @@ const primarySidebarItems: SidebarItem[] = [
 const secondarySidebarItems: SidebarItem[] = [
   { id: "settings", label: "设置", icon: Settings2 },
 ];
+
+function formatRuntimeStatus(status: string): string {
+  switch (status) {
+    case "starting":
+      return "启动中";
+    case "running":
+      return "运行中";
+    case "waiting_for_approval":
+      return "待审批";
+    case "waiting_for_clarification":
+      return "待澄清";
+    case "cancelling":
+      return "取消中";
+    case "cancelled":
+      return "已取消";
+    case "succeeded":
+      return "已完成";
+    case "failed":
+      return "失败";
+    case "interrupted":
+      return "已中断";
+    default:
+      return "空闲";
+  }
+}
+
+function AgentRuntimeIndicator() {
+  const runtime = useAgentStore(selectPrimaryActiveAgentRuntimeIndicator);
+  if (!runtime) return null;
+
+  const statusText = formatRuntimeStatus(runtime.status);
+  const detail = runtime.errorMessage
+    ? runtime.errorMessage
+    : runtime.currentInstructionType
+      ? runtime.currentInstructionType
+      : runtime.phase;
+
+  return (
+    <Tooltip.Root delayDuration={300}>
+      <Tooltip.Trigger asChild>
+        <div className="no-drag flex max-w-[260px] items-center gap-2 rounded-lg border border-[var(--kb-border)] bg-[var(--kb-card)] px-2.5 py-1.5 text-[11px] text-[var(--on-surface-variant)] shadow-sm">
+          <Activity size={14} className="shrink-0 text-[var(--on-surface)]" strokeWidth={1.8} />
+          <span className="shrink-0 font-medium text-[var(--on-surface)]">{statusText}</span>
+          <span className="min-w-0 truncate">{detail}</span>
+          {runtime.activeToolCount > 0 ? (
+            <span className="shrink-0 rounded border border-[var(--kb-border)] px-1.5 py-0.5 text-[10px] text-[var(--on-surface-variant)]">
+              工具 {runtime.activeToolCount}
+            </span>
+          ) : null}
+        </div>
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Content
+          className="z-[100] max-w-xs rounded-lg bg-[rgba(30,30,30,0.92)] px-2.5 py-1.5 text-[11px] text-white shadow-lg dark:bg-[rgba(240,240,240,0.95)] dark:text-[#1a1a1a]"
+          side="bottom"
+          sideOffset={8}
+        >
+          {runtime.errorMessage ?? `${runtime.operationId} · step ${runtime.stepCount}`}
+          <Tooltip.Arrow className="fill-[rgba(30,30,30,0.92)] dark:fill-[rgba(240,240,240,0.95)]" />
+        </Tooltip.Content>
+      </Tooltip.Portal>
+    </Tooltip.Root>
+  );
+}
 
 export default function App() {
   const isPinned = useWindowStore(selectIsPinned);
@@ -75,6 +142,7 @@ export default function App() {
   const handleTabContextMenu = useTabStore((s) => s.handleTabContextMenu);
   const subscribeAgentEvents = useAgentStore((s) => s.subscribeEvents);
   const syncAgentJobs = useAgentStore((s) => s.syncJobs);
+  const syncAgentRuntimeStatus = useAgentStore((s) => s.syncRuntimeStatus);
 
   const activeTabId = activeTab?.id;
   const activeReloadToken = activeTab?.reloadToken ?? 0;
@@ -83,8 +151,9 @@ export default function App() {
   useEffect(() => {
     const dispose = subscribeAgentEvents();
     void syncAgentJobs();
+    void syncAgentRuntimeStatus();
     return () => dispose();
-  }, [subscribeAgentEvents, syncAgentJobs]);
+  }, [subscribeAgentEvents, syncAgentJobs, syncAgentRuntimeStatus]);
 
   useEffect(() => {
     void initWindow();
@@ -269,6 +338,7 @@ export default function App() {
 
           <div className="flex-1 min-w-10 h-full" />
 
+          <AgentRuntimeIndicator />
 
         </header>
 

@@ -13,11 +13,14 @@ export class DefaultPipeline implements ChatPipeline {
       ctx.runId,
       {
         abortSignal: ctx.abortSignal,
+        allowedWriteTools: ctx.allowedWriteTools,
         skipKnowledgeRetrieval: true,
         modelId: ctx.modelId,
         onApprovalRequired: ctx.onApprovalRequired,
         modelMessages,
         onEvent: ctx.onEvent,
+        onRuntimeEvent: ctx.onRuntimeEvent,
+        approvalResume: ctx.approvalResume,
       },
     )
 

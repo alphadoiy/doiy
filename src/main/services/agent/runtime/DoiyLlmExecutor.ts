@@ -62,6 +62,12 @@ function partialToolCall(streamEvent: Extract<AssistantMessageEvent, { type: 'to
   return part?.type === 'toolCall' ? part : null
 }
 
+function readUsageNumber(usage: unknown, key: string): number {
+  if (!usage || typeof usage !== 'object') return 0
+  const value = (usage as Record<string, unknown>)[key]
+  return typeof value === 'number' && Number.isFinite(value) ? value : 0
+}
+
 export function createDoiyLlmExecutor(options: DoiyLlmExecutorOptions): DoiyInstructionExecutor {
   const now = options.now ?? (() => Date.now())
   const pushEvent = (events: DoiyAgentEvent[], state: DoiyAgentState, type: DoiyAgentEvent['type'], payload?: unknown) => {
@@ -154,7 +160,14 @@ export function createDoiyLlmExecutor(options: DoiyLlmExecutorOptions): DoiyInst
       ...state,
       messages: [...state.messages, finalMessage],
       phase: 'llm_result',
+      runtimeStatus: finalMessage.stopReason === 'error' || finalMessage.stopReason === 'aborted' ? 'failed' : 'running',
       status: finalMessage.stopReason === 'error' || finalMessage.stopReason === 'aborted' ? 'error' : 'running',
+      usage: {
+        ...state.usage,
+        inputTokens: state.usage.inputTokens + readUsageNumber(finalMessage.usage, 'input'),
+        outputTokens: state.usage.outputTokens + readUsageNumber(finalMessage.usage, 'output'),
+        totalTokens: state.usage.totalTokens + readUsageNumber(finalMessage.usage, 'totalTokens'),
+      },
       updatedAt: now(),
       ...(finalMessage.errorMessage
         ? { error: { code: 'DOIY_LLM_ERROR', message: finalMessage.errorMessage } }

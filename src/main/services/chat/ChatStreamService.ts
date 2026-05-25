@@ -15,12 +15,15 @@ import type {
   StartChatStreamInput,
   ToolCallDisplay,
 } from '@/shared/ipc'
+import { stringifyPreview, truncateText } from '@/shared/textPreview'
 import type { DoiyApprovalRequest } from '../agent/runtime'
 import { loadChatModelSettings } from '../preferences/PreferenceService'
 import { ChatMessageService } from './ChatMessageService'
 import { ChatSessionService, DEFAULT_CHAT_SESSION_TITLE } from './ChatSessionService'
 import { getLogger } from '../logging/LoggerService'
 import { resolvePipeline, type ChatModelMessage } from './pipelines'
+import { AgentApprovalPausedError } from '../agent/AgentQueryEngine'
+import type { DoiyAgentState } from '../agent/runtime'
 
 export type EmitChatStreamEvent = (event: ChatStreamEvent) => void
 
@@ -40,15 +43,22 @@ type ActiveChatStream = {
   controller: AbortController
   seq: number
   cancelled: boolean
+  paused?: boolean
   clientViewId?: string
   pendingApproval?: PendingChatApproval
 }
 
 type PendingChatApproval = {
   approval: ChatToolApproval
-  resolve: (decision: { approved: boolean; reason?: string }) => void
-  reject: (error: Error) => void
-  removeAbortListener: () => void
+  request: DoiyApprovalRequest
+  state: DoiyAgentState
+  resume: {
+    contextMessages: ChatModelMessage[]
+    mode: ChatPipelineMode
+    requestedModel: string
+    sessionId: string
+    wikiWriteback: boolean
+  }
 }
 
 function toSafeError(error: unknown): { code: string; message: string } {
@@ -90,10 +100,8 @@ function toModelMessage(message: ChatMessage): ChatModelMessage | null {
 
 function toLoggableModelMessages(messages: ChatModelMessage[]): Array<{ role: ChatModelMessage['role']; content: string }> {
   return messages.map((message) => {
-    const raw = typeof message.content === 'string' ? message.content : JSON.stringify(message.content)
-    const content = raw.length > MAX_LOG_MESSAGE_CHARS
-      ? `${raw.slice(0, MAX_LOG_MESSAGE_CHARS)}…`
-      : raw
+    const raw = typeof message.content === 'string' ? message.content : stringifyPreview(message.content, MAX_LOG_MESSAGE_CHARS)
+    const content = truncateText(raw, MAX_LOG_MESSAGE_CHARS)
     return {
       role: message.role,
       content,
@@ -193,16 +201,6 @@ function pickString(input: ParsedToolInput, keys: string[]): string | undefined 
 function compact(value: string, max = 92): string {
   const normalized = value.replace(/\s+/g, ' ').trim()
   return normalized.length > max ? `${normalized.slice(0, max - 1)}…` : normalized
-}
-
-function stringifyPreview(value: unknown): string {
-  if (typeof value === 'string') return compact(value, 1600)
-  try {
-    const serialized = JSON.stringify(value, null, 2)
-    return compact(serialized ?? String(value), 1600)
-  } catch {
-    return '[unserializable result]'
-  }
 }
 
 function countFromToolOutput(output: string | undefined, key: string): number | undefined {
@@ -375,7 +373,9 @@ function upsertToolPart(
 function readAgentToolPayload(payload: AgentToolEventPayload): {
   toolCallId: string
   toolName: string
+  state?: AgentToolEventPayload['state']
   input?: string
+  inputDelta?: string
   output?: string
   errorMessage?: string
   approval?: ChatToolApproval
@@ -384,9 +384,10 @@ function readAgentToolPayload(payload: AgentToolEventPayload): {
   const toolName = payload.toolName
   if (!toolCallId || !toolName) return null
   const input = payload.inputPreview
+  const inputDelta = 'delta' in payload ? payload.delta : undefined
   const output = 'outputPreview' in payload ? payload.outputPreview : undefined
   const errorMessage = 'error' in payload ? payload.error.message : undefined
-  return { toolCallId, toolName, input, output, errorMessage }
+  return { toolCallId, toolName, input, inputDelta, output, errorMessage, state: payload.state }
 }
 
 function toChatToolApproval(request: DoiyApprovalRequest): ChatToolApproval {
@@ -466,7 +467,13 @@ export class ChatStreamService {
     return this.sessionService.createSession()
   }
 
-  private applyToolPart(active: ActiveChatStream, toolPart: ChatMessageToolPart): void {
+  private applyToolPart(
+    active: ActiveChatStream,
+    toolPart: ChatMessageToolPart & {
+      state?: ChatStreamEventPayloadMap['chat.stream.tool']['state']
+      inputDelta?: string
+    },
+  ): void {
     const message = this.messageService.getMessage(active.messageId)
     if (!message) return
     const existing = message.parts.find(
@@ -488,6 +495,8 @@ export class ChatStreamService {
       toolCallId: mergedToolPart.toolCallId,
       toolName: mergedToolPart.toolName,
       status: mergedToolPart.status,
+      state: toolPart.state ?? (mergedToolPart.status === 'done' ? 'result' : mergedToolPart.status === 'error' ? 'error' : undefined),
+      inputDelta: toolPart.inputDelta,
       input: mergedToolPart.input,
       output: mergedToolPart.output,
       display: mergedToolPart.display,
@@ -502,12 +511,17 @@ export class ChatStreamService {
     })
   }
 
-  private requestToolApproval(active: ActiveChatStream, request: DoiyApprovalRequest): Promise<{ approved: boolean; reason?: string }> {
+  private pauseForToolApproval(
+    active: ActiveChatStream,
+    request: DoiyApprovalRequest,
+    state: DoiyAgentState,
+    resume: PendingChatApproval['resume'],
+  ): { paused: true } {
     if (!request.toolCall) {
-      return Promise.reject(new Error('AGENT_APPROVAL_INVALID: Approval request is missing a tool call.'))
+      throw new Error('AGENT_APPROVAL_INVALID: Approval request is missing a tool call.')
     }
     if (active.pendingApproval) {
-      return Promise.reject(new Error('AGENT_APPROVAL_CONFLICT: Another tool approval is already pending.'))
+      throw new Error('AGENT_APPROVAL_CONFLICT: Another tool approval is already pending.')
     }
 
     const approval = toChatToolApproval(request)
@@ -521,23 +535,14 @@ export class ChatStreamService {
       toolName: request.toolCall.name,
     })
     this.emitApproval(active, approval, inputPreview)
-
-    return new Promise((resolve, reject) => {
-      const onAbort = () => {
-        if (active.pendingApproval?.approval.approvalId !== request.id) return
-        const pending = active.pendingApproval
-        active.pendingApproval = undefined
-        pending.removeAbortListener()
-        reject(new Error('AGENT_APPROVAL_CANCELLED: Approval was cancelled.'))
-      }
-      active.controller.signal.addEventListener('abort', onAbort, { once: true })
-      active.pendingApproval = {
-        approval,
-        reject,
-        removeAbortListener: () => active.controller.signal.removeEventListener('abort', onAbort),
-        resolve,
-      }
-    })
+    active.paused = true
+    active.pendingApproval = {
+      approval,
+      request,
+      resume,
+      state,
+    }
+    return { paused: true }
   }
 
   respondToolApproval(input: {
@@ -557,9 +562,6 @@ export class ChatStreamService {
       return false
     }
 
-    active.pendingApproval = undefined
-    pending.removeAbortListener()
-
     const approval: ChatToolApproval = {
       ...pending.approval,
       status: input.approved ? 'approved' : 'rejected',
@@ -573,10 +575,23 @@ export class ChatStreamService {
       toolName: pending.approval.toolName,
     })
     this.emitApproval(active, approval)
-    pending.resolve({
-      approved: input.approved,
-      reason: input.reason,
-    })
+    active.pendingApproval = undefined
+    active.paused = false
+    void this.runModelStream(
+      active,
+      pending.resume.sessionId,
+      pending.resume.contextMessages,
+      pending.resume.requestedModel,
+      pending.resume.mode,
+      pending.resume.wikiWriteback,
+      {
+        decision: {
+          approved: input.approved,
+          reason: input.reason,
+        },
+        state: pending.state,
+      },
+    )
     return true
   }
 
@@ -713,8 +728,6 @@ export class ChatStreamService {
 
     this.activeStreams.delete(streamId)
     if (active.pendingApproval) {
-      active.pendingApproval.removeAbortListener()
-      active.pendingApproval.reject(new Error('AGENT_APPROVAL_CANCELLED: Stream was cancelled.'))
       active.pendingApproval = undefined
     }
     active.controller.abort('user_cancelled')
@@ -728,6 +741,10 @@ export class ChatStreamService {
     requestedModel: string,
     mode: ChatPipelineMode,
     wikiWriteback: boolean,
+    approvalResume?: {
+      state: DoiyAgentState
+      decision: { approved: boolean; reason?: string }
+    },
   ): Promise<void> {
     try {
       const modelId = requestedModel
@@ -750,6 +767,7 @@ export class ChatStreamService {
         modelId,
         runId,
         wikiWriteback,
+        allowedWriteTools: ['note_write'],
         abortSignal: active.controller.signal,
         onEvent: (event) => {
           if (active.cancelled) return
@@ -783,7 +801,9 @@ export class ChatStreamService {
                 toolCallId: parsed.toolCallId,
                 toolName: parsed.toolName,
                 status: 'running',
+                state: parsed.state,
                 input: parsed.input,
+                inputDelta: parsed.inputDelta,
                 approval: parsed.approval,
               })
               return
@@ -794,7 +814,9 @@ export class ChatStreamService {
                 toolCallId: parsed.toolCallId,
                 toolName: parsed.toolName,
                 status: 'done',
+                state: parsed.state,
                 input: parsed.input,
+                inputDelta: parsed.inputDelta,
                 output: parsed.output,
                 approval: parsed.approval,
               })
@@ -806,14 +828,23 @@ export class ChatStreamService {
                 toolCallId: parsed.toolCallId,
                 toolName: parsed.toolName,
                 status: 'error',
+                state: parsed.state,
                 input: parsed.input,
+                inputDelta: parsed.inputDelta,
                 output: parsed.errorMessage ?? 'Tool failed',
                 approval: parsed.approval,
               })
             }
           }
         },
-        onApprovalRequired: (request) => this.requestToolApproval(active, request),
+        onApprovalRequired: async (request, state) => this.pauseForToolApproval(active, request, state, {
+          contextMessages,
+          mode,
+          requestedModel,
+          sessionId,
+          wikiWriteback,
+        }),
+        approvalResume,
       })
 
       if (active.cancelled) {
@@ -873,6 +904,15 @@ export class ChatStreamService {
         finishReason: 'stop',
       })
     } catch (error) {
+      if (error instanceof AgentApprovalPausedError) {
+        this.logger.info({
+          streamId: active.streamId,
+          sessionId,
+          approvalId: error.approval.id,
+        }, 'stream paused for tool approval')
+        active.paused = true
+        return
+      }
       if (active.controller.signal.aborted) {
         this.logger.info({
           streamId: active.streamId,
@@ -909,7 +949,9 @@ export class ChatStreamService {
         }
       }
     } finally {
-      this.activeStreams.delete(active.streamId)
+      if (!active.paused) {
+        this.activeStreams.delete(active.streamId)
+      }
     }
   }
 }

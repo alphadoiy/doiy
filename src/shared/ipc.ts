@@ -558,6 +558,87 @@ export type CancelAgentQueryStreamResult = {
   streamId: string
 }
 
+export type AgentRuntimeStatus =
+  | 'idle'
+  | 'starting'
+  | 'running'
+  | 'waiting_for_approval'
+  | 'waiting_for_clarification'
+  | 'cancelling'
+  | 'cancelled'
+  | 'succeeded'
+  | 'failed'
+  | 'interrupted'
+
+export type AgentRuntimeToolCallStatus =
+  | 'detected'
+  | 'input_streaming'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+
+export type AgentRuntimeToolCallSnapshot = {
+  toolCallId: string
+  toolName: string
+  status: AgentRuntimeToolCallStatus
+  startedAt: number
+  updatedAt: number
+  inputPreview?: string
+  outputPreview?: string
+  error?: IpcError
+}
+
+export type AgentRuntimeCurrentInstruction = {
+  type: string
+  startedAt: number
+  label?: string
+}
+
+export type AgentRuntimeUsageSnapshot = {
+  inputTokens: number
+  outputTokens: number
+  totalTokens: number
+  toolCallCount: number
+  stepCount: number
+  durationMs?: number
+}
+
+export type AgentRuntimeInterruptionSnapshot = {
+  reason: string
+  interruptedAt: number
+  canResume: boolean
+}
+
+export type AgentRuntimeStatusSnapshot = {
+  id: string
+  operationId: string
+  jobId?: string
+  runId?: string
+  taskType?: AgentTaskType
+  status: AgentRuntimeStatus
+  phase: string
+  currentInstruction?: AgentRuntimeCurrentInstruction
+  activeToolCalls: Record<string, AgentRuntimeToolCallSnapshot>
+  usage: AgentRuntimeUsageSnapshot
+  interruption?: AgentRuntimeInterruptionSnapshot
+  error?: IpcError
+  metadata?: Record<string, unknown>
+  createdAt: number
+  updatedAt: number
+  startedAt?: number
+  finishedAt?: number
+}
+
+export type AgentRuntimeStatusListResult = {
+  active: AgentRuntimeStatusSnapshot[]
+  recent: AgentRuntimeStatusSnapshot[]
+}
+
+export type AgentRuntimeStatusChangedPayload = {
+  snapshot: AgentRuntimeStatusSnapshot
+  updatedAt: number
+}
+
 export type AgentStreamEventBase = {
   eventId: string
   streamId: string
@@ -845,6 +926,8 @@ export type ChatStreamEventPayloadMap = {
     toolCallId: string
     toolName: string
     status: 'running' | 'done' | 'error'
+    state?: 'input-streaming' | 'input-available' | 'running' | 'result' | 'error'
+    inputDelta?: string
     input?: string
     output?: string
     display?: ToolCallDisplay
@@ -1122,6 +1205,8 @@ export interface WorkbenchApi {
   cancelAgentQueryStream: (streamId: string) => Promise<IpcResponse<CancelAgentQueryStreamResult>>
   rebuildAgentIndex: () => Promise<IpcResponse<AgentJobResult>>
   runAgentLint: () => Promise<IpcResponse<AgentJobResult>>
+  getAgentRuntimeStatus: () => Promise<IpcResponse<AgentRuntimeStatusListResult>>
+  onAgentRuntimeStatusChanged: (listener: (payload: AgentRuntimeStatusChangedPayload) => void) => (() => void)
   onAgentTaskStatusChanged: (listener: (payload: AgentTaskStatusChangedPayload) => void) => (() => void)
   onAgentTaskLogAppended: (listener: (payload: AgentTaskLogAppendedPayload) => void) => (() => void)
   onAgentScheduledTaskFired: (listener: (payload: AgentScheduledTaskFiredPayload) => void) => (() => void)

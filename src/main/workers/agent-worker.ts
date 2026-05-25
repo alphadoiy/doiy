@@ -19,6 +19,7 @@ import type {
 } from '@/shared/worker-protocol'
 import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
 import { resolveModelFromSettings } from '@/shared/model/resolveModel'
+import { stringifyPreview } from '@/shared/textPreview'
 import { initDatabaseProxy, handleDbResponse } from '../services/database/DatabaseProxy'
 import { buildAgentTools } from '../services/agent/tools'
 
@@ -29,24 +30,9 @@ type AgentQueryStreamEvent = {
   }
 }[AgentStreamEventKind]
 
-const MAX_TOOL_PREVIEW_CHARS = 1600
 const activeAbortControllers = new Map<string, AbortController>()
 
 let workerConfig: { dbPath: string; userDataPath: string; cwd: string; providerToken?: string } | null = null
-
-function limitPreview(value: string): string {
-  if (value.length <= MAX_TOOL_PREVIEW_CHARS) return value
-  return `${value.slice(0, MAX_TOOL_PREVIEW_CHARS)}…`
-}
-
-function stringifyPreview(value: unknown): string {
-  if (typeof value === 'string') return limitPreview(value)
-  try {
-    return limitPreview(JSON.stringify(value, null, 2))
-  } catch {
-    return '[unserializable result]'
-  }
-}
 
 function extractAssistantErrorMessage(message: unknown): string | null {
   if (!message || typeof message !== 'object') return null
@@ -209,7 +195,7 @@ async function executeQuery(id: string, params: AgentWorkerQueryParams): Promise
             const errorMessage = event.result?.content?.[0]?.type === 'text' ? event.result.content[0].text : 'Tool execution failed'
             emitEvent({ kind: 'agent.query.tool.error', payload: { toolCallId: event.toolCallId, toolName: event.toolName, state: 'error', inputPreview: '', error: { code: 'AGENT_TOOL_FAILED', message: errorMessage }, startedAt, finishedAt } })
           } else {
-            const outputPreview = event.result?.content?.[0]?.type === 'text' ? limitPreview(event.result.content[0].text) : ''
+            const outputPreview = event.result?.content?.[0]?.type === 'text' ? stringifyPreview(event.result.content[0].text) : ''
             emitEvent({ kind: 'agent.query.tool.complete', payload: { toolCallId: event.toolCallId, toolName: event.toolName, state: 'result', inputPreview: '', outputPreview, result: event.result, startedAt, finishedAt } })
           }
           break

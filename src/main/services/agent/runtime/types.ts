@@ -1,3 +1,11 @@
+import type {
+  AgentRuntimeCurrentInstruction,
+  AgentRuntimeInterruptionSnapshot,
+  AgentRuntimeStatus,
+  AgentRuntimeToolCallSnapshot,
+  AgentRuntimeUsageSnapshot,
+} from '@/shared/ipc'
+
 export type DoiyAgentStatus =
   | 'idle'
   | 'running'
@@ -104,6 +112,7 @@ export interface DoiyAgentContext {
 export interface DoiyAgentState {
   operationId: string
   status: DoiyAgentStatus
+  runtimeStatus: AgentRuntimeStatus
   phase: DoiyAgentPhase
   messages: unknown[]
   createdAt: number
@@ -114,6 +123,10 @@ export interface DoiyAgentState {
   pendingApproval?: DoiyApprovalRequest
   pendingApprovalQueue?: DoiyApprovalRequest[]
   pendingClarification?: DoiyClarificationRequest
+  currentInstruction?: AgentRuntimeCurrentInstruction
+  activeToolCalls: Record<string, AgentRuntimeToolCallSnapshot>
+  usage: AgentRuntimeUsageSnapshot
+  interruption?: AgentRuntimeInterruptionSnapshot
   toolResults: DoiyToolResult[]
   metadata?: Record<string, unknown>
   error?: { code: string; message: string }
@@ -136,6 +149,8 @@ export interface DoiyAgentEvent {
   type:
     | 'step_started'
     | 'step_completed'
+    | 'instruction_started'
+    | 'instruction_completed'
     | 'llm_delta'
     | 'llm_completed'
     | 'tool_call_detected'

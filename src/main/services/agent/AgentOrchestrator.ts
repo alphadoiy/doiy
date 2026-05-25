@@ -3,14 +3,21 @@ import { randomUUID } from 'node:crypto'
 import type { App } from 'electron'
 import { AgentJobQueue } from './AgentJobQueue'
 import { AgentQueryEngine } from './AgentQueryEngine'
+import { AgentRuntimeStatusRegistry } from './AgentRuntimeStatusRegistry'
 import type { IngestPipelineService } from '../retrieval/IngestPipelineService'
-import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
+import type {
+  AgentRuntimeStatusChangedPayload,
+  AgentRuntimeStatusListResult,
+  AgentStreamEventKind,
+  AgentStreamEventPayloadMap,
+} from '@/shared/ipc'
 import { appendLogLine, finishRun, markRunningRunsInterrupted, startRun } from './AgentRunLogger'
 import { AgentIdempotencyRepository } from './repository/AgentIdempotencyRepository'
 import { AgentJobRepository } from './repository/AgentJobRepository'
 import { WikiCompilerService } from '../wiki/WikiCompilerService'
 import { getLogger } from '../logging/LoggerService'
 import { executePipelineQueryTask } from './queryTaskPipelineExecutor'
+import type { DoiyAgentEvent } from './runtime'
 import type {
   AgentJob,
   AgentQueryRequest,
@@ -48,6 +55,7 @@ type OrchestratorEvents = {
   statusChanged: (payload: AgentTaskStatusChangedPayload) => void
   logAppended: (payload: AgentTaskLogAppendedPayload) => void
   queryStreamUpdate: (payload: AgentQueryStreamUpdate) => void
+  runtimeStatusChanged: (payload: AgentRuntimeStatusChangedPayload) => void
 }
 
 function getStringField(payload: Record<string, unknown>, key: string): string | undefined {
@@ -147,6 +155,7 @@ export class AgentOrchestrator {
   private readonly emitter = new EventEmitter()
   private readonly jobRepo = new AgentJobRepository()
   private readonly idempotencyRepo = new AgentIdempotencyRepository()
+  private readonly runtimeStatusRegistry = new AgentRuntimeStatusRegistry()
   private readonly runAbortControllers = new Map<string, AbortController>()
   private readonly logger = getLogger('agent.orchestrator')
   private readonly wikiCompiler: WikiCompilerService
@@ -162,6 +171,9 @@ export class AgentOrchestrator {
     this.queue.onStatusChanged((job) => {
       this.jobRepo.upsert(job)
       this.emitStatus(job)
+    })
+    this.runtimeStatusRegistry.onStatusChanged((payload) => {
+      this.emitter.emit('runtimeStatusChanged', payload)
     })
   }
 
@@ -239,6 +251,7 @@ export class AgentOrchestrator {
   cancelJob(jobId: string): boolean {
     const controller = this.runAbortControllers.get(jobId)
     if (controller) {
+      this.runtimeStatusRegistry.markCancellingByJobId(jobId)
       controller.abort('cancelled')
     }
     return this.queue.cancel(jobId)
@@ -246,16 +259,34 @@ export class AgentOrchestrator {
 
   async runQuery(request: AgentQueryRequest): Promise<AgentQueryResult> {
     const run = startRun(`query-direct:${randomUUID()}`, 'query', randomUUID())
+    this.runtimeStatusRegistry.start({
+      jobId: run.jobId,
+      operationId: run.runId,
+      runId: run.runId,
+      taskType: 'query',
+    })
 
     try {
-      const result = await this.queryEngine.execute(request, run.runId)
+      const result = await this.queryEngine.execute(request, run.runId, {
+        onRuntimeEvent: (event) => this.runtimeStatusRegistry.handleEvent({
+          jobId: run.jobId,
+          operationId: run.runId,
+          runId: run.runId,
+          taskType: 'query',
+        }, event),
+      })
       finishRun(run, 'succeeded')
+      this.runtimeStatusRegistry.markTerminalByJobId(run.jobId, 'succeeded')
       const line = appendLogLine(run.runId, 'query', 'direct query completed')
       this.emitLog(run.jobId, run.runId, line)
       return result
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error'
       finishRun(run, 'failed', { code: 'AGENT_QUERY_FAILED', message })
+      this.runtimeStatusRegistry.markTerminalByJobId(run.jobId, 'failed', {
+        code: 'AGENT_QUERY_FAILED',
+        message,
+      })
       const line = appendLogLine(run.runId, 'query', `direct query failed: ${message}`)
       this.emitLog(run.jobId, run.runId, line)
       throw error
@@ -275,6 +306,15 @@ export class AgentOrchestrator {
   onQueryStreamUpdate(listener: OrchestratorEvents['queryStreamUpdate']): () => void {
     this.emitter.on('queryStreamUpdate', listener)
     return () => this.emitter.off('queryStreamUpdate', listener)
+  }
+
+  onRuntimeStatusChanged(listener: OrchestratorEvents['runtimeStatusChanged']): () => void {
+    this.emitter.on('runtimeStatusChanged', listener)
+    return () => this.emitter.off('runtimeStatusChanged', listener)
+  }
+
+  getRuntimeStatus(): AgentRuntimeStatusListResult {
+    return this.runtimeStatusRegistry.list()
   }
 
   private emitStatus(job: AgentJob): void {
@@ -317,6 +357,13 @@ export class AgentOrchestrator {
     job.runId = run.runId
     job.updatedAt = Date.now()
     this.jobRepo.upsert(job)
+    this.runtimeStatusRegistry.start({
+      jobId: job.id,
+      metadata: { traceId: job.traceId },
+      operationId: run.runId,
+      runId: run.runId,
+      taskType: job.taskType,
+    })
 
     try {
       const result = await this.executeByTaskType(job.id, job.taskType, job.payload, run.runId, job.traceId, abortController.signal, (update) => {
@@ -326,17 +373,27 @@ export class AgentOrchestrator {
           kind: update.kind,
           payload: update.payload,
         })
+      }, (event) => {
+        this.runtimeStatusRegistry.handleEvent({
+          jobId: job.id,
+          metadata: { traceId: job.traceId },
+          operationId: run.runId,
+          runId: run.runId,
+          taskType: job.taskType,
+        }, event)
       })
       const current = this.queue.get(job.id)
 
       if (current?.status === 'cancelled') {
         finishRun(run, 'cancelled')
+        this.runtimeStatusRegistry.markTerminalByJobId(job.id, 'cancelled')
         const line = appendLogLine(run.runId, job.taskType, 'job cancelled')
         this.emitLog(job.id, run.runId, line)
         return { ...result, runId: run.runId }
       }
 
       finishRun(run, 'succeeded')
+      this.runtimeStatusRegistry.markTerminalByJobId(job.id, 'succeeded')
       if (job.taskType === 'ingest') {
         this.logger.info({
           jobId: job.id,
@@ -353,12 +410,17 @@ export class AgentOrchestrator {
 
       if (current?.status === 'cancelled') {
         finishRun(run, 'cancelled')
+        this.runtimeStatusRegistry.markTerminalByJobId(job.id, 'cancelled')
         const line = appendLogLine(run.runId, job.taskType, 'job cancelled while running')
         this.emitLog(job.id, run.runId, line)
         return undefined
       }
 
       finishRun(run, 'failed', { code: 'AGENT_JOB_FAILED', message })
+      this.runtimeStatusRegistry.markTerminalByJobId(job.id, 'failed', {
+        code: 'AGENT_JOB_FAILED',
+        message,
+      })
       if (job.taskType === 'ingest' && typeof job.payload.documentId === 'string') {
         this.ingestPipeline.markFailed(job.payload.documentId, message, job.id)
         this.logger.error({
@@ -384,6 +446,7 @@ export class AgentOrchestrator {
     traceId: string,
     abortSignal?: AbortSignal,
     onEvent?: (event: AgentEngineEvent) => void,
+    onRuntimeEvent?: (event: DoiyAgentEvent) => void,
   ): Promise<Record<string, unknown>> {
     switch (taskType) {
       case 'query': {
@@ -393,6 +456,7 @@ export class AgentOrchestrator {
           runId,
           abortSignal,
           onEvent,
+          onRuntimeEvent,
         })
         if (pipelineResult) {
           return pipelineResult as unknown as Record<string, unknown>
@@ -408,6 +472,7 @@ export class AgentOrchestrator {
         const result = await this.queryEngine.execute(request, runId, {
           abortSignal,
           onEvent,
+          onRuntimeEvent,
         })
         return result as unknown as Record<string, unknown>
       }

@@ -19,6 +19,7 @@ export interface CreateDoiyQueryRuntimeOptions {
   maxSteps?: number
   metadata?: Record<string, unknown>
   getSearchService?: () => HybridSearchService
+  allowedWriteTools?: string[]
   enableWriteTools?: boolean
   abortSignal?: AbortSignal
   onEvent?: (event: DoiyAgentEvent) => void
@@ -35,6 +36,7 @@ export function createDoiyQueryRuntime(options: CreateDoiyQueryRuntimeOptions): 
     toolRegistry: registry,
   })
   const factoryContext = {
+    allowedWriteTools: options.allowedWriteTools,
     enableWriteTools: options.enableWriteTools,
     getSearchService: options.getSearchService,
     roots: options.roots,

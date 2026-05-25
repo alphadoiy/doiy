@@ -1,5 +1,6 @@
 import { validateToolArguments, type ToolResultMessage } from '@mariozechner/pi-ai'
 import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
+import { stringifyPreview } from '@/shared/textPreview'
 import type { DoiyToolFactoryContext, DoiyToolRegistry } from '../tools/registry'
 import type {
   DoiyAgentEvent,
@@ -177,10 +178,28 @@ export function createDoiyToolExecutors(options: DoiyToolExecutorsOptions): Pick
     const { result, events } = await executeOne(instruction.payload.toolCall, state)
     const nextState: DoiyAgentState = {
       ...state,
+      activeToolCalls: {
+        ...state.activeToolCalls,
+        [result.toolCallId]: {
+          error: result.error,
+          inputPreview: stringifyPreview(instruction.payload.toolCall.arguments),
+          outputPreview: result.result ? stringifyPreview(result.result) : undefined,
+          startedAt: state.activeToolCalls[result.toolCallId]?.startedAt ?? now(),
+          status: result.ok ? 'succeeded' : 'failed',
+          toolCallId: result.toolCallId,
+          toolName: result.toolName,
+          updatedAt: now(),
+        },
+      },
       messages: [...state.messages, toToolResultMessage(instruction.payload.toolCall, result, now())],
       phase: 'tool_result',
+      runtimeStatus: 'running',
       status: 'running',
       toolResults: [...state.toolResults, result],
+      usage: {
+        ...state.usage,
+        toolCallCount: state.usage.toolCallCount + 1,
+      },
       updatedAt: now(),
     }
     return {
@@ -209,10 +228,29 @@ export function createDoiyToolExecutors(options: DoiyToolExecutorsOptions): Pick
     )
     const nextState: DoiyAgentState = {
       ...state,
+      activeToolCalls: results.reduce((acc, result, index) => {
+        const toolCall = instruction.payload.toolCalls[index]
+        acc[result.toolCallId] = {
+          error: result.error,
+          inputPreview: stringifyPreview(toolCall.arguments),
+          outputPreview: result.result ? stringifyPreview(result.result) : undefined,
+          startedAt: state.activeToolCalls[result.toolCallId]?.startedAt ?? now(),
+          status: result.ok ? 'succeeded' : 'failed',
+          toolCallId: result.toolCallId,
+          toolName: result.toolName,
+          updatedAt: now(),
+        }
+        return acc
+      }, { ...state.activeToolCalls }),
       messages: [...state.messages, ...toolResultMessages],
       phase: 'tools_batch_result',
+      runtimeStatus: 'running',
       status: 'running',
       toolResults: [...state.toolResults, ...results],
+      usage: {
+        ...state.usage,
+        toolCallCount: state.usage.toolCallCount + results.length,
+      },
       updatedAt: now(),
     }
     return {

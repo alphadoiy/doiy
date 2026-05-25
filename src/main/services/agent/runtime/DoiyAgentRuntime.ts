@@ -54,6 +54,25 @@ function normalizeError(error: unknown): { code: string; message: string } {
   }
 }
 
+function runtimeStatusFromAgentStatus(status: DoiyAgentState['status']): DoiyAgentState['runtimeStatus'] {
+  switch (status) {
+    case 'idle':
+      return 'idle'
+    case 'running':
+      return 'running'
+    case 'waiting_for_approval':
+      return 'waiting_for_approval'
+    case 'waiting_for_clarification':
+      return 'waiting_for_clarification'
+    case 'done':
+      return 'succeeded'
+    case 'error':
+      return 'failed'
+    case 'interrupted':
+      return 'interrupted'
+  }
+}
+
 export class DoiyAgentRuntime {
   private readonly executors: Record<DoiyAgentInstruction['type'], DoiyInstructionExecutor>
   private readonly onEvent?: (event: DoiyAgentEvent) => void
@@ -106,9 +125,18 @@ export class DoiyAgentRuntime {
       metadata: input.metadata,
       operationId: input.operationId,
       phase: 'init',
+      activeToolCalls: {},
+      runtimeStatus: 'idle',
       status: 'idle',
       stepCount: 0,
       toolResults: [],
+      usage: {
+        inputTokens: 0,
+        outputTokens: 0,
+        stepCount: 0,
+        toolCallCount: 0,
+        totalTokens: 0,
+      },
       updatedAt: now,
     }
   }
@@ -151,6 +179,7 @@ export class DoiyAgentRuntime {
           : input.state.messages,
         pendingApproval: undefined,
         phase: 'approval_result',
+        runtimeStatus: 'running',
         status: 'running',
         updatedAt: now,
       },
@@ -163,7 +192,12 @@ export class DoiyAgentRuntime {
   ): Promise<DoiyInstructionExecutorResult> {
     const workingState = cloneState(state)
     workingState.status = workingState.status === 'idle' ? 'running' : workingState.status
+    workingState.runtimeStatus = runtimeStatusFromAgentStatus(workingState.status)
     workingState.stepCount += 1
+    workingState.usage = {
+      ...workingState.usage,
+      stepCount: workingState.stepCount,
+    }
     workingState.updatedAt = this.now()
 
     const runtimeContext: DoiyAgentContext = context ?? {
@@ -189,10 +223,28 @@ export class DoiyAgentRuntime {
 
       for (const instruction of instructions) {
         const executor = this.executors[instruction.type]
+        const instructionState: DoiyAgentState = {
+          ...currentState,
+          currentInstruction: {
+            startedAt: this.now(),
+            type: instruction.type,
+          },
+          runtimeStatus: 'running',
+          updatedAt: this.now(),
+        }
+        this.emit(events, instructionState, 'instruction_started', instructionState.currentInstruction)
         const result = await executor(instruction, currentState, runtimeContext)
         currentState = result.state
         events.push(...(result.events ?? []))
         nextContext = result.nextContext ?? nextContext
+        const completedInstructionState: DoiyAgentState = {
+          ...currentState,
+          currentInstruction: undefined,
+          runtimeStatus: runtimeStatusFromAgentStatus(currentState.status),
+          updatedAt: this.now(),
+        }
+        currentState = completedInstructionState
+        this.emit(events, currentState, 'instruction_completed', { type: instruction.type, status: currentState.status })
 
         if (
           currentState.status === 'waiting_for_approval' ||
@@ -212,6 +264,7 @@ export class DoiyAgentRuntime {
       const failedState: DoiyAgentState = {
         ...workingState,
         error: normalizedError,
+        runtimeStatus: 'failed',
         status: 'error',
         updatedAt: this.now(),
       }
@@ -257,6 +310,7 @@ export class DoiyAgentRuntime {
       ...state,
       phase: 'plan_result',
       plan: instruction.payload,
+      runtimeStatus: 'running',
       status: 'running',
       updatedAt: this.now(),
     }
@@ -290,6 +344,7 @@ export class DoiyAgentRuntime {
       ...state,
       phase: 'plan_result',
       plan: nextPlan,
+      runtimeStatus: 'running',
       status: 'running',
       updatedAt: this.now(),
     }
@@ -316,6 +371,7 @@ export class DoiyAgentRuntime {
       ...state,
       pendingApproval,
       pendingApprovalQueue: instruction.payload.remainingRequests ?? state.pendingApprovalQueue ?? [],
+      runtimeStatus: 'waiting_for_approval',
       status: 'waiting_for_approval',
       updatedAt: this.now(),
     }
@@ -332,6 +388,7 @@ export class DoiyAgentRuntime {
     const nextState: DoiyAgentState = {
       ...state,
       pendingClarification: instruction.payload,
+      runtimeStatus: 'waiting_for_clarification',
       status: 'waiting_for_clarification',
       updatedAt: this.now(),
     }
@@ -347,6 +404,7 @@ export class DoiyAgentRuntime {
     const nextState: DoiyAgentState = {
       ...state,
       phase: state.phase,
+      runtimeStatus: 'succeeded',
       status: 'done',
       updatedAt: this.now(),
     }

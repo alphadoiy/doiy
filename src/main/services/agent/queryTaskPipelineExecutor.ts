@@ -3,7 +3,7 @@ import type { ChatPipelineMode } from '@/shared/ipc'
 import { loadChatModelSettings } from '../preferences/PreferenceService'
 import { resolvePipeline, type AgentQueryStreamEvent, type ChatModelMessage } from '../chat/pipelines'
 import type { AgentQueryResult } from './types'
-import type { DoiyApprovalRequest } from './runtime'
+import type { DoiyAgentEvent, DoiyApprovalRequest } from './runtime'
 
 function normalizePipelineMode(value: unknown): ChatPipelineMode | null {
   return value === 'default' || value === 'knowledge' || value === 'wiki' ? value : null
@@ -15,7 +15,11 @@ type ExecutePipelineQueryTaskInput = {
   runId: string
   abortSignal?: AbortSignal
   onEvent?: (event: AgentQueryStreamEvent) => void
-  onApprovalRequired?: (request: DoiyApprovalRequest) => Promise<{ approved: boolean; reason?: string }>
+  onRuntimeEvent?: (event: DoiyAgentEvent) => void
+  onApprovalRequired?: (
+    request: DoiyApprovalRequest,
+    state: import('./runtime').DoiyAgentState,
+  ) => Promise<{ approved: boolean; reason?: string } | { paused: true }>
 }
 
 export async function executePipelineQueryTask(
@@ -45,6 +49,7 @@ export async function executePipelineQueryTask(
     abortSignal: input.abortSignal,
     onApprovalRequired: input.onApprovalRequired,
     onEvent: (event) => input.onEvent?.(event),
+    onRuntimeEvent: input.onRuntimeEvent,
   })
 
   return result

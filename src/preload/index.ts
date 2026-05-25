@@ -6,6 +6,8 @@ import type {
   AgentJobResult,
   AgentQueryRequest,
   AgentQueryResponseResult,
+  AgentRuntimeStatusChangedPayload,
+  AgentRuntimeStatusListResult,
   AgentScheduledTaskFiredPayload,
   AgentStreamEvent,
   AgentTaskLogAppendedPayload,
@@ -306,6 +308,13 @@ const api: WorkbenchApi = {
     ipcRenderer.invoke(IPC_CHANNELS.agentRebuildIndex),
   runAgentLint: (): Promise<IpcResponse<AgentJobResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.agentRunLint),
+  getAgentRuntimeStatus: (): Promise<IpcResponse<AgentRuntimeStatusListResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentGetRuntimeStatus),
+  onAgentRuntimeStatusChanged: (listener: (payload: AgentRuntimeStatusChangedPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: AgentRuntimeStatusChangedPayload) => listener(payload)
+    ipcRenderer.on(IPC_CHANNELS.agentRuntimeStatusChanged, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.agentRuntimeStatusChanged, handler)
+  },
   onAgentTaskStatusChanged: (listener: (payload: AgentTaskStatusChangedPayload) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: AgentTaskStatusChangedPayload) => listener(payload)
     ipcRenderer.on(IPC_CHANNELS.agentTaskStatusChanged, handler)

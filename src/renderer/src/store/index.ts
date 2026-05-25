@@ -35,7 +35,17 @@ export {
 
 export {
   useAgentStore,
+  selectActiveAgentRuntimes,
+  selectAgentRuntimeActiveToolCalls,
+  selectAgentRuntimeByJobId,
+  selectAgentRuntimeSnapshots,
+  selectAgentRuntimeWaitingForApproval,
+  selectHasRunningAgentRuntime,
+  selectPrimaryActiveAgentRuntime,
+  selectPrimaryActiveAgentRuntimeIndicator,
+  selectRecentAgentRuntimes,
 } from "./useAgentStore";
+export type { AgentRuntimeIndicatorState } from "./useAgentStore";
 
 export {
   useDocumentViewerStore,

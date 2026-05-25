@@ -11,6 +11,7 @@ import type { HybridSearchService } from '../../retrieval/HybridSearchService'
 export interface DoiyToolFactoryContext {
   roots: string[]
   enableWriteTools?: boolean
+  allowedWriteTools?: string[]
   allowWikiWrite?: boolean
   getSearchService?: () => HybridSearchService
 }

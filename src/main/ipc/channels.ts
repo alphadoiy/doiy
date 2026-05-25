@@ -98,6 +98,8 @@ export const IPC_CHANNELS = {
   agentQueryStreamEvent: 'agent:query-stream-event',
   agentRebuildIndex: 'agent:rebuild-index',
   agentRunLint: 'agent:run-lint',
+  agentGetRuntimeStatus: 'agent:get-runtime-status',
+  agentRuntimeStatusChanged: 'agent:runtime-status-changed',
   agentTaskStatusChanged: 'agent:task-status-changed',
   agentTaskLogAppended: 'agent:task-log-appended',
   agentScheduledTaskFired: 'agent:scheduled-task-fired',

@@ -3,6 +3,7 @@ import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as Pi
 import { Agent } from '@mariozechner/pi-agent-core'
 import type { AgentEvent, AgentMessage } from '@mariozechner/pi-agent-core'
 import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
+import { stringifyPreview, truncateText } from '@/shared/textPreview'
 import { resolveModelConfig } from '../agent/PiModelResolver'
 import { buildWikiTools } from '../agent/tools'
 import type { AgentQueryResult } from '../agent/types'
@@ -11,7 +12,6 @@ import { createWikiError } from './WikiSourceService'
 
 const logger = getLogger('wiki.agent')
 const MAX_LOG_CHARS = 4000
-const MAX_TOOL_PREVIEW_CHARS = 1600
 
 type AgentQueryStreamEvent = {
   [K in AgentStreamEventKind]: {
@@ -35,22 +35,7 @@ type ExecuteWikiOptions = {
 type ModelMessageInput = { role: 'system' | 'user' | 'assistant'; content: string }
 
 function clipForLog(value: string): string {
-  if (value.length <= MAX_LOG_CHARS) return value
-  return `${value.slice(0, MAX_LOG_CHARS)}…`
-}
-
-function limitPreview(value: string): string {
-  if (value.length <= MAX_TOOL_PREVIEW_CHARS) return value
-  return `${value.slice(0, MAX_TOOL_PREVIEW_CHARS)}…`
-}
-
-function stringifyPreview(value: unknown): string {
-  if (typeof value === 'string') return limitPreview(value)
-  try {
-    return limitPreview(JSON.stringify(value, null, 2))
-  } catch {
-    return '[unserializable result]'
-  }
+  return truncateText(value, MAX_LOG_CHARS)
 }
 
 function extractAssistantErrorMessage(message: unknown): string | null {
@@ -225,7 +210,7 @@ export class WikiAgentEngine {
               },
             })
           } else {
-            const outputPreview = event.result?.content?.[0]?.type === 'text' ? limitPreview(event.result.content[0].text) : ''
+            const outputPreview = event.result?.content?.[0]?.type === 'text' ? stringifyPreview(event.result.content[0].text) : ''
             options.onEvent?.({
               kind: 'agent.query.tool.complete',
               payload: {
@@ -283,4 +268,3 @@ export class WikiAgentEngine {
     }
   }
 }
-

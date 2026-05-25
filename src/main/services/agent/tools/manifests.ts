@@ -14,8 +14,8 @@ import { createWikiReadTool } from './wikiReadTool'
 import { createWikiWriteTool } from './wikiWriteTool'
 import { createToolManifest, DoiyToolRegistry, type DoiyToolFactoryContext, type DoiyToolManifest } from './registry'
 
-function writeEnabled(context: DoiyToolFactoryContext): boolean {
-  return context.enableWriteTools === true
+function writeEnabled(context: DoiyToolFactoryContext, toolName: string): boolean {
+  return context.enableWriteTools === true || context.allowedWriteTools?.includes(toolName) === true
 }
 
 function wikiWriteEnabled(context: DoiyToolFactoryContext): boolean {
@@ -101,7 +101,7 @@ export const doiyToolManifests: DoiyToolManifest[] = [
   }),
   createToolManifest({
     category: 'write',
-    create: (context) => maybeTool(writeEnabled(context), createNoteWriteTool),
+    create: (context) => maybeTool(writeEnabled(context, 'note_write'), createNoteWriteTool),
     description: 'Create or update notes.',
     display: { defaultExpanded: true, title: '写入笔记', variant: 'write' },
     enabledByDefault: true,
@@ -113,7 +113,7 @@ export const doiyToolManifests: DoiyToolManifest[] = [
   }),
   createToolManifest({
     category: 'knowledge',
-    create: (context) => maybeTool(writeEnabled(context), createKnowledgeCreateTool),
+    create: (context) => maybeTool(writeEnabled(context, 'knowledge_create'), createKnowledgeCreateTool),
     description: 'Create a markdown document in the knowledge base.',
     display: { defaultExpanded: true, title: '创建知识库文档', variant: 'write' },
     enabledByDefault: true,
@@ -125,7 +125,7 @@ export const doiyToolManifests: DoiyToolManifest[] = [
   }),
   createToolManifest({
     category: 'run',
-    create: (context) => maybeTool(writeEnabled(context), () => createShellTool(context.roots)),
+    create: (context) => maybeTool(writeEnabled(context, 'shell'), () => createShellTool(context.roots)),
     description: 'Execute a shell command in an approved workspace directory.',
     display: { defaultExpanded: true, title: '执行命令', variant: 'run' },
     enabledByDefault: true,
