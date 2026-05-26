@@ -8,9 +8,9 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import type { AgentEvent, AgentMessage } from '@mariozechner/pi-agent-core'
-import { Agent } from '@mariozechner/pi-agent-core'
-import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as PiUserMessage } from '@mariozechner/pi-ai'
+import type { AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core'
+import { Agent } from '@earendil-works/pi-agent-core'
+import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as PiUserMessage } from '@earendil-works/pi-ai'
 import type {
   AgentWorkerRequest,
   AgentWorkerResponse,

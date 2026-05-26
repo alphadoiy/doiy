@@ -939,8 +939,8 @@ img.ProseMirror-separator {
   --chat-sidebar-border: rgba(0, 0, 0, 0.06);
   --chat-sidebar-hover: rgba(0, 0, 0, 0.04);
   --chat-sidebar-active: rgba(0, 0, 0, 0.06);
-  --chat-thinking-bg: rgba(245, 158, 11, 0.05);
-  --chat-thinking-border: rgba(245, 158, 11, 0.14);
+  --chat-thinking-bg: rgba(0, 0, 0, 0.025);
+  --chat-thinking-border: rgba(0, 0, 0, 0.075);
   --chat-tool-bg: rgba(0, 0, 0, 0.025);
   --chat-tool-border: rgba(0, 0, 0, 0.075);
   --chat-error-bg: rgba(220, 38, 38, 0.06);
@@ -957,8 +957,8 @@ img.ProseMirror-separator {
     --chat-sidebar-border: rgba(255, 255, 255, 0.06);
     --chat-sidebar-hover: rgba(255, 255, 255, 0.05);
     --chat-sidebar-active: rgba(255, 255, 255, 0.08);
-    --chat-thinking-bg: rgba(245, 158, 11, 0.06);
-    --chat-thinking-border: rgba(245, 158, 11, 0.16);
+    --chat-thinking-bg: rgba(255, 255, 255, 0.04);
+    --chat-thinking-border: rgba(255, 255, 255, 0.09);
     --chat-tool-bg: rgba(255, 255, 255, 0.045);
     --chat-tool-border: rgba(255, 255, 255, 0.09);
     --chat-error-bg: rgba(248, 113, 113, 0.08);

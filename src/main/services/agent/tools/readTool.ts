@@ -1,6 +1,6 @@
 import fs from 'node:fs'
-import { Type } from '@mariozechner/pi-ai'
-import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
+import { Type } from '@earendil-works/pi-ai'
+import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import { normalizePath, toReadableFilePath, isPathWithinRoots } from './pathUtils'
 
 const MAX_TOOL_FILE_BYTES = 1024 * 1024

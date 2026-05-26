@@ -1,5 +1,5 @@
 import type { App } from 'electron'
-import type { Model } from '@mariozechner/pi-ai'
+import type { Model } from '@earendil-works/pi-ai'
 import { resolveModelFromSettings } from '@/shared/model/resolveModel'
 import {
   loadEmbeddingSettings,

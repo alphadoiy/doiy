@@ -20,6 +20,7 @@ import type {
   ChatMessageCitationPart,
   ChatMessageErrorPart,
 } from '@/shared/ipc'
+import { isToolResultThinkingPlaceholder } from '@/shared/chatThinking'
 import { useChatStore } from '../../store/useChatStore'
 import { useDocumentViewerStore } from '../../store/useDocumentViewerStore'
 import { useTabStore } from '../../store/useTabStore'
@@ -57,6 +58,8 @@ function TextPartView({
 function ThinkingPartView({ part, isStreaming }: { part: ChatMessageThinkingPart; isStreaming: boolean }) {
   const [expanded, setExpanded] = useState(isStreaming)
   const [userToggled, setUserToggled] = useState(false)
+  const isPlaceholder = isToolResultThinkingPlaceholder(part)
+  const label = isStreaming || isPlaceholder ? '正在思考' : '思考过程'
 
   useEffect(() => {
     if (userToggled) return
@@ -86,7 +89,13 @@ function ThinkingPartView({ part, isStreaming }: { part: ChatMessageThinkingPart
         ) : (
           <ChevronRight size={13} strokeWidth={2} />
         )}
-        <span>思考过程</span>
+        <span>{label}</span>
+        {isStreaming && (
+          <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-normal text-(--outline-variant)">
+            <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" aria-hidden="true" />
+            生成中
+          </span>
+        )}
       </button>
       <AnimatePresence>
         {expanded && (

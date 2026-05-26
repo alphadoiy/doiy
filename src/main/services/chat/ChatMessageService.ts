@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { ChatMessage, ChatMessagePart, ChatMessageRole, ChatMessageStatus } from '@/shared/ipc'
+import { removeToolResultThinkingPlaceholders, TOOL_RESULT_THINKING_PLACEHOLDER } from '@/shared/chatThinking'
 import { getDatabase } from '../database'
 import { getLogger } from '../logging/LoggerService'
 
@@ -48,6 +49,15 @@ function toMessage(row: ChatMessageRow): ChatMessage {
 
 function stringifyParts(parts: ChatMessagePart[]): string {
   return JSON.stringify(parts)
+}
+
+function appendToolThinkingPart(parts: ChatMessagePart[]): ChatMessagePart[] {
+  const next = removeToolResultThinkingPlaceholders(parts)
+  const last = next[next.length - 1]
+  if (last?.type === 'text' && last.text === '') {
+    return [...next.slice(0, -1), { type: 'thinking', text: TOOL_RESULT_THINKING_PLACEHOLDER } as ChatMessagePart]
+  }
+  return [...next, { type: 'thinking', text: TOOL_RESULT_THINKING_PLACEHOLDER } as ChatMessagePart]
 }
 
 export class ChatMessageService {
@@ -146,7 +156,9 @@ export class ChatMessageService {
     const existing = this.getMessage(messageId)
     if (!existing || !delta) return existing
 
-    const parts = [...existing.parts]
+    const parts = partType === 'text' || (partType === 'thinking' && delta !== TOOL_RESULT_THINKING_PLACEHOLDER)
+      ? removeToolResultThinkingPlaceholders(existing.parts)
+      : [...existing.parts]
 
     if (partType === 'thinking' && parts.length === 1 && parts[0]?.type === 'text' && parts[0].text === '') {
       parts[0] = { type: 'thinking', text: delta } as ChatMessagePart
@@ -171,7 +183,7 @@ export class ChatMessageService {
   markDone(messageId: string): ChatMessage | null {
     const existing = this.getMessage(messageId)
     if (!existing) return null
-    return this.updateMessageParts(messageId, existing.parts, 'done')
+    return this.updateMessageParts(messageId, removeToolResultThinkingPlaceholders(existing.parts), 'done')
   }
 
   markCancelled(messageId: string): ChatMessage | null {
@@ -179,15 +191,17 @@ export class ChatMessageService {
     if (!existing) return null
 
     const updatedAt = Date.now()
+    const parts = removeToolResultThinkingPlaceholders(existing.parts)
     const db = getDatabase()
     db.prepare(`
       UPDATE chat_messages
-      SET status = ?, updated_at = ?
+      SET parts_json = ?, status = ?, updated_at = ?
       WHERE id = ?
-    `).run('cancelled', updatedAt, messageId)
+    `).run(stringifyParts(parts), 'cancelled', updatedAt, messageId)
 
     return {
       ...existing,
+      parts,
       status: 'cancelled',
       updatedAt,
     }
@@ -201,7 +215,7 @@ export class ChatMessageService {
     const db = getDatabase()
 
     // Append an error part so the UI can render it in the message bubble
-    const parts = [...existing.parts, { type: 'error', message } as ChatMessagePart]
+    const parts = [...removeToolResultThinkingPlaceholders(existing.parts), { type: 'error', message } as ChatMessagePart]
 
     db.prepare(`
       UPDATE chat_messages
@@ -217,5 +231,11 @@ export class ChatMessageService {
       errorMessage: message,
       updatedAt,
     }
+  }
+
+  markThinkingAfterTool(messageId: string): ChatMessage | null {
+    const existing = this.getMessage(messageId)
+    if (!existing) return null
+    return this.updateMessageParts(messageId, appendToolThinkingPart(existing.parts), 'streaming')
   }
 }

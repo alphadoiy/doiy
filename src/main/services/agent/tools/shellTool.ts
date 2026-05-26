@@ -1,6 +1,6 @@
 import { execFile } from 'node:child_process'
-import { Type } from '@mariozechner/pi-ai'
-import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
+import { Type } from '@earendil-works/pi-ai'
+import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 
 const MAX_OUTPUT_CHARS = 8000
 const TIMEOUT_MS = 30_000

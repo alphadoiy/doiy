@@ -6,8 +6,8 @@ import {
   type Model,
   type SimpleStreamOptions,
   type ToolCall,
-} from '@mariozechner/pi-ai'
-import type { AgentTool } from '@mariozechner/pi-agent-core'
+} from '@earendil-works/pi-ai'
+import type { AgentTool } from '@earendil-works/pi-agent-core'
 import type { DoiyAgentEvent, DoiyAgentState, DoiyInstructionExecutor } from './types'
 
 export interface DoiyLlmExecutorOptions {
@@ -96,6 +96,7 @@ export function createDoiyLlmExecutor(options: DoiyLlmExecutorOptions): DoiyInst
 
     const events: DoiyAgentEvent[] = []
     let fullText = ''
+    let fullThinking = ''
     let finalMessage: AssistantMessage | null = null
 
     for await (const streamEvent of stream) {
@@ -103,6 +104,14 @@ export function createDoiyLlmExecutor(options: DoiyLlmExecutorOptions): DoiyInst
 
       if (streamEvent.type === 'text_delta') {
         pushEvent(events, state, 'llm_delta', { delta: streamEvent.delta, fullText })
+      }
+
+      if (streamEvent.type === 'thinking_delta') {
+        fullThinking += streamEvent.delta
+        pushEvent(events, state, 'llm_thinking_delta', {
+          delta: streamEvent.delta,
+          fullText: fullThinking,
+        })
       }
 
       if (streamEvent.type === 'toolcall_start') {

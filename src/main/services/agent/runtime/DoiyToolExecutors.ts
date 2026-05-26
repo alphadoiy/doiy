@@ -1,5 +1,5 @@
-import { validateToolArguments, type ToolResultMessage } from '@mariozechner/pi-ai'
-import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
+import { validateToolArguments, type ToolResultMessage } from '@earendil-works/pi-ai'
+import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import { stringifyPreview } from '@/shared/textPreview'
 import type { DoiyToolFactoryContext, DoiyToolRegistry } from '../tools/registry'
 import type {

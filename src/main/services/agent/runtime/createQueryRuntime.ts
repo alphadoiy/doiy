@@ -1,5 +1,5 @@
-import type { Model } from '@mariozechner/pi-ai'
-import type { AgentTool } from '@mariozechner/pi-agent-core'
+import type { Model, SimpleStreamOptions } from '@earendil-works/pi-ai'
+import type { AgentTool } from '@earendil-works/pi-agent-core'
 import type { HybridSearchService } from '../../retrieval/HybridSearchService'
 import { createDefaultToolRegistry } from '../tools'
 import { DoiyAgentRuntime } from './DoiyAgentRuntime'
@@ -16,6 +16,7 @@ export interface CreateDoiyQueryRuntimeOptions {
   model: Model<any>
   apiKey?: string
   systemPrompt?: string
+  streamOptions?: Omit<SimpleStreamOptions, 'apiKey' | 'signal'>
   maxSteps?: number
   metadata?: Record<string, unknown>
   getSearchService?: () => HybridSearchService
@@ -53,6 +54,7 @@ export function createDoiyQueryRuntime(options: CreateDoiyQueryRuntimeOptions): 
     apiKey: options.apiKey,
     model: options.model,
     onEvent: options.onEvent,
+    streamOptions: options.streamOptions,
     systemPrompt: options.systemPrompt,
     tools: options.tools,
   })

@@ -1,4 +1,4 @@
-import type { AgentTool } from '@mariozechner/pi-agent-core'
+import type { AgentTool } from '@earendil-works/pi-agent-core'
 import { createGlobTool } from './globTool'
 import { createKnowledgeCreateTool } from './knowledgeCreateTool'
 import { createKnowledgeSearchTool } from './knowledgeSearchTool'

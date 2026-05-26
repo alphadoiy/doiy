@@ -9,6 +9,7 @@ import type {
   ChatToolApproval,
   SettingsChangedPayload,
 } from '@/shared/ipc'
+import { removeToolResultThinkingPlaceholders, TOOL_RESULT_THINKING_PLACEHOLDER } from '@/shared/chatThinking'
 import { useTabStore } from './useTabStore'
 import { getLogger } from '../lib/logger'
 import { getCaughtErrorMessage, getErrorMessage } from './apiResult'
@@ -192,7 +193,9 @@ function replaceLastTypedPart(
   const incomingText = fullText ?? delta ?? ''
   if (!incomingText) return parts
 
-  const next = [...parts]
+  const next = partType === 'text' || (partType === 'thinking' && incomingText !== TOOL_RESULT_THINKING_PLACEHOLDER)
+    ? removeToolResultThinkingPlaceholders(parts)
+    : [...parts]
 
   if (partType === 'thinking' && next.length === 1 && next[0]?.type === 'text' && next[0].text === '') {
     next[0] = { type: 'thinking', text: incomingText }
@@ -384,10 +387,14 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       if (event.kind === 'chat.stream.completed') {
         const e = event as ChatStreamEvent<'chat.stream.completed'>
         const streamingMessageIds = withoutRecordKey(state.streamingMessageIds, event.messageId)
+        const message = {
+          ...e.payload.message,
+          parts: removeToolResultThinkingPlaceholders(e.payload.message.parts),
+        }
         return {
           messagesBySession: {
             ...state.messagesBySession,
-            [event.sessionId]: mergeCompletedMessage(messages, e.payload.message),
+            [event.sessionId]: mergeCompletedMessage(messages, message),
           },
           activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
           streamingMessageIds,
@@ -399,10 +406,14 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       if (event.kind === 'chat.stream.error') {
         const e = event as ChatStreamEvent<'chat.stream.error'>
         const streamingMessageIds = withoutRecordKey(state.streamingMessageIds, event.messageId)
+        const message = {
+          ...e.payload.message,
+          parts: removeToolResultThinkingPlaceholders(e.payload.message.parts),
+        }
         return {
           messagesBySession: {
             ...state.messagesBySession,
-            [event.sessionId]: mergeMessage(messages, e.payload.message),
+            [event.sessionId]: mergeMessage(messages, message),
           },
           activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
           streamingMessageIds,
@@ -413,10 +424,14 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       if (event.kind === 'chat.stream.cancelled') {
         const e = event as ChatStreamEvent<'chat.stream.cancelled'>
         const streamingMessageIds = withoutRecordKey(state.streamingMessageIds, event.messageId)
+        const message = {
+          ...e.payload.message,
+          parts: removeToolResultThinkingPlaceholders(e.payload.message.parts),
+        }
         return {
           messagesBySession: {
             ...state.messagesBySession,
-            [event.sessionId]: mergeMessage(messages, e.payload.message),
+            [event.sessionId]: mergeMessage(messages, message),
           },
           activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
           streamingMessageIds,

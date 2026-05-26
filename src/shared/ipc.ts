@@ -662,6 +662,7 @@ export type AgentStreamEventPayloadMap = {
   'agent.query.delta': {
     delta: string
     fullText?: string
+    partType?: 'text' | 'thinking'
   }
   'agent.query.tool.start': {
     toolCallId: string

@@ -1,4 +1,4 @@
-import type { AgentTool } from '@mariozechner/pi-agent-core'
+import type { AgentTool } from '@earendil-works/pi-agent-core'
 import type { HybridSearchService } from '../../retrieval/HybridSearchService'
 import { createDefaultToolRegistry, doiyToolManifests } from './manifests'
 import { createReadTool } from './readTool'

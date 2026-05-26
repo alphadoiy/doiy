@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { App } from 'electron'
-import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as PiUserMessage } from '@mariozechner/pi-ai'
+import type { AssistantMessage as PiAssistantMessage, Message, SimpleStreamOptions, UserMessage as PiUserMessage } from '@earendil-works/pi-ai'
 import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
 import { asRecord, stringifyFull, stringifyPreview, truncateText } from '@/shared/textPreview'
 import { getDatabase } from '../database'
@@ -55,6 +55,11 @@ type ExecuteOptions = {
 }
 
 type ModelMessageInput = { role: 'system' | 'user' | 'assistant'; content: string }
+
+function createDefaultStreamOptions(model: { reasoning?: boolean }): Omit<SimpleStreamOptions, 'apiKey' | 'signal'> | undefined {
+  if (!model.reasoning) return undefined
+  return { reasoning: 'low' }
+}
 
 export class AgentApprovalPausedError extends Error {
   readonly code = 'AGENT_APPROVAL_PAUSED'
@@ -252,6 +257,7 @@ export class AgentQueryEngine {
       }
 
       let fullText = ''
+      let fullThinking = ''
       let finalText = ''
       const toolTimestamps = new Map<string, number>()
       const toolInputPreviews = new Map<string, string>()
@@ -266,7 +272,18 @@ export class AgentQueryEngine {
             const delta = typeof payload?.delta === 'string' ? payload.delta : ''
             if (!delta) return
             fullText += delta
-            options?.onEvent?.({ kind: 'agent.query.delta', payload: { delta, fullText } })
+            options?.onEvent?.({ kind: 'agent.query.delta', payload: { delta, fullText, partType: 'text' } })
+            break
+          }
+          case 'llm_thinking_delta': {
+            const payload = asRecord(event.payload)
+            const delta = typeof payload?.delta === 'string' ? payload.delta : ''
+            if (!delta) return
+            fullThinking = typeof payload?.fullText === 'string' ? payload.fullText : `${fullThinking}${delta}`
+            options?.onEvent?.({
+              kind: 'agent.query.delta',
+              payload: { delta, fullText: fullThinking, partType: 'thinking' },
+            })
             break
           }
           case 'tool_call_detected': {
@@ -459,6 +476,7 @@ export class AgentQueryEngine {
         onEvent: emitRuntimeEvent,
         operationId: runId,
         roots,
+        streamOptions: createDefaultStreamOptions(model),
         systemPrompt,
         tools: agentTools,
         allowedWriteTools: options?.allowedWriteTools,

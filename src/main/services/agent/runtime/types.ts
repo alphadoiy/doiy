@@ -152,6 +152,7 @@ export interface DoiyAgentEvent {
     | 'instruction_started'
     | 'instruction_completed'
     | 'llm_delta'
+    | 'llm_thinking_delta'
     | 'llm_completed'
     | 'tool_call_detected'
     | 'tool_call_delta'

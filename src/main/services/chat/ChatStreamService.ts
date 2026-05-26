@@ -15,6 +15,7 @@ import type {
   StartChatStreamInput,
   ToolCallDisplay,
 } from '@/shared/ipc'
+import { TOOL_RESULT_THINKING_PLACEHOLDER } from '@/shared/chatThinking'
 import { stringifyPreview, truncateText } from '@/shared/textPreview'
 import type { DoiyApprovalRequest } from '../agent/runtime'
 import { loadChatModelSettings } from '../preferences/PreferenceService'
@@ -24,6 +25,7 @@ import { getLogger } from '../logging/LoggerService'
 import { resolvePipeline, type ChatModelMessage } from './pipelines'
 import { AgentApprovalPausedError } from '../agent/AgentQueryEngine'
 import type { DoiyAgentState } from '../agent/runtime'
+import { getNote } from '../notes/NoteService'
 
 export type EmitChatStreamEvent = (event: ChatStreamEvent) => void
 
@@ -198,6 +200,31 @@ function pickString(input: ParsedToolInput, keys: string[]): string | undefined 
   return undefined
 }
 
+function pickStringFromJsonLikeText(value: string | undefined, keys: string[]): string | undefined {
+  if (!value) return undefined
+  for (const key of keys) {
+    const match = value.match(new RegExp(`"${key}"\\s*:\\s*"([^"]+)"`))
+    if (match?.[1]?.trim()) return match[1].trim()
+  }
+  return undefined
+}
+
+function pickMarkdownTitle(value: string | undefined): string | undefined {
+  if (!value) return undefined
+  const match = value.match(/^\s*#\s+(.+)$/m)
+  return match?.[1]?.trim()
+}
+
+function resolveNoteTitle(noteId: string | undefined): string | undefined {
+  if (!noteId) return undefined
+  try {
+    const note = getNote(noteId)
+    return note?.title?.trim() || undefined
+  } catch {
+    return undefined
+  }
+}
+
 function compact(value: string, max = 92): string {
   const normalized = value.replace(/\s+/g, ' ').trim()
   return normalized.length > max ? `${normalized.slice(0, max - 1)}…` : normalized
@@ -236,6 +263,7 @@ function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay {
 
   const toolName = normalizeToolName(part.toolName)
   const input = parseToolInput(part.input)
+  const output = parseToolInput(part.output)
   const status = toolStatusDetail(part.status)
   const expandable = EXPANDABLE_TOOL_DISPLAY.has(toolName)
     || part.status === 'error'
@@ -249,6 +277,9 @@ function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay {
   const noteId = pickString(input, ['noteId'])
   const slug = pickString(input, ['slug'])
   const title = pickString(input, ['title', 'name'])
+  const outputTitle = pickString(output, ['title', 'name', 'originalName'])
+    ?? pickStringFromJsonLikeText(part.output, ['title', 'name', 'originalName'])
+  const markdownTitle = pickMarkdownTitle(part.output) ?? pickMarkdownTitle(pickString(input, ['content']))
 
   switch (toolName) {
     case 'read': {
@@ -284,17 +315,17 @@ function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay {
       return { title: `搜索知识库：${compact(pattern ?? '查询')}`, detail: status ?? (count !== undefined ? `${count} 条结果` : undefined), expandable, variant: 'search' }
     }
     case 'knowledge_create':
-      return { title: `创建知识：${compact(title ?? path ?? '文档')}`, detail: status, expandable: true, variant: 'write' }
+      return { title: `创建知识：${compact(outputTitle ?? title ?? path ?? '文档')}`, detail: status, expandable: true, variant: 'write' }
     case 'note_read':
-      return { title: noteId ? `读取笔记 ${compact(noteId)}` : '列出笔记', detail: status, expandable, variant: 'read' }
+      return { title: noteId ? `读取笔记：${compact(outputTitle ?? resolveNoteTitle(noteId) ?? noteId)}` : '列出笔记', detail: status, expandable, variant: 'read' }
     case 'note_write':
-      return { title: `写入笔记：${compact(title ?? noteId ?? '未命名')}`, detail: status, expandable: true, variant: 'write' }
+      return { title: `写入笔记：${compact(outputTitle ?? title ?? resolveNoteTitle(noteId) ?? noteId ?? '未命名')}`, detail: status, expandable: true, variant: 'write' }
     case 'wiki_list':
       return { title: '列出 Wiki 页面', detail: status, expandable, variant: 'read' }
     case 'wiki_read':
-      return { title: `读取 Wiki：${compact(slug ?? '页面')}`, detail: status, expandable, variant: 'read' }
+      return { title: `读取 Wiki：${compact(markdownTitle ?? outputTitle ?? slug ?? '页面')}`, detail: status, expandable, variant: 'read' }
     case 'wiki_write':
-      return { title: `写入 Wiki：${compact(slug ?? title ?? '页面')}`, detail: status, expandable: true, variant: 'write' }
+      return { title: `写入 Wiki：${compact(markdownTitle ?? outputTitle ?? title ?? slug ?? '页面')}`, detail: status, expandable: true, variant: 'write' }
     case 'wiki_delete':
       return { title: `删除 Wiki：${compact(slug ?? '页面')}`, detail: status, expandable: true, variant: 'write' }
     case 'doc_plan':
@@ -774,10 +805,12 @@ export class ChatStreamService {
           if (event.kind === 'agent.query.delta') {
             const delta = String(event.payload.delta ?? '')
             if (!delta) return
-            this.messageService.appendTextDelta(active.messageId, delta, 'text')
+            const partType = event.payload.partType === 'thinking' ? 'thinking' : 'text'
+            this.messageService.appendTextDelta(active.messageId, delta, partType)
             this.emit(active, 'chat.stream.delta', 'update', {
-              partType: 'text',
+              partType,
               delta,
+              fullText: event.payload.fullText,
             })
             return
           }
@@ -819,6 +852,11 @@ export class ChatStreamService {
                 inputDelta: parsed.inputDelta,
                 output: parsed.output,
                 approval: parsed.approval,
+              })
+              this.messageService.markThinkingAfterTool(active.messageId)
+              this.emit(active, 'chat.stream.delta', 'update', {
+                partType: 'thinking',
+                delta: TOOL_RESULT_THINKING_PLACEHOLDER,
               })
               return
             }

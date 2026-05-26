@@ -1,9 +1,9 @@
 import type { App } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Message, UserMessage as PiUserMessage } from '@mariozechner/pi-ai'
-import { Agent } from '@mariozechner/pi-agent-core'
-import type { AgentEvent } from '@mariozechner/pi-agent-core'
+import type { Message, UserMessage as PiUserMessage } from '@earendil-works/pi-ai'
+import { Agent } from '@earendil-works/pi-agent-core'
+import type { AgentEvent } from '@earendil-works/pi-agent-core'
 import { getLogger } from '../logging/LoggerService'
 import { resolveModelConfig } from '../agent/PiModelResolver'
 import {

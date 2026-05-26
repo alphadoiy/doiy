@@ -7,7 +7,7 @@ export default defineConfig({
   main: {
     plugins: [
       externalizeDepsPlugin({
-        exclude: ["@mariozechner/pi-ai", "@mariozechner/pi-agent-core"],
+        exclude: ["@earendil-works/pi-ai", "@earendil-works/pi-agent-core"],
       }),
     ],
     resolve: {
@@ -33,7 +33,7 @@ export default defineConfig({
   preload: {
     plugins: [
       externalizeDepsPlugin({
-        exclude: ["@mariozechner/pi-ai", "@mariozechner/pi-agent-core"],
+        exclude: ["@earendil-works/pi-ai", "@earendil-works/pi-agent-core"],
       }),
     ],
     resolve: {

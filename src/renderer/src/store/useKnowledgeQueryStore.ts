@@ -121,6 +121,7 @@ function applyStreamEvent(
 
   if (event.kind === "agent.query.delta") {
     const payload = event.payload as AgentStreamEventPayloadMap["agent.query.delta"];
+    if (payload.partType === "thinking") return;
     set((state) => ({
       messages: updateAssistantMessage(state.messages, assistantMessageId, (message) => ({
         ...message,

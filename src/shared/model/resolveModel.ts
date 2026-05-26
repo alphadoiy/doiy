@@ -1,5 +1,5 @@
-import type { Model } from '@mariozechner/pi-ai'
-import { getModel, getProviders } from '@mariozechner/pi-ai'
+import type { Model } from '@earendil-works/pi-ai'
+import { getModel, getProviders } from '@earendil-works/pi-ai'
 
 const CUSTOM_ENDPOINT_PROVIDERS = new Set([
   'ollama',
