@@ -26,6 +26,7 @@ import { resolvePipeline, type ChatModelMessage } from './pipelines'
 import { AgentApprovalPausedError } from '../agent/AgentQueryEngine'
 import type { DoiyAgentState } from '../agent/runtime'
 import { getNote } from '../notes/NoteService'
+import { buildSkillContextPrompt } from '../skills'
 
 export type EmitChatStreamEvent = (event: ChatStreamEvent) => void
 
@@ -59,6 +60,8 @@ type PendingChatApproval = {
     mode: ChatPipelineMode
     requestedModel: string
     sessionId: string
+    systemPromptAppend?: string
+    thinkingEnabled?: boolean
     wikiWriteback: boolean
   }
 }
@@ -98,6 +101,14 @@ function toModelMessage(message: ChatMessage): ChatModelMessage | null {
     role: message.role,
     content,
   }
+}
+
+function createUserMessageParts(input: StartChatStreamInput, message: string): ChatMessagePart[] {
+  const parts: ChatMessagePart[] = [{ type: 'text', text: message }]
+  if (input.inputDocument) {
+    parts.push({ type: 'input_document', document: input.inputDocument })
+  }
+  return parts
 }
 
 function toLoggableModelMessages(messages: ChatModelMessage[]): Array<{ role: ChatModelMessage['role']; content: string }> {
@@ -148,6 +159,8 @@ const READ_ONLY_TOOL_DISPLAY = new Set([
   'note_read',
   'wiki_list',
   'wiki_read',
+  'skill_list',
+  'skill_read',
   'doc_read',
   'doc_outline',
   'doc_inspect',
@@ -161,6 +174,9 @@ const EXPANDABLE_TOOL_DISPLAY = new Set([
   'note_write',
   'wiki_write',
   'wiki_delete',
+  'skill_create',
+  'skill_update',
+  'skill_toggle',
   'doc_plan',
   'doc_plan_update',
   'doiy_plan',
@@ -328,6 +344,16 @@ function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay {
       return { title: `写入 Wiki：${compact(markdownTitle ?? outputTitle ?? title ?? slug ?? '页面')}`, detail: status, expandable: true, variant: 'write' }
     case 'wiki_delete':
       return { title: `删除 Wiki：${compact(slug ?? '页面')}`, detail: status, expandable: true, variant: 'write' }
+    case 'skill_list':
+      return { title: '列出 Skills', detail: status, expandable, variant: 'read' }
+    case 'skill_read':
+      return { title: `读取 Skill：${compact(slug ?? title ?? 'Skill')}`, detail: status, expandable, variant: 'read' }
+    case 'skill_create':
+      return { title: `创建 Skill：${compact(outputTitle ?? title ?? '新 Skill')}`, detail: status, expandable: true, variant: 'write' }
+    case 'skill_update':
+      return { title: `更新 Skill：${compact(outputTitle ?? title ?? slug ?? 'Skill')}`, detail: status, expandable: true, variant: 'write' }
+    case 'skill_toggle':
+      return { title: `开关 Skill：${compact(outputTitle ?? title ?? slug ?? 'Skill')}`, detail: status, expandable: true, variant: 'write' }
     case 'doc_plan':
     case 'doiy_plan':
       return { title: '制定编辑计划', detail: status, expandable: true, variant: 'plan' }
@@ -616,11 +642,15 @@ export class ChatStreamService {
       pending.resume.mode,
       pending.resume.wikiWriteback,
       {
-        decision: {
-          approved: input.approved,
-          reason: input.reason,
+        systemPromptAppend: pending.resume.systemPromptAppend,
+        thinkingEnabled: pending.resume.thinkingEnabled,
+        approvalResume: {
+          decision: {
+            approved: input.approved,
+            reason: input.reason,
+          },
+          state: pending.state,
         },
-        state: pending.state,
       },
     )
     return true
@@ -683,7 +713,7 @@ export class ChatStreamService {
     const userMessage = this.messageService.createMessage({
       sessionId: session.id,
       role: 'user',
-      parts: [{ type: 'text', text: message }],
+      parts: createUserMessageParts(input, message),
       status: 'done',
     })
 
@@ -716,6 +746,8 @@ export class ChatStreamService {
       model: requestedModel,
       mode: input.mode ?? 'default',
       wikiWriteback: input.wikiWriteback !== false,
+      skillCount: input.selectedSkills?.length ?? 0,
+      thinkingEnabled: input.thinkingEnabled === true,
       messageLength: message.length,
       clientViewId: input.clientViewId,
     }, 'stream started')
@@ -728,7 +760,11 @@ export class ChatStreamService {
 
     const mode: ChatPipelineMode = input.mode ?? 'default'
     const wikiWriteback = input.wikiWriteback !== false
-    void this.runModelStream(active, session.id, contextMessages, requestedModel, mode, wikiWriteback)
+    const systemPromptAppend = buildSkillContextPrompt(input.selectedSkills)
+    void this.runModelStream(active, session.id, contextMessages, requestedModel, mode, wikiWriteback, {
+      systemPromptAppend,
+      thinkingEnabled: input.thinkingEnabled === true,
+    })
 
     return {
       streamId,
@@ -772,9 +808,13 @@ export class ChatStreamService {
     requestedModel: string,
     mode: ChatPipelineMode,
     wikiWriteback: boolean,
-    approvalResume?: {
-      state: DoiyAgentState
-      decision: { approved: boolean; reason?: string }
+    options?: {
+      systemPromptAppend?: string
+      thinkingEnabled?: boolean
+      approvalResume?: {
+        state: DoiyAgentState
+        decision: { approved: boolean; reason?: string }
+      }
     },
   ): Promise<void> {
     try {
@@ -786,6 +826,8 @@ export class ChatStreamService {
         model: modelId,
         mode,
         wikiWriteback,
+        skillPromptLength: options?.systemPromptAppend?.length ?? 0,
+        thinkingEnabled: options?.thinkingEnabled === true,
         messageCount: contextMessages.length,
         messages: toLoggableModelMessages(contextMessages),
       }, 'model request')
@@ -797,8 +839,10 @@ export class ChatStreamService {
         contextMessages,
         modelId,
         runId,
+        thinkingEnabled: options?.thinkingEnabled === true,
         wikiWriteback,
-        allowedWriteTools: ['note_write'],
+        systemPromptAppend: options?.systemPromptAppend,
+        allowedWriteTools: ['note_write', 'skill_create', 'skill_update', 'skill_toggle'],
         abortSignal: active.controller.signal,
         onEvent: (event) => {
           if (active.cancelled) return
@@ -880,9 +924,11 @@ export class ChatStreamService {
           mode,
           requestedModel,
           sessionId,
+          systemPromptAppend: options?.systemPromptAppend,
+          thinkingEnabled: options?.thinkingEnabled,
           wikiWriteback,
         }),
-        approvalResume,
+        approvalResume: options?.approvalResume,
       })
 
       if (active.cancelled) {

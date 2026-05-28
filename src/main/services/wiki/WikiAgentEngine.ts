@@ -5,6 +5,7 @@ import type { AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core'
 import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
 import { stringifyPreview, truncateText } from '@/shared/textPreview'
 import { resolveModelConfig } from '../agent/PiModelResolver'
+import { resolveThinkingLevel } from '../agent/reasoning'
 import { buildWikiTools } from '../agent/tools'
 import type { AgentQueryResult } from '../agent/types'
 import { getLogger } from '../logging/LoggerService'
@@ -25,6 +26,7 @@ type ExecuteWikiOptions = {
   onEvent?: (event: AgentQueryStreamEvent) => void
   systemPrompt: string
   modelId?: string
+  thinkingEnabled?: boolean
   allowWrite?: boolean
   modelMessages?: Array<{
     role: 'system' | 'user' | 'assistant'
@@ -125,6 +127,7 @@ export class WikiAgentEngine {
       initialState: {
         systemPrompt: options.systemPrompt,
         model,
+        thinkingLevel: resolveThinkingLevel(model, options.thinkingEnabled) ?? 'off',
         tools,
         messages: piMessages,
       },

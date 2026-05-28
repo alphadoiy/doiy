@@ -38,6 +38,7 @@ import type {
   CreateChatSessionInput,
   CreateChatSessionResult,
   CreateNoteInput,
+  CreateSkillInput,
   DeleteAnnotationCommentInput,
   DeleteChatSessionInput,
   DeleteChatSessionResult,
@@ -54,6 +55,7 @@ import type {
   FolderListResult,
   FolderResult,
   IpcResponse,
+  ImportSkillZipInput,
   ListAgentJobsInput,
   ListChatMessagesInput,
   ListChatMessagesResult,
@@ -81,6 +83,10 @@ import type {
   StartAiEditResult,
   StartChatStreamInput,
   StartChatStreamResult,
+  SkillImportResult,
+  SkillListResult,
+  SkillResult,
+  SkillSlugInput,
   TabContextMenuAction,
   TabCreateInput,
   TabCreateResult,
@@ -93,6 +99,8 @@ import type {
   UpdateEmbeddingSettingsInput,
   UpdateNoteInput,
   UpdateProviderSettingsInput,
+  UpdateSkillInput,
+  ToggleSkillInput,
   WikiFileListResult,
   WikiFileReadResult,
   WikiFileSaveResult,
@@ -263,6 +271,22 @@ const api: WorkbenchApi = {
     ipcRenderer.on(IPC_CHANNELS.settingsChanged, handler)
     return () => ipcRenderer.removeListener(IPC_CHANNELS.settingsChanged, handler)
   },
+
+  // Skills API
+  listSkills: (): Promise<IpcResponse<SkillListResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.skillsList),
+  getSkill: (input: SkillSlugInput): Promise<IpcResponse<SkillResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.skillsGet, input),
+  createSkill: (input: CreateSkillInput): Promise<IpcResponse<SkillResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.skillsCreate, input),
+  updateSkill: (input: UpdateSkillInput): Promise<IpcResponse<SkillResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.skillsUpdate, input),
+  toggleSkill: (input: ToggleSkillInput): Promise<IpcResponse<SkillResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.skillsToggle, input),
+  deleteSkill: (input: SkillSlugInput): Promise<IpcResponse<{ success: boolean; slug: string }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.skillsDelete, input),
+  importSkillZip: (input?: ImportSkillZipInput): Promise<IpcResponse<SkillImportResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.skillsImportZip, input),
 
   // Chat API
   listChatSessions: (): Promise<IpcResponse<ListChatSessionsResult>> =>

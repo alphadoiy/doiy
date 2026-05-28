@@ -30,6 +30,7 @@
     "date-fns": "^4.1.0",
     "framer-motion": "^12.23.12",
     "highlight.js": "^11.11.1",
+    "jszip": "^3.10.1",
     "lucide-react": "^0.542.0",
     "markdown-it": "^14.1.1",
     "marknative": "^0.3.1",

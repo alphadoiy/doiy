@@ -75,6 +75,15 @@ export const IPC_CHANNELS = {
   settingsSaveEmbedding: 'settings:save-embedding',
   settingsChanged: 'settings:changed',
 
+  // Skills
+  skillsList: 'skills:list',
+  skillsGet: 'skills:get',
+  skillsCreate: 'skills:create',
+  skillsUpdate: 'skills:update',
+  skillsToggle: 'skills:toggle',
+  skillsDelete: 'skills:delete',
+  skillsImportZip: 'skills:import-zip',
+
   // Chat
   chatListSessions: 'chat:list-sessions',
   chatCreateSession: 'chat:create-session',

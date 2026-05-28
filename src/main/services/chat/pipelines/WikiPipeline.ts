@@ -12,10 +12,11 @@ export class WikiPipeline implements ChatPipeline {
       runId: ctx.runId,
       modelId: ctx.modelId,
       modelMessages,
+      systemPromptAppend: ctx.systemPromptAppend,
+      thinkingEnabled: ctx.thinkingEnabled,
       writebackEnabled: ctx.wikiWriteback,
       abortSignal: ctx.abortSignal,
       onEvent: ctx.onEvent,
     })
   }
 }
-

@@ -16,6 +16,8 @@ export class KnowledgePipeline implements ChatPipeline {
         allowedWriteTools: ctx.allowedWriteTools,
         skipKnowledgeRetrieval: false,
         modelId: ctx.modelId,
+        thinkingEnabled: ctx.thinkingEnabled,
+        systemPromptAppend: ctx.systemPromptAppend,
         onApprovalRequired: ctx.onApprovalRequired,
         modelMessages,
         onEvent: ctx.onEvent,

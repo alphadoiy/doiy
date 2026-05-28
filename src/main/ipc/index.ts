@@ -6,6 +6,7 @@ import { registerThumbnailHandlers } from './handlers/thumbnail'
 import { registerNotesHandlers } from './handlers/notes'
 import { registerAnnotationsHandlers } from './handlers/annotations'
 import { registerSettingsHandlers } from './handlers/settings'
+import { registerSkillHandlers } from './handlers/skills'
 import { registerAgentHandlers } from './handlers/agent'
 import { registerChatHandlers } from './handlers/chat'
 import { registerAiEditHandlers } from './handlers/aiEdit'
@@ -19,6 +20,7 @@ export function registerIpc(ipcMain: IpcMain, app: App): void {
   registerNotesHandlers(ipcMain)
   registerAnnotationsHandlers(ipcMain)
   registerSettingsHandlers(ipcMain, app)
+  registerSkillHandlers(ipcMain)
   registerAgentHandlers(ipcMain)
   registerChatHandlers(ipcMain, app)
   registerRuntimeHandlers(ipcMain)

@@ -95,7 +95,7 @@ export type WindowState = {
 export type WindowPinState = { isPinned: boolean }
 export type WindowControlResult = { action: WindowControlAction }
 
-export type SidebarItemId = 'knowledge' | 'notes' | 'chat' | 'settings'
+export type SidebarItemId = 'knowledge' | 'notes' | 'chat' | 'skills' | 'settings'
 
 export type MarkdownDocRef = {
   provider: 'wiki'
@@ -782,12 +782,18 @@ export type ChatMessageErrorPart = {
   message: string
 }
 
+export type ChatMessageInputDocumentPart = {
+  type: 'input_document'
+  document: RichInputDocument
+}
+
 export type ChatMessagePart =
   | ChatMessageTextPart
   | ChatMessageThinkingPart
   | ChatMessageToolPart
   | ChatMessageCitationPart
   | ChatMessageErrorPart
+  | ChatMessageInputDocumentPart
 
 export type ChatSession = {
   id: string
@@ -850,6 +856,93 @@ export type ListChatMessagesResult = {
   messages: ChatMessage[]
 }
 
+export type SkillMention = {
+  slug: string
+  name: string
+  description?: string
+}
+
+export type RichInputSkillMentionNode = {
+  type: 'skill'
+  slug: string
+  name: string
+  description?: string
+}
+
+export type RichInputTextNode = {
+  type: 'text'
+  text: string
+}
+
+export type RichInputDocumentNode = RichInputTextNode | RichInputSkillMentionNode
+
+export type RichInputDocument = {
+  version: 1
+  nodes: RichInputDocumentNode[]
+}
+
+export type RichInputSubmitPayload = {
+  text: string
+  skills: SkillMention[]
+  document: RichInputDocument
+  thinkingEnabled?: boolean
+}
+
+export type SkillFileEntry = {
+  path: string
+  kind: 'file' | 'directory'
+  size?: number
+  updatedAt: number
+}
+
+export type SkillSummary = {
+  slug: string
+  name: string
+  description: string
+  enabled: boolean
+  path: string
+  fileCount: number
+  createdAt: number
+  updatedAt: number
+}
+
+export type SkillDetail = SkillSummary & {
+  skillMd: string
+  files: SkillFileEntry[]
+}
+
+export type SkillListResult = { skills: SkillSummary[] }
+export type SkillResult = { skill: SkillDetail }
+export type SkillImportResult = { skills: SkillDetail[] }
+
+export type CreateSkillInput = {
+  name: string
+  description?: string
+  content?: string
+  enabled?: boolean
+}
+
+export type UpdateSkillInput = {
+  slug: string
+  name?: string
+  description?: string
+  skillMd?: string
+  enabled?: boolean
+}
+
+export type SkillSlugInput = {
+  slug: string
+}
+
+export type ToggleSkillInput = {
+  slug: string
+  enabled: boolean
+}
+
+export type ImportSkillZipInput = {
+  filePaths?: string[]
+}
+
 export type ChatPipelineMode = 'default' | 'knowledge' | 'wiki'
 
 export type ChatPipelineModeConfig = {
@@ -862,6 +955,9 @@ export type ChatPipelineModeConfig = {
 export type StartChatStreamInput = {
   sessionId?: string
   message: string
+  selectedSkills?: SkillMention[]
+  inputDocument?: RichInputDocument
+  thinkingEnabled?: boolean
   model?: string
   mode?: ChatPipelineMode
   wikiWriteback?: boolean
@@ -1185,6 +1281,14 @@ export interface WorkbenchApi {
   getEmbeddingSettings: () => Promise<IpcResponse<EmbeddingSettingsResult>>
   saveEmbeddingSettings: (input: UpdateEmbeddingSettingsInput) => Promise<IpcResponse<SaveEmbeddingSettingsResult>>
   onSettingsChanged: (listener: (payload: SettingsChangedPayload) => void) => (() => void)
+
+  listSkills: () => Promise<IpcResponse<SkillListResult>>
+  getSkill: (input: SkillSlugInput) => Promise<IpcResponse<SkillResult>>
+  createSkill: (input: CreateSkillInput) => Promise<IpcResponse<SkillResult>>
+  updateSkill: (input: UpdateSkillInput) => Promise<IpcResponse<SkillResult>>
+  toggleSkill: (input: ToggleSkillInput) => Promise<IpcResponse<SkillResult>>
+  deleteSkill: (input: SkillSlugInput) => Promise<IpcResponse<{ success: boolean; slug: string }>>
+  importSkillZip: (input?: ImportSkillZipInput) => Promise<IpcResponse<SkillImportResult>>
 
   listChatSessions: () => Promise<IpcResponse<ListChatSessionsResult>>
   createChatSession: (input?: CreateChatSessionInput) => Promise<IpcResponse<CreateChatSessionResult>>

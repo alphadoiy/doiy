@@ -7,6 +7,7 @@ import { createNoteWriteTool } from './noteWriteTool'
 import { createReadTool } from './readTool'
 import { createRgTool } from './rgTool'
 import { createShellTool } from './shellTool'
+import { createSkillCreateTool, createSkillListTool, createSkillReadTool, createSkillToggleTool, createSkillUpdateTool } from './skillTools'
 import { createWebFetchTool } from './webFetchTool'
 import { createWikiDeleteTool } from './wikiDeleteTool'
 import { createWikiListTool } from './wikiListTool'
@@ -134,6 +135,66 @@ export const doiyToolManifests: DoiyToolManifest[] = [
     name: 'shell',
     riskLevel: 'dangerous',
     title: '执行命令',
+  }),
+  createToolManifest({
+    category: 'memory',
+    create: () => createSkillListTool(),
+    description: 'List local workspace skills.',
+    display: { title: '列出 Skills', variant: 'read' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'skill_list',
+    riskLevel: 'safe',
+    title: '列出 Skills',
+  }),
+  createToolManifest({
+    category: 'memory',
+    create: () => createSkillReadTool(),
+    description: 'Read a local workspace skill.',
+    display: { title: '读取 Skill', variant: 'read' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'skill_read',
+    riskLevel: 'safe',
+    title: '读取 Skill',
+  }),
+  createToolManifest({
+    category: 'write',
+    create: (context) => maybeTool(writeEnabled(context, 'skill_create'), createSkillCreateTool),
+    description: 'Create a local workspace skill folder.',
+    display: { defaultExpanded: true, title: '创建 Skill', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'skill_create',
+    riskLevel: 'review',
+    title: '创建 Skill',
+  }),
+  createToolManifest({
+    category: 'write',
+    create: (context) => maybeTool(writeEnabled(context, 'skill_update'), createSkillUpdateTool),
+    description: 'Update a local workspace skill.',
+    display: { defaultExpanded: true, title: '更新 Skill', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'skill_update',
+    riskLevel: 'review',
+    title: '更新 Skill',
+  }),
+  createToolManifest({
+    category: 'write',
+    create: (context) => maybeTool(writeEnabled(context, 'skill_toggle'), createSkillToggleTool),
+    description: 'Enable or disable a local workspace skill.',
+    display: { defaultExpanded: true, title: '开关 Skill', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'skill_toggle',
+    riskLevel: 'review',
+    title: '开关 Skill',
   }),
   createToolManifest({
     category: 'wiki',

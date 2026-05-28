@@ -7,6 +7,9 @@ import type {
   ChatMessagePart,
   ChatMessageErrorPart,
   ChatToolApproval,
+  RichInputDocument,
+  RichInputSubmitPayload,
+  SkillMention,
   SettingsChangedPayload,
 } from '@/shared/ipc'
 import { removeToolResultThinkingPlaceholders, TOOL_RESULT_THINKING_PLACEHOLDER } from '@/shared/chatThinking'
@@ -61,7 +64,7 @@ interface ChatActions {
   renameSession: (sessionId: string, title: string) => Promise<boolean>
   deleteSession: (sessionId: string) => Promise<boolean>
   selectSession: (sessionId: string) => Promise<void>
-  sendMessage: (text: string, options?: { source?: 'home' | 'chat' }) => Promise<void>
+  sendMessage: (input: string | RichInputSubmitPayload, options?: { source?: 'home' | 'chat' }) => Promise<void>
   retryLastAssistantMessage: () => Promise<void>
   cancelActiveStream: () => Promise<void>
   approveToolCall: (approval: ChatToolApproval) => Promise<boolean>
@@ -146,6 +149,7 @@ function hasVisibleParts(message: ChatMessage): boolean {
     if (part.type === 'text' || part.type === 'thinking') {
       return part.text.trim().length > 0
     }
+    if (part.type === 'input_document') return false
     return true
   })
 }
@@ -259,6 +263,36 @@ function upsertToolPart(
     approval: payload.approval ?? existing.approval,
   }
   return next
+}
+
+function findInputDocumentPart(message: ChatMessage): RichInputDocument | null {
+  const part = message.parts.find((item) => item.type === 'input_document')
+  return part?.type === 'input_document' ? part.document : null
+}
+
+function payloadFromUserMessage(message: ChatMessage): string | RichInputSubmitPayload | null {
+  const textPart = message.parts.find((part) => part.type === 'text')
+  if (!textPart || !('text' in textPart)) return null
+
+  const document = findInputDocumentPart(message)
+  if (!document) return textPart.text
+
+  const skills = new Map<string, SkillMention>()
+  for (const node of document.nodes) {
+    if (node.type === 'skill') {
+      skills.set(node.slug, {
+        slug: node.slug,
+        name: node.name,
+        description: node.description,
+      })
+    }
+  }
+
+  return {
+    text: textPart.text,
+    skills: Array.from(skills.values()),
+    document,
+  }
 }
 
 export const useChatStore = create<ChatState & ChatActions>((set, get) => {
@@ -630,11 +664,14 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       }
     },
 
-    sendMessage: async (text: string, options) => {
+    sendMessage: async (input: string | RichInputSubmitPayload, options) => {
       const api = window.workbench
       if (!api) return
 
-      const content = text.trim()
+      const payload = typeof input === 'string'
+        ? { text: input, skills: [], document: { version: 1 as const, nodes: [{ type: 'text' as const, text: input }] } }
+        : input
+      const content = payload.text.trim()
       if (!content) return
       const source = options?.source ?? 'chat'
 
@@ -694,6 +731,9 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       const result = await api.startChatStream({
         sessionId,
         message: content,
+        selectedSkills: payload.skills,
+        inputDocument: payload.document,
+        thinkingEnabled: payload.thinkingEnabled === true,
         model: activeModel,
         mode: get().pipelineMode,
         wikiWriteback: get().pipelineMode === 'wiki' ? get().wikiWritebackEnabled : undefined,
@@ -762,10 +802,10 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       const lastUser = [...messages].reverse().find((item) => item.role === 'user')
       if (!lastUser) return
 
-      const textPart = lastUser.parts.find((part) => part.type === 'text')
-      if (!textPart || !('text' in textPart)) return
+      const retryPayload = payloadFromUserMessage(lastUser)
+      if (!retryPayload) return
 
-      await get().sendMessage(textPart.text, { source: 'chat' })
+      await get().sendMessage(retryPayload, { source: 'chat' })
     },
 
     approveToolCall: async (approval) => {

@@ -331,9 +331,10 @@ img.ProseMirror-separator {
 }
 
 .rich-input {
+    position: relative;
     display: flex;
     flex-direction: column;
-    overflow: hidden;
+    overflow: visible;
 }
 
 .rich-input-editor {
@@ -355,13 +356,15 @@ img.ProseMirror-separator {
 .rich-input-content {
     outline: none;
     color: var(--on-surface);
-    line-height: 1.55;
+    font-weight: 400;
+    line-height: 1.42;
     word-break: break-word;
 }
 
 .rich-input-placeholder {
     position: absolute;
     color: var(--outline-variant);
+    font-weight: 400;
     pointer-events: none;
     user-select: none;
 }
@@ -375,20 +378,167 @@ img.ProseMirror-separator {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    padding: 6px 12px 8px;
+    min-height: 42px;
+    gap: 10px;
+    padding: 3px 14px 10px;
 }
 
 .rich-input-toolbar-left {
     display: flex;
     align-items: center;
+    min-width: 0;
     gap: 6px;
 }
 
 .rich-input-toolbar-right {
     display: flex;
     align-items: center;
-    gap: 6px;
+    gap: 5px;
+}
+
+.agent-input-thinking-button {
+    border-color: rgba(0, 0, 0, 0.1);
+    background: rgba(255, 255, 255, 0.5);
+    color: var(--on-surface-variant);
+    line-height: 1;
+}
+
+.agent-input-thinking-button:hover {
+    border-color: rgba(0, 0, 0, 0.15);
+    background: rgba(255, 255, 255, 0.8);
+    color: var(--on-surface);
+}
+
+.agent-input-thinking-button[data-active="true"] {
+    border-color: #111;
+    background: #111;
+    color: #fff;
+    box-shadow: 0 0 0 2px rgba(0, 0, 0, 0.1), 0 8px 18px rgba(0, 0, 0, 0.12);
+}
+
+.agent-input-thinking-button[data-active="true"]:hover {
+    border-color: #111;
+    background: #111;
+    color: #fff;
+}
+
+.dark .agent-input-thinking-button {
+    border-color: rgba(255, 255, 255, 0.12);
+    background: rgba(255, 255, 255, 0.06);
+}
+
+.dark .agent-input-thinking-button:hover {
+    border-color: rgba(255, 255, 255, 0.18);
+    background: rgba(255, 255, 255, 0.12);
+}
+
+.dark .agent-input-thinking-button[data-active="true"] {
+    border-color: #fff;
+    background: #fff;
+    color: #1a1a1a;
+    box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.18), 0 8px 18px rgba(0, 0, 0, 0.28);
+}
+
+.dark .agent-input-thinking-button[data-active="true"]:hover {
+    border-color: #fff;
+    background: #fff;
+    color: #1a1a1a;
+}
+
+.rich-input-skill-mention {
+    display: inline-flex;
+    align-items: center;
+    max-width: 260px;
+    height: 1.36em;
+    margin: 0 6px 0 1px;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    color: color-mix(in srgb, var(--on-surface) 74%, transparent);
+    font-size: 0.98em;
+    font-weight: 560;
+    line-height: 1;
+    vertical-align: -0.13em;
+    white-space: nowrap;
+    box-shadow: none;
+}
+
+.rich-input-skill-mention-icon {
+    position: relative;
+    display: inline-flex;
+    width: 0.88em;
+    height: 0.88em;
+    margin-right: 0.4em;
+    border: 1.5px solid currentColor;
+    border-radius: 3px;
+    transform: rotate(30deg);
+    opacity: 0.9;
+}
+
+.rich-input-skill-mention-icon::before {
+    content: "";
+    position: absolute;
+    inset: 2px;
+    border-left: 1.4px solid currentColor;
+    border-bottom: 1.4px solid currentColor;
+    opacity: 0.9;
+}
+
+.rich-input-skill-mention-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    line-height: 1;
+}
+
+.rich-input-skill-menu {
+    position: absolute;
+    z-index: 80;
+    width: min(360px, calc(100% - 16px));
+    overflow: hidden;
+    border: 1px solid var(--kb-border);
+    border-radius: 10px;
+    background: var(--kb-menu-bg);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.14);
+    backdrop-filter: blur(16px);
+    padding: 5px;
+}
+
+.rich-input-skill-menu button {
+    display: grid;
+    width: 100%;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2px;
+    border: 0;
+    border-radius: 7px;
+    background: transparent;
+    padding: 7px 8px;
+    color: var(--on-surface);
+    text-align: left;
+    cursor: pointer;
+}
+
+.rich-input-skill-menu button:hover,
+.rich-input-skill-menu button.is-active {
+    background: var(--kb-hover);
+}
+
+.rich-input-skill-menu span {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+    font-weight: 600;
+}
+
+.rich-input-skill-menu small {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--on-surface-variant);
+    font-size: 11px;
 }
 
 /* ── Notes Editor Styles ── */

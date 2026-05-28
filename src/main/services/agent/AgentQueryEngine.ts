@@ -1,6 +1,6 @@
 import path from 'node:path'
 import type { App } from 'electron'
-import type { AssistantMessage as PiAssistantMessage, Message, SimpleStreamOptions, UserMessage as PiUserMessage } from '@earendil-works/pi-ai'
+import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as PiUserMessage } from '@earendil-works/pi-ai'
 import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
 import { asRecord, stringifyFull, stringifyPreview, truncateText } from '@/shared/textPreview'
 import { getDatabase } from '../database'
@@ -8,6 +8,7 @@ import { getLogger } from '../logging/LoggerService'
 import { loadAgentWorkspaceSettings } from '../preferences/PreferenceService'
 import type { HybridSearchService } from '../retrieval/HybridSearchService'
 import { resolveModelConfig } from './PiModelResolver'
+import { createReasoningStreamOptions } from './reasoning'
 import { buildAgentTools, createDefaultToolRegistry } from './tools'
 import {
   createDoiyQueryRuntime,
@@ -47,6 +48,8 @@ type ExecuteOptions = {
   enableWriteTools?: boolean
   skipKnowledgeRetrieval?: boolean
   systemPrompt?: string
+  systemPromptAppend?: string
+  thinkingEnabled?: boolean
   modelId?: string
   modelMessages?: Array<{
     role: 'system' | 'user' | 'assistant'
@@ -55,11 +58,6 @@ type ExecuteOptions = {
 }
 
 type ModelMessageInput = { role: 'system' | 'user' | 'assistant'; content: string }
-
-function createDefaultStreamOptions(model: { reasoning?: boolean }): Omit<SimpleStreamOptions, 'apiKey' | 'signal'> | undefined {
-  if (!model.reasoning) return undefined
-  return { reasoning: 'low' }
-}
 
 export class AgentApprovalPausedError extends Error {
   readonly code = 'AGENT_APPROVAL_PAUSED'
@@ -195,7 +193,7 @@ export class AgentQueryEngine {
         return Boolean(manifest && manifest.humanIntervention !== 'never')
       }
       const hasWriteTools = toolNames.some((n) => n === 'note_write' || n === 'shell' || n === 'knowledge_create')
-      const systemPrompt = options?.systemPrompt ?? [
+      const baseSystemPrompt = options?.systemPrompt ?? [
         '你是 Doiy Agent。若知识库引用存在，必须优先基于引用内容回答。',
         '回答中不要编造未命中的事实；依据不足时明确说明未找到足够依据。',
         `你有以下工具可用：${toolNames.join('、')}。根据任务需要合理使用工具。`,
@@ -204,6 +202,9 @@ export class AgentQueryEngine {
           : '当需要读取本地文件时，可以调用只读工具，但绝不能提出写操作。',
         '回答尽量简洁，中文输出。',
       ].join('\n')
+      const systemPrompt = options?.systemPromptAppend?.trim()
+        ? `${baseSystemPrompt}\n\n${options.systemPromptAppend.trim()}`
+        : baseSystemPrompt
 
       const modelMessages: ModelMessageInput[] = options?.modelMessages?.length
         ? options.modelMessages
@@ -476,7 +477,7 @@ export class AgentQueryEngine {
         onEvent: emitRuntimeEvent,
         operationId: runId,
         roots,
-        streamOptions: createDefaultStreamOptions(model),
+        streamOptions: createReasoningStreamOptions(model, options?.thinkingEnabled),
         systemPrompt,
         tools: agentTools,
         allowedWriteTools: options?.allowedWriteTools,

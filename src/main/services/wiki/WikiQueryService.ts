@@ -21,6 +21,8 @@ export interface WikiQueryInput {
   runId: string
   modelId: string
   modelMessages: Array<{ role: 'system' | 'user' | 'assistant'; content: string }>
+  systemPromptAppend?: string
+  thinkingEnabled?: boolean
   writebackEnabled: boolean
   abortSignal?: AbortSignal
   onEvent: (event: AgentEngineEvent) => void
@@ -62,6 +64,9 @@ export class WikiQueryService {
         wikiIndexContext,
       )
     }
+    if (input.systemPromptAppend?.trim()) {
+      systemPromptParts.push('', input.systemPromptAppend.trim())
+    }
 
     const result = await this.agentEngine.execute(input.question, input.runId, {
       abortSignal: input.abortSignal,
@@ -70,6 +75,7 @@ export class WikiQueryService {
       allowWrite: false,
       systemPrompt: systemPromptParts.join('\n'),
       modelMessages: input.modelMessages,
+      thinkingEnabled: input.thinkingEnabled,
     })
 
     logger.info({

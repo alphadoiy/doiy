@@ -16,6 +16,8 @@ export class DefaultPipeline implements ChatPipeline {
         allowedWriteTools: ctx.allowedWriteTools,
         skipKnowledgeRetrieval: true,
         modelId: ctx.modelId,
+        thinkingEnabled: ctx.thinkingEnabled,
+        systemPromptAppend: ctx.systemPromptAppend,
         onApprovalRequired: ctx.onApprovalRequired,
         modelMessages,
         onEvent: ctx.onEvent,

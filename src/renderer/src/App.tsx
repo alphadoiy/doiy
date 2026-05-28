@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { Activity, Home, Library, MessageSquare, NotebookPen, Plus, Settings2, X } from "lucide-react";
+import { Activity, Blocks, Home, Library, MessageSquare, NotebookPen, Plus, Settings2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 
@@ -8,6 +8,7 @@ import KnowledgePage from "./components/knowledge/KnowledgePage";
 import NotesPage from "./components/notes/NotesPage";
 import SettingsPage from './components/settings/SettingsPage'
 import ChatPage from './components/chat/ChatPage'
+import SkillsPage from './components/skills/SkillsPage'
 import MarkdownPreviewPage from './components/wiki/MarkdownPreviewPage'
 import { DocumentViewer, WebViewer } from "./components/document-viewer";
 import ErrorBoundary from "./components/ui/ErrorBoundary";
@@ -49,6 +50,7 @@ const primarySidebarItems: SidebarItem[] = [
   { id: "knowledge", label: "知识库", icon: Library },
   { id: "notes", label: "笔记", icon: NotebookPen },
   { id: "chat", label: "对话", icon: MessageSquare },
+  { id: "skills", label: "Skills", icon: Blocks },
 ];
 
 const secondarySidebarItems: SidebarItem[] = [
@@ -379,6 +381,8 @@ export default function App() {
                 <NotesPage />
               ) : activeSidebarItem === 'chat' ? (
                 <ChatPage />
+              ) : activeSidebarItem === 'skills' ? (
+                <SkillsPage />
               ) : activeSidebarItem === 'settings' ? (
                 <SettingsPage />
               ) : (

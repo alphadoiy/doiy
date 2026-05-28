@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
-import { ChevronDown, ChevronUp, Send } from "lucide-react";
+import { ChevronDown, ChevronUp } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import ReactMarkdown from "react-markdown";
-import RichInput from "../ui/RichInput";
+import AgentInputComposer from "../ui/AgentInputComposer";
 import HypotrochoidLoader from "../ui/HypotrochoidLoader";
 import ModeSelector from "../chat/ModeSelector";
 import { createChatMarkdownComponents } from "../chat/chat-markdown";
@@ -262,29 +262,15 @@ export default function KnowledgeQueryPanel() {
             </div>
           )}
 
-          <RichInput
+          <AgentInputComposer
+            variant="compact"
             placeholder="基于当前文件夹提问（输入 / 选择命令）"
-            minHeight={30}
-            maxHeight={120}
-            fontSize="13px"
-            paddingX="14px"
-            paddingTop="8px"
-            paddingBottom="6px"
-            onSubmit={submitQuery}
+            enableSkills={false}
+            onSubmit={(payload) => submitQuery(payload.text)}
             onTextChange={setDraft}
             replaceTextRequest={replaceRequest}
             className={messages.length > 0 && panelExpanded ? "rounded-b-xl" : "rounded-xl"}
             toolbarLeft={<ModeSelector />}
-            toolbarRight={(
-              <button
-                type="button"
-                data-rich-input-submit="true"
-                className="inline-flex h-[30px] w-[30px] items-center justify-center rounded-full bg-[var(--kb-accent)] text-white transition-[transform,opacity] duration-100 hover:opacity-[0.85] active:scale-[0.92]"
-                aria-label="发送问题"
-              >
-                <Send size={14} />
-              </button>
-            )}
           />
         </div>
       </div>

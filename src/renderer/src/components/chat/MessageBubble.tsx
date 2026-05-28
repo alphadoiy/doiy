@@ -126,7 +126,9 @@ type VisibleMessagePart = {
 }
 
 function visibleMessageParts(parts: ChatMessagePart[]): VisibleMessagePart[] {
-  return parts.map((part, rawIndex) => ({ part, rawIndex }))
+  return parts
+    .map((part, rawIndex) => ({ part, rawIndex }))
+    .filter(({ part }) => part.type !== 'input_document')
 }
 
 function CitationPartView({

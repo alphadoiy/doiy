@@ -19,7 +19,9 @@ export interface PipelineContext {
   contextMessages: ChatModelMessage[]
   modelId: string
   runId: string
+  thinkingEnabled?: boolean
   wikiWriteback: boolean
+  systemPromptAppend?: string
   abortSignal?: AbortSignal
   onEvent: (event: AgentQueryStreamEvent) => void
   onRuntimeEvent?: (event: DoiyAgentEvent) => void
