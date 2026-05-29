@@ -23,7 +23,7 @@ export default function HomePage() {
   };
 
   return (
-    <div className="w-full h-full flex items-center justify-center py-10 px-8 overflow-y-auto">
+    <div className="doiy-scrollbar-stable flex h-full w-full items-center justify-center overflow-y-auto px-8 py-10">
       <div className="flex flex-col items-center gap-12 w-full max-w-[780px] -mt-10">
         <div className="flex flex-col items-center gap-[10px]">
           <ShinyText

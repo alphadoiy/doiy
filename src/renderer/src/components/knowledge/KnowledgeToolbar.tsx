@@ -465,7 +465,7 @@ export default function KnowledgeToolbar() {
               </div>
             </div>
 
-            <div className="max-h-72 overflow-y-auto rounded-lg border border-[var(--kb-border)] bg-[var(--kb-card)] p-1">
+            <div className="doiy-scrollbar max-h-72 overflow-y-auto rounded-lg border border-[var(--kb-border)] bg-[var(--kb-card)] p-1">
               {notesLoading ? (
                 <div className="px-2 py-6 text-center text-xs text-[var(--on-surface-variant)]">加载笔记中...</div>
               ) : notes.length === 0 ? (

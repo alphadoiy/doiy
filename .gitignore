@@ -21,5 +21,8 @@ pnpm-debug.log*
 # Local Codex desktop environment metadata
 .codex/
 
+# Local Doiy runtime data: downloaded resources and installed workspace skills
+.doiy/
+
 # Runtime AI edit eval captures
 evals/ai-edit/results/*.json

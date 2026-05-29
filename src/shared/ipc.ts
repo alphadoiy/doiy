@@ -915,6 +915,12 @@ export type SkillListResult = { skills: SkillSummary[] }
 export type SkillResult = { skill: SkillDetail }
 export type SkillImportResult = { skills: SkillDetail[] }
 
+export type SkillsChangedPayload = {
+  action: 'create' | 'update' | 'toggle' | 'delete' | 'import' | 'seed'
+  slugs: string[]
+  timestamp: number
+}
+
 export type CreateSkillInput = {
   name: string
   description?: string
@@ -941,6 +947,11 @@ export type ToggleSkillInput = {
 
 export type ImportSkillZipInput = {
   filePaths?: string[]
+}
+
+export type ImportSkillFromGithubInput = {
+  url: string
+  ref?: string
 }
 
 export type ChatPipelineMode = 'default' | 'knowledge' | 'wiki'
@@ -1289,6 +1300,8 @@ export interface WorkbenchApi {
   toggleSkill: (input: ToggleSkillInput) => Promise<IpcResponse<SkillResult>>
   deleteSkill: (input: SkillSlugInput) => Promise<IpcResponse<{ success: boolean; slug: string }>>
   importSkillZip: (input?: ImportSkillZipInput) => Promise<IpcResponse<SkillImportResult>>
+  importSkillFromGithub: (input: ImportSkillFromGithubInput) => Promise<IpcResponse<SkillImportResult>>
+  onSkillsChanged: (listener: (payload: SkillsChangedPayload) => void) => (() => void)
 
   listChatSessions: () => Promise<IpcResponse<ListChatSessionsResult>>
   createChatSession: (input?: CreateChatSessionInput) => Promise<IpcResponse<CreateChatSessionResult>>

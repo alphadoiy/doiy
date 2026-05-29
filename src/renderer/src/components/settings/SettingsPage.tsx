@@ -426,7 +426,7 @@ export default function SettingsPage() {
           </div>
         </header>
 
-        <div className="min-h-0 flex-1 overflow-y-auto pb-4">
+        <div className="doiy-scrollbar-stable min-h-0 flex-1 overflow-y-auto pb-4">
           {isLgUp ? (
             <div className="grid gap-6 lg:grid-cols-2">
               {generationBlock}

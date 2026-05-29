@@ -12,6 +12,7 @@ export default function ChatInputBar({ onHeightChange }: ChatInputBarProps) {
   const isSending = useChatStore(selectChatIsSending)
   const sendMessage = useChatStore((s) => s.sendMessage)
   const cancelActiveStream = useChatStore((s) => s.cancelActiveStream)
+  const inputDraftRequest = useChatStore((s) => s.inputDraftRequest)
   const rootRef = useRef<HTMLDivElement>(null)
 
   useEffect(() => {
@@ -39,6 +40,7 @@ export default function ChatInputBar({ onHeightChange }: ChatInputBarProps) {
           placeholder={isSending ? 'AI 正在回复…' : '输入消息，Enter 发送'}
           autoFocus
           isSending={isSending}
+          replaceTextRequest={inputDraftRequest ?? undefined}
           onCancel={() => void cancelActiveStream()}
           onSubmit={handleSubmit}
           toolbarLeft={<ModeSelector />}

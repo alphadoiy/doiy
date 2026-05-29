@@ -83,6 +83,8 @@ export const IPC_CHANNELS = {
   skillsToggle: 'skills:toggle',
   skillsDelete: 'skills:delete',
   skillsImportZip: 'skills:import-zip',
+  skillsImportGithub: 'skills:import-github',
+  skillsChanged: 'skills:changed',
 
   // Chat
   chatListSessions: 'chat:list-sessions',

@@ -267,7 +267,7 @@ export function ToolCallCard({ part, initialExpanded = false, shinyTitle = false
                 {!isApprovalGate && part.input && (
                   <div>
                     <div className="mb-1 text-[11px] font-medium text-(--outline-variant)">输入</div>
-                    <pre className="m-0 overflow-x-auto whitespace-pre-wrap rounded bg-(--kb-card) p-2 font-mono text-[12px] text-(--on-surface-variant)">
+                    <pre className="doiy-scrollbar m-0 overflow-x-auto whitespace-pre-wrap rounded bg-(--kb-card) p-2 font-mono text-[12px] text-(--on-surface-variant)">
                       {part.input}
                     </pre>
                   </div>
@@ -275,7 +275,7 @@ export function ToolCallCard({ part, initialExpanded = false, shinyTitle = false
                 {!isApprovalGate && part.output && (
                   <div>
                     <div className="mb-1 text-[11px] font-medium text-(--outline-variant)">输出</div>
-                    <pre className="m-0 overflow-x-auto whitespace-pre-wrap rounded bg-(--kb-card) p-2 font-mono text-[12px] text-(--on-surface-variant)">
+                    <pre className="doiy-scrollbar m-0 overflow-x-auto whitespace-pre-wrap rounded bg-(--kb-card) p-2 font-mono text-[12px] text-(--on-surface-variant)">
                       {part.output}
                     </pre>
                   </div>

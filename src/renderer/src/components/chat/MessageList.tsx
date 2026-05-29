@@ -78,8 +78,8 @@ export default function MessageList({
     return (
       <VList
         ref={virtualRef}
-        className="chat-messages-scroll"
-        style={{ height: '100%', scrollbarGutter: 'stable' }}
+        className="chat-messages-scroll doiy-scrollbar-stable"
+        style={{ height: '100%' }}
         data={data}
         bufferSize={typeof window !== 'undefined' ? Math.max(800, Math.round(window.innerHeight * 1.5)) : 800}
         itemSize={96}

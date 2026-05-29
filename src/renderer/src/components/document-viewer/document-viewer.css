@@ -7,44 +7,6 @@
   background: rgba(0, 0, 0, 0.18);
 }
 
-/* ── Scrollbar Styling ── */
-
-.pdf-viewer-scroll::-webkit-scrollbar,
-.md-viewer-scroll::-webkit-scrollbar {
-  width: 8px;
-  height: 8px;
-}
-
-.pdf-viewer-scroll::-webkit-scrollbar-thumb,
-.md-viewer-scroll::-webkit-scrollbar-thumb {
-  background: rgba(128, 128, 128, 0.2);
-  border-radius: 4px;
-}
-
-.pdf-viewer-scroll::-webkit-scrollbar-thumb:hover,
-.md-viewer-scroll::-webkit-scrollbar-thumb:hover {
-  background: rgba(128, 128, 128, 0.35);
-}
-
-.pdf-viewer-scroll::-webkit-scrollbar-track,
-.md-viewer-scroll::-webkit-scrollbar-track {
-  background: transparent;
-}
-
-/* ── Dark mode scrollbar ── */
-
-@media (prefers-color-scheme: dark) {
-  .pdf-viewer-scroll::-webkit-scrollbar-thumb,
-  .md-viewer-scroll::-webkit-scrollbar-thumb {
-    background: rgba(255, 255, 255, 0.12);
-  }
-
-  .pdf-viewer-scroll::-webkit-scrollbar-thumb:hover,
-  .md-viewer-scroll::-webkit-scrollbar-thumb:hover {
-    background: rgba(255, 255, 255, 0.2);
-  }
-}
-
 /* ── Animation for popover ── */
 
 @keyframes popover-in {

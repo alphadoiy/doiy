@@ -78,7 +78,7 @@ export default function MarkdownViewer({ content, citationFocus, onCitationFocus
   ]);
 
   return (
-    <div className="flex-1 overflow-auto md-viewer-scroll">
+    <div className="md-viewer-scroll doiy-scrollbar-stable flex-1 overflow-auto">
       <article ref={articleRef} className="max-w-3xl mx-auto px-8 py-8">
         <ReactMarkdown
           remarkPlugins={wikiRemarkPlugins}
@@ -192,14 +192,14 @@ export default function MarkdownViewer({ content, citationFocus, onCitationFocus
               );
             },
             pre: ({ children }) => (
-              <pre className="bg-(--kb-card) border border-(--kb-border) rounded-lg p-4 mb-4 overflow-x-auto">
+              <pre className="doiy-scrollbar bg-(--kb-card) border border-(--kb-border) rounded-lg p-4 mb-4 overflow-x-auto">
                 {children}
               </pre>
             ),
 
             // Tables (GFM)
             table: ({ children }) => (
-              <div className="overflow-x-auto mb-4">
+              <div className="doiy-scrollbar overflow-x-auto mb-4">
                 <table className="min-w-full border-collapse border border-(--kb-border)">
                   {children}
                 </table>

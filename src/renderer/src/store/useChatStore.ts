@@ -54,6 +54,7 @@ interface ChatState {
   model: string
   pipelineMode: ChatPipelineMode
   wikiWritebackEnabled: boolean
+  inputDraftRequest: { id: number; text: string } | null
 }
 
 interface ChatActions {
@@ -72,6 +73,7 @@ interface ChatActions {
   setModel: (model: string) => Promise<boolean>
   setPipelineMode: (mode: ChatPipelineMode) => void
   setWikiWritebackEnabled: (enabled: boolean) => void
+  setInputDraft: (text: string) => void
   applyChatStreamEvent: (event: ChatStreamEvent) => void
   subscribeChatStream: (handler?: (event: ChatStreamEvent) => void) => () => void
 }
@@ -491,6 +493,7 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
     model: '',
     pipelineMode: 'default',
     wikiWritebackEnabled: true,
+    inputDraftRequest: null,
 
     applyChatStreamEvent: (event) => {
       applyStreamEvent(event)
@@ -888,6 +891,10 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
 
     setWikiWritebackEnabled: (enabled) => {
       set({ wikiWritebackEnabled: enabled })
+    },
+
+    setInputDraft: (text) => {
+      set({ inputDraftRequest: { id: Date.now(), text } })
     },
 
     subscribeChatStream: (handler) => {

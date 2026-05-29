@@ -533,7 +533,7 @@ function StreamDebuggerRuntime({
             {scenario.title}
           </div>
         </div>
-        <div className={useVirtualizedList ? 'h-[500px] px-6 py-5' : 'h-[500px] overflow-y-auto px-6 py-5 chat-messages-scroll'}>
+        <div className={useVirtualizedList ? 'h-[500px] px-6 py-5' : 'chat-messages-scroll doiy-scrollbar-stable h-[500px] overflow-y-auto px-6 py-5'}>
           {messages.length > 0 ? (
             <MessageList
               sessionId={session.id}

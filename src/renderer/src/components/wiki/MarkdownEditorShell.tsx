@@ -102,7 +102,7 @@ export default function MarkdownEditorShell({
   }, [initialContent, view])
 
   return (
-    <div className="flex-1 overflow-y-auto relative">
+    <div className="doiy-scrollbar-stable relative flex-1 overflow-y-auto">
       <div className="notes-editor-page">
         <div ref={contentRef} />
       </div>

@@ -1,6 +1,7 @@
 import { Type } from '@earendil-works/pi-ai'
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
-import { createSkill, getSkill, listSkills, toggleSkill, updateSkill } from '../../skills'
+import { createSkill, getSkill, importSkillZip, listSkills, toggleSkill, updateSkill } from '../../skills'
+import { downloadResource, resolveGithubSkillDownloadSource, resolveWorkspacePath } from '../../resources/ResourceService'
 
 export function createSkillListTool(): AgentTool {
   return {
@@ -101,6 +102,62 @@ export function createSkillToggleTool(): AgentTool {
       if (typeof params.enabled !== 'boolean') throw new Error('enabled is required.')
       const skill = toggleSkill(params.slug, params.enabled)
       return { content: [{ type: 'text', text: JSON.stringify({ slug: skill.slug, enabled: skill.enabled }) }], details: skill }
+    },
+  }
+}
+
+export function createSkillImportZipTool(roots: string[]): AgentTool {
+  return {
+    name: 'skill_import_zip',
+    label: '导入 Skill Zip',
+    description: 'Import one or more local zip files containing SKILL.md into the workspace skills folder.',
+    parameters: Type.Object({
+      paths: Type.Array(Type.String({ description: 'Local zip file path inside the workspace.' })),
+    }),
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
+      const params = rawParams as { paths?: string[] }
+      const paths = Array.isArray(params.paths) ? params.paths.filter((item) => typeof item === 'string' && item.trim()) : []
+      if (paths.length === 0) throw new Error('paths is required.')
+      const resolvedPaths = paths.map((filePath) => resolveWorkspacePath(filePath, roots))
+      const skills = await importSkillZip(resolvedPaths)
+      return {
+        content: [{ type: 'text', text: JSON.stringify({ skills: skills.map((skill) => ({ slug: skill.slug, name: skill.name, path: skill.path })) }) }],
+        details: { skills },
+      }
+    },
+  }
+}
+
+export function createSkillInstallFromUrlTool(): AgentTool {
+  return {
+    name: 'skill_install_from_url',
+    label: '从 URL 安装 Skill',
+    description: 'Install a skill from an HTTP/HTTPS URL. For GitHub repositories, read README first and follow documented installation links before falling back to zip import.',
+    parameters: Type.Object({
+      url: Type.String({ description: 'HTTP or HTTPS URL to a zip file.' }),
+      filename: Type.Optional(Type.String({ description: 'Optional downloaded filename.' })),
+    }),
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
+      const params = rawParams as { url?: string; filename?: string }
+      if (!params.url?.trim()) throw new Error('url is required.')
+      const readmeSource = await resolveGithubSkillDownloadSource(params.url)
+      const download = await downloadResource({
+        url: readmeSource?.url ?? params.url,
+        filename: params.filename ?? readmeSource?.filename,
+        maxBytes: readmeSource ? 100_000_000 : undefined,
+      })
+      const skills = await importSkillZip([download.path])
+      return {
+        content: [{
+          type: 'text',
+          text: JSON.stringify({
+            download,
+            readmeSource,
+            skills: skills.map((skill) => ({ slug: skill.slug, name: skill.name, path: skill.path })),
+          }),
+        }],
+        details: { download, readmeSource, skills },
+      }
     },
   }
 }

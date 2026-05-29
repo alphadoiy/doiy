@@ -183,7 +183,7 @@ export default function NotesSidebar({ onSelectNote }: NotesSidebarProps) {
           </motion.button>
         </div>
 
-        <div className="flex-1 overflow-y-auto">
+        <div className="chat-sidebar-scroll flex-1 overflow-y-auto">
           {notes.length === 0 ? (
             <div className="p-4 text-center text-xs text-[var(--on-surface-variant)] opacity-60">
               暂无笔记
@@ -301,7 +301,7 @@ export default function NotesSidebar({ onSelectNote }: NotesSidebarProps) {
                   暂无文件夹
                 </div>
               ) : (
-                <div className="max-h-72 overflow-y-auto">{renderFolderOptions(folderTree)}</div>
+                <div className="doiy-scrollbar max-h-72 overflow-y-auto">{renderFolderOptions(folderTree)}</div>
               )}
             </div>
           </div>

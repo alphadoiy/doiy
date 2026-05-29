@@ -1,5 +1,6 @@
 import fs from 'node:fs'
 import path from 'node:path'
+import { EventEmitter } from 'node:events'
 import JSZip from 'jszip'
 import type {
   CreateSkillInput,
@@ -17,7 +18,15 @@ const META_FILE = '.doiy-skill.json'
 const BUILTINS_MARKER_FILE = '.doiy-builtins.json'
 const MAX_CONTEXT_SKILLS = 8
 const MAX_SKILL_MD_CHARS = 18_000
-const MAX_ZIP_FILE_BYTES = 2_000_000
+const MAX_ZIP_FILE_BYTES = 25_000_000
+
+type SkillsChangedEvent = {
+  action: 'create' | 'update' | 'toggle' | 'delete' | 'import' | 'seed'
+  slugs: string[]
+  timestamp: number
+}
+
+const skillEvents = new EventEmitter()
 
 type SkillMeta = {
   enabled: boolean
@@ -34,6 +43,15 @@ type BuiltinsMarker = {
 
 function now(): number {
   return Date.now()
+}
+
+function emitSkillsChanged(action: SkillsChangedEvent['action'], slugs: string[]): void {
+  skillEvents.emit('changed', { action, slugs, timestamp: now() } satisfies SkillsChangedEvent)
+}
+
+export function onSkillsChanged(listener: (event: SkillsChangedEvent) => void): () => void {
+  skillEvents.on('changed', listener)
+  return () => skillEvents.off('changed', listener)
 }
 
 function workspaceRoot(): string {
@@ -317,7 +335,9 @@ export function createSkill(input: CreateSkillInput): SkillDetail {
   ensureDir(dir)
   const stamp = now()
   writeMeta(dir, { enabled: input.enabled !== false, createdAt: stamp, updatedAt: stamp })
-  return writeSkillFile(slug, skillMdFor(input), root)
+  const skill = writeSkillFile(slug, skillMdFor(input), root)
+  emitSkillsChanged('create', [skill.slug])
+  return skill
 }
 
 export function updateSkill(input: UpdateSkillInput): SkillDetail {
@@ -344,7 +364,9 @@ export function updateSkill(input: UpdateSkillInput): SkillDetail {
   if (typeof input.enabled === 'boolean') {
     writeMeta(dir, { ...meta, enabled: input.enabled, updatedAt: now() })
   }
-  return writeSkillFile(slug, skillMd)
+  const skill = writeSkillFile(slug, skillMd)
+  emitSkillsChanged('update', [skill.slug])
+  return skill
 }
 
 export function toggleSkill(slug: string, enabled: boolean): SkillDetail {
@@ -356,6 +378,7 @@ export function toggleSkill(slug: string, enabled: boolean): SkillDetail {
   writeMeta(dir, { ...meta, enabled, updatedAt: now() })
   const next = getSkill(normalized)
   if (!next) throw new Error(`Skill not found: ${normalized}`)
+  emitSkillsChanged('toggle', [next.slug])
   return next
 }
 
@@ -363,6 +386,7 @@ export function deleteSkill(slug: string): void {
   const dir = path.join(skillsRoot(), assertSlug(slug))
   if (!fs.existsSync(dir)) throw new Error(`Skill not found: ${slug}`)
   fs.rmSync(dir, { recursive: true, force: true })
+  emitSkillsChanged('delete', [slug])
 }
 
 export async function importSkillZip(filePaths: string[]): Promise<SkillDetail[]> {
@@ -409,6 +433,7 @@ export async function importSkillZip(filePaths: string[]): Promise<SkillDetail[]
       if (detail) imported.push(detail)
     }
   }
+  if (imported.length > 0) emitSkillsChanged('import', imported.map((skill) => skill.slug))
   return imported
 }
 

@@ -56,6 +56,7 @@ import type {
   FolderResult,
   IpcResponse,
   ImportSkillZipInput,
+  ImportSkillFromGithubInput,
   ListAgentJobsInput,
   ListChatMessagesInput,
   ListChatMessagesResult,
@@ -84,6 +85,7 @@ import type {
   StartChatStreamInput,
   StartChatStreamResult,
   SkillImportResult,
+  SkillsChangedPayload,
   SkillListResult,
   SkillResult,
   SkillSlugInput,
@@ -287,6 +289,15 @@ const api: WorkbenchApi = {
     ipcRenderer.invoke(IPC_CHANNELS.skillsDelete, input),
   importSkillZip: (input?: ImportSkillZipInput): Promise<IpcResponse<SkillImportResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.skillsImportZip, input),
+  importSkillFromGithub: (input: ImportSkillFromGithubInput): Promise<IpcResponse<SkillImportResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.skillsImportGithub, input),
+  onSkillsChanged: (listener: (payload: SkillsChangedPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: SkillsChangedPayload) => {
+      listener(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.skillsChanged, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.skillsChanged, handler)
+  },
 
   // Chat API
   listChatSessions: (): Promise<IpcResponse<ListChatSessionsResult>> =>

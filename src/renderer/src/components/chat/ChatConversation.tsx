@@ -295,7 +295,7 @@ export default function ChatConversation() {
     <div ref={conversationRef} className="flex-1 flex flex-col min-w-0 min-h-0">
       {/* Messages area */}
       {isLoadingMessages ? (
-        <div className="flex-1 overflow-y-auto chat-messages-scroll" style={{ scrollbarGutter: 'stable' }}>
+        <div className="flex-1 overflow-y-auto chat-messages-scroll doiy-scrollbar-stable">
           <div className="max-w-[800px] mx-auto w-full px-6 py-6 min-h-full flex flex-col">
             <div className="flex-1 flex items-center justify-center">
               <div className="text-[13px] text-(--outline-variant)">加载消息中…</div>
@@ -303,7 +303,7 @@ export default function ChatConversation() {
           </div>
         </div>
       ) : messageIds.length === 0 ? (
-        <div className="flex-1 overflow-y-auto chat-messages-scroll" style={{ scrollbarGutter: 'stable' }}>
+        <div className="flex-1 overflow-y-auto chat-messages-scroll doiy-scrollbar-stable">
           <div className="max-w-[800px] mx-auto w-full px-6 py-6 min-h-full flex flex-col">
             <div className="flex-1 flex flex-col items-center justify-center gap-3 text-center px-8">
               <MessageSquare size={32} strokeWidth={1.2} className="text-(--outline-variant) opacity-40" />
@@ -334,11 +334,10 @@ export default function ChatConversation() {
       ) : (
         <div
           ref={scrollRef}
-          className="flex-1 overflow-y-auto chat-messages-scroll"
+          className="flex-1 overflow-y-auto chat-messages-scroll doiy-scrollbar-stable"
           onScroll={handleScroll}
           onWheel={markUserScrollIntent}
           onTouchStart={markUserScrollIntent}
-          style={{ scrollbarGutter: 'stable' }}
         >
           <div className="max-w-[800px] mx-auto w-full px-6 py-6 min-h-full flex flex-col">
             <MessageList

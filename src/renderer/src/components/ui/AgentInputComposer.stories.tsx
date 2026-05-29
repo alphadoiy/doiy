@@ -61,7 +61,7 @@ function PreviewFrame({ children, title }: { children: React.ReactNode; title: s
 function SubmitEcho({ payload }: { payload: RichInputSubmitPayload | null }) {
   if (!payload) return null
   return (
-    <pre className="mt-3 max-h-40 overflow-auto rounded-md border border-[var(--kb-border)] bg-[var(--kb-card)] p-3 text-[11px] leading-5 text-[var(--on-surface-variant)]">
+    <pre className="doiy-scrollbar mt-3 max-h-40 overflow-auto rounded-md border border-[var(--kb-border)] bg-[var(--kb-card)] p-3 text-[11px] leading-5 text-[var(--on-surface-variant)]">
       {JSON.stringify(payload, null, 2)}
     </pre>
   )

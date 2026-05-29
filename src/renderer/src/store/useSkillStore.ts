@@ -2,6 +2,8 @@ import { create } from 'zustand'
 import type { CreateSkillInput, SkillDetail, SkillSummary, UpdateSkillInput } from '@/shared/ipc'
 import { getCaughtErrorMessage, getErrorMessage } from './apiResult'
 
+let releaseSkillsChangedSubscription: (() => void) | null = null
+
 interface SkillState {
   skills: SkillSummary[]
   selectedSlug: string | null
@@ -17,7 +19,8 @@ interface SkillActions {
   updateSkill: (input: UpdateSkillInput) => Promise<SkillDetail | null>
   toggleSkill: (slug: string, enabled: boolean) => Promise<void>
   deleteSkill: (slug: string) => Promise<void>
-  importZip: () => Promise<void>
+  importZip: () => Promise<SkillDetail[]>
+  importFromGithub: (url: string) => Promise<SkillDetail[]>
 }
 
 function upsertSkill(list: SkillSummary[], skill: SkillSummary): SkillSummary[] {
@@ -42,6 +45,11 @@ export const useSkillStore = create<SkillState & SkillActions>((set, get) => ({
   loadSkills: async () => {
     const api = window.workbench
     if (!api) return
+    if (!releaseSkillsChangedSubscription && api.onSkillsChanged) {
+      releaseSkillsChangedSubscription = api.onSkillsChanged(() => {
+        void get().loadSkills()
+      })
+    }
     set({ isLoading: true, error: null })
     try {
       const result = await api.listSkills()
@@ -49,10 +57,16 @@ export const useSkillStore = create<SkillState & SkillActions>((set, get) => ({
         set({ isLoading: false, error: getErrorMessage(result.error, '加载 Skill 失败') })
         return
       }
-      const selectedSlug = get().selectedSlug ?? result.data.skills[0]?.slug ?? null
+      const currentSelectedSlug = get().selectedSlug
+      const selectedSlug = currentSelectedSlug && result.data.skills.some((skill) => skill.slug === currentSelectedSlug)
+        ? currentSelectedSlug
+        : result.data.skills[0]?.slug ?? null
       set({ skills: result.data.skills, selectedSlug, isLoading: false, error: null })
-      if (selectedSlug && !get().activeSkill) {
+      const activeSkill = get().activeSkill
+      if (selectedSlug && activeSkill?.slug !== selectedSlug) {
         await get().selectSkill(selectedSlug)
+      } else if (!selectedSlug && activeSkill) {
+        set({ activeSkill: null })
       }
     } catch (error) {
       set({ isLoading: false, error: getCaughtErrorMessage(error, '加载 Skill 失败') })
@@ -129,16 +143,33 @@ export const useSkillStore = create<SkillState & SkillActions>((set, get) => ({
 
   importZip: async () => {
     const api = window.workbench
-    if (!api) return
+    if (!api) return []
     const result = await api.importSkillZip()
     if (!result.ok) {
       set({ error: getErrorMessage(result.error, '导入 Skill 失败') })
-      return
+      return []
     }
     const imported = result.data.skills
-    if (imported.length === 0) return
+    if (imported.length === 0) return []
     const summaries = imported.map(toSummary)
     const next = summaries.reduce((list, skill) => upsertSkill(list, skill), get().skills)
     set({ skills: next, selectedSlug: imported[0].slug, activeSkill: imported[0], error: null })
+    return imported
+  },
+
+  importFromGithub: async (url) => {
+    const api = window.workbench
+    if (!api) return []
+    const result = await api.importSkillFromGithub({ url })
+    if (!result.ok) {
+      set({ error: getErrorMessage(result.error, '从 GitHub 导入 Skill 失败') })
+      return []
+    }
+    const imported = result.data.skills
+    if (imported.length === 0) return []
+    const summaries = imported.map(toSummary)
+    const next = summaries.reduce((list, skill) => upsertSkill(list, skill), get().skills)
+    set({ skills: next, selectedSlug: imported[0].slug, activeSkill: imported[0], error: null })
+    return imported
   },
 }))

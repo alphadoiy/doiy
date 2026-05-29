@@ -161,6 +161,7 @@ const READ_ONLY_TOOL_DISPLAY = new Set([
   'wiki_read',
   'skill_list',
   'skill_read',
+  'archive_inspect',
   'doc_read',
   'doc_outline',
   'doc_inspect',
@@ -177,6 +178,9 @@ const EXPANDABLE_TOOL_DISPLAY = new Set([
   'skill_create',
   'skill_update',
   'skill_toggle',
+  'skill_import_zip',
+  'skill_install_from_url',
+  'resource_download',
   'doc_plan',
   'doc_plan_update',
   'doiy_plan',
@@ -354,6 +358,14 @@ function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay {
       return { title: `更新 Skill：${compact(outputTitle ?? title ?? slug ?? 'Skill')}`, detail: status, expandable: true, variant: 'write' }
     case 'skill_toggle':
       return { title: `开关 Skill：${compact(outputTitle ?? title ?? slug ?? 'Skill')}`, detail: status, expandable: true, variant: 'write' }
+    case 'skill_import_zip':
+      return { title: '导入 Skill Zip', detail: status, expandable: true, variant: 'write' }
+    case 'skill_install_from_url':
+      return { title: '从 URL 安装 Skill', detail: status, expandable: true, variant: 'write' }
+    case 'resource_download':
+      return { title: `下载资源：${compact(url ?? title ?? '文件')}`, detail: status, expandable: true, variant: 'web' }
+    case 'archive_inspect':
+      return { title: `解析归档：${compact(path ?? title ?? 'zip')}`, detail: status, expandable, variant: 'read' }
     case 'doc_plan':
     case 'doiy_plan':
       return { title: '制定编辑计划', detail: status, expandable: true, variant: 'plan' }
@@ -842,7 +854,15 @@ export class ChatStreamService {
         thinkingEnabled: options?.thinkingEnabled === true,
         wikiWriteback,
         systemPromptAppend: options?.systemPromptAppend,
-        allowedWriteTools: ['note_write', 'skill_create', 'skill_update', 'skill_toggle'],
+        allowedWriteTools: [
+          'note_write',
+          'skill_create',
+          'skill_update',
+          'skill_toggle',
+          'skill_import_zip',
+          'skill_install_from_url',
+          'resource_download',
+        ],
         abortSignal: active.controller.signal,
         onEvent: (event) => {
           if (active.cancelled) return

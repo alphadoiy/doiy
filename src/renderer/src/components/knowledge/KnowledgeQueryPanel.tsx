@@ -65,12 +65,12 @@ function ToolLine({
       </summary>
       <div className="space-y-2 border-t border-(--kb-border) px-2.5 py-2">
         {tool.input && (
-          <pre className="m-0 overflow-x-auto whitespace-pre-wrap rounded bg-(--kb-hover) p-2 text-[11px] text-(--on-surface-variant)">
+          <pre className="doiy-scrollbar m-0 overflow-x-auto whitespace-pre-wrap rounded bg-(--kb-hover) p-2 text-[11px] text-(--on-surface-variant)">
             {tool.input}
           </pre>
         )}
         {tool.output && (
-          <pre className="m-0 overflow-x-auto whitespace-pre-wrap rounded bg-(--kb-hover) p-2 text-[11px] text-(--on-surface-variant)">
+          <pre className="doiy-scrollbar m-0 overflow-x-auto whitespace-pre-wrap rounded bg-(--kb-hover) p-2 text-[11px] text-(--on-surface-variant)">
             {tool.output}
           </pre>
         )}

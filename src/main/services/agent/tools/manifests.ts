@@ -6,8 +6,9 @@ import { createNoteReadTool } from './noteReadTool'
 import { createNoteWriteTool } from './noteWriteTool'
 import { createReadTool } from './readTool'
 import { createRgTool } from './rgTool'
+import { createArchiveInspectTool, createResourceDownloadTool } from './resourceTools'
 import { createShellTool } from './shellTool'
-import { createSkillCreateTool, createSkillListTool, createSkillReadTool, createSkillToggleTool, createSkillUpdateTool } from './skillTools'
+import { createSkillCreateTool, createSkillImportZipTool, createSkillInstallFromUrlTool, createSkillListTool, createSkillReadTool, createSkillToggleTool, createSkillUpdateTool } from './skillTools'
 import { createWebFetchTool } from './webFetchTool'
 import { createWikiDeleteTool } from './wikiDeleteTool'
 import { createWikiListTool } from './wikiListTool'
@@ -75,6 +76,30 @@ export const doiyToolManifests: DoiyToolManifest[] = [
     name: 'web_fetch',
     riskLevel: 'safe',
     title: 'Fetch Web Page',
+  }),
+  createToolManifest({
+    category: 'web',
+    create: (context) => maybeTool(writeEnabled(context, 'resource_download'), createResourceDownloadTool),
+    description: 'Download an HTTP or HTTPS resource into the workspace downloads folder.',
+    display: { defaultExpanded: true, title: '下载资源', variant: 'web' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'resource_download',
+    riskLevel: 'review',
+    title: '下载资源',
+  }),
+  createToolManifest({
+    category: 'read',
+    create: (context) => createArchiveInspectTool(context.roots),
+    description: 'Inspect a zip archive inside the workspace and detect SKILL.md candidates.',
+    display: { title: '解析归档', variant: 'read' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'archive_inspect',
+    riskLevel: 'safe',
+    title: '解析归档',
   }),
   createToolManifest({
     category: 'note',
@@ -195,6 +220,30 @@ export const doiyToolManifests: DoiyToolManifest[] = [
     name: 'skill_toggle',
     riskLevel: 'review',
     title: '开关 Skill',
+  }),
+  createToolManifest({
+    category: 'write',
+    create: (context) => maybeTool(writeEnabled(context, 'skill_import_zip'), () => createSkillImportZipTool(context.roots)),
+    description: 'Import local zip packages containing SKILL.md into workspace skills.',
+    display: { defaultExpanded: true, title: '导入 Skill Zip', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'skill_import_zip',
+    riskLevel: 'review',
+    title: '导入 Skill Zip',
+  }),
+  createToolManifest({
+    category: 'write',
+    create: (context) => maybeTool(writeEnabled(context, 'skill_install_from_url'), createSkillInstallFromUrlTool),
+    description: 'Download a zip package from URL and install contained skills.',
+    display: { defaultExpanded: true, title: '从 URL 安装 Skill', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'skill_install_from_url',
+    riskLevel: 'review',
+    title: '从 URL 安装 Skill',
   }),
   createToolManifest({
     category: 'wiki',
