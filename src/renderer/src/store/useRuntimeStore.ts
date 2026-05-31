@@ -1,7 +1,6 @@
 import { create } from 'zustand'
 import type {
   RuntimeHealthCheckResult,
-  RuntimeProvisionOptions,
   RuntimeStatusChangedPayload,
   RuntimeStatusSnapshot,
 } from '@/shared/ipc'
@@ -21,7 +20,7 @@ interface RuntimeStoreActions {
   loadRuntimeStatus: () => Promise<void>
   detectRuntime: (runtimeId: string) => Promise<boolean>
   healthCheckRuntime: (runtimeId: string) => Promise<RuntimeHealthCheckResult | null>
-  provisionRuntime: (runtimeId: string, options: RuntimeProvisionOptions) => Promise<boolean>
+  provisionRuntime: (runtimeId: string) => Promise<boolean>
   subscribeRuntimeStatus: () => () => void
   applyRuntimeStatusChanged: (payload: RuntimeStatusChangedPayload) => void
 }
@@ -120,14 +119,14 @@ export const useRuntimeStore = create<RuntimeStoreState & RuntimeStoreActions>((
     }
   },
 
-  provisionRuntime: async (runtimeId, options) => {
+  provisionRuntime: async (runtimeId) => {
     const api = window.workbench
     if (!api) return false
 
     set({ isProvisioning: true, provisionError: null })
 
     try {
-      const result = await api.provisionRuntime({ runtimeId, options })
+      const result = await api.provisionRuntime({ runtimeId })
       if (!result.ok) {
         set({
           isProvisioning: false,

@@ -46,8 +46,8 @@ export default defineConfig({
     },
   },
   renderer: {
-    root: "src/renderer",
-    publicDir: "../../public",
+    root: path.resolve(__dirname, "src/renderer"),
+    publicDir: path.resolve(__dirname, "public"),
     plugins: [tailwindcss() as any, react()],
     resolve: {
       dedupe: ["react", "react-dom"],
@@ -59,9 +59,9 @@ export default defineConfig({
       include: ["react", "react-dom", "react-dom/client", "react/jsx-runtime", "react/jsx-dev-runtime"],
     },
     build: {
-      outDir: "../../out/renderer",
+      outDir: path.resolve(__dirname, "out/renderer"),
       rollupOptions: {
-        input: "./src/renderer/index.html",
+        input: path.resolve(__dirname, "src/renderer/index.html"),
       },
     },
   },

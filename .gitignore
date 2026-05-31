@@ -24,5 +24,11 @@ pnpm-debug.log*
 # Local Doiy runtime data: downloaded resources and installed workspace skills
 .doiy/
 
+# Platform-specific bundled Python and wheelhouse artifacts
+vendor/runtime/python/*
+!vendor/runtime/python/.gitkeep
+vendor/runtime/wheels/*
+!vendor/runtime/wheels/.gitkeep
+
 # Runtime AI edit eval captures
 evals/ai-edit/results/*.json

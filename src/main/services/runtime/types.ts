@@ -2,7 +2,6 @@ import type {
   RuntimeCapability,
   RuntimeDetectResult,
   RuntimeHealthCheckResult,
-  RuntimeProvisionOptions,
   RuntimeProvisionResult,
 } from '@/shared/ipc'
 
@@ -11,7 +10,6 @@ export type {
   RuntimeCapability,
   RuntimeSource,
   RuntimeDetectResult,
-  RuntimeProvisionOptions,
   RuntimeProvisionResult,
   RuntimeHealthCheckResult,
   RuntimeStatusSnapshot,
@@ -19,6 +17,10 @@ export type {
 } from '@/shared/ipc'
 
 // ── Internal-only types (not exposed over IPC) ─────────────────────────────────
+
+export interface RuntimeProvisionOptions {
+  packages?: string[]
+}
 
 export interface RuntimeExecRequest {
   mode: 'script' | 'command' | 'module' | 'file'

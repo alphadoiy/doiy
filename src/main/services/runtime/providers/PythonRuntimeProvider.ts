@@ -1,5 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
+import { createHash } from 'node:crypto'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type {
@@ -22,6 +23,13 @@ type PythonProviderOptions = {
   customPath?: string
   defaultVenvRoot?: string
   bundledManager?: BundledPythonManager
+  allowBundledRuntimeFallback?: boolean
+  allowCustomRuntimeFallback?: boolean
+  allowSystemRuntimeFallback?: boolean
+  allowSystemBootstrap?: boolean
+  healthCheckScript?: string
+  runtimeStateRoot?: string
+  provisionFingerprint?: string
 }
 
 type CommandSpec = { file: string; args: string[] }
@@ -35,8 +43,8 @@ const DETECT_CACHE_TTL_MS = 10_000
 
 /**
  * Name of the marker file written into a venv after packages are successfully
- * installed.  The file contains the sorted, newline-joined list of package specs
- * so we can detect when the required set changes.
+ * installed. The content fingerprint changes whenever install options or a
+ * referenced requirements file changes.
  */
 const PROVISION_MARKER = '.provisioned-packages'
 
@@ -46,10 +54,31 @@ function splitCommand(input: string): string[] {
 
 /**
  * Build the canonical marker content for a list of package specs.
- * Sorted + joined so the comparison is order-independent.
+ * Requirements file contents are included so edits trigger reprovisioning.
  */
-function buildMarkerContent(packages: string[]): string {
-  return [...packages].sort().join('\n')
+async function buildMarkerContent(packages: string[], bootstrapPythonPath: string, bootstrapPythonIdentity: string, provisionFingerprint?: string): Promise<string> {
+  const markerParts: string[] = [
+    `bootstrap:${bootstrapPythonPath}`,
+    `bootstrap-identity:${bootstrapPythonIdentity}`,
+  ]
+  if (provisionFingerprint) {
+    markerParts.push(`runtime:${provisionFingerprint}`)
+  }
+
+  for (let index = 0; index < packages.length; index += 1) {
+    const spec = packages[index]
+    if ((spec === '-r' || spec === '--requirement') && packages[index + 1]) {
+      const requirementsPath = packages[index + 1]
+      const requirements = await fs.readFile(requirementsPath, 'utf-8')
+      markerParts.push(`${spec}\n${requirements.trim()}`)
+      index += 1
+      continue
+    }
+    markerParts.push(spec)
+  }
+
+  const content = markerParts.sort().join('\n')
+  return `sha256:${createHash('sha256').update(content).digest('hex')}`
 }
 
 export class PythonRuntimeProvider implements RuntimeProvider {
@@ -58,36 +87,120 @@ export class PythonRuntimeProvider implements RuntimeProvider {
   readonly capabilities = ['python.core', 'python.ml', 'python.ocr', 'python.science'] as const
 
   private detectCache: CachedDetect | null = null
+  private runtimeUnavailableReason: string | null = null
 
   constructor(private readonly options: PythonProviderOptions = {}) {}
 
-  private async resolvePythonExecutable(): Promise<{ executablePath: string; source: 'bundled' | 'custom' | 'venv' | 'system' } | null> {
-    const candidates: Array<{ path: string; source: 'bundled' | 'custom' | 'venv' | 'system' }> = []
-
-    if (this.options.bundledManager) {
-      const bundledPath = this.options.bundledManager.getExecutablePath()
-      candidates.push({ path: bundledPath, source: 'bundled' })
+  private resolveManagedVenvPath(): string {
+    if (!this.options.defaultVenvRoot) {
+      throw new Error('Managed Python runtime requires defaultVenvRoot.')
     }
+    return path.join(this.options.defaultVenvRoot, 'default')
+  }
+
+  disableRuntime(reason: string): void {
+    this.runtimeUnavailableReason = reason
+    this.detectCache = null
+  }
+
+  private async getPythonEnv(extraEnv?: Record<string, string>): Promise<NodeJS.ProcessEnv> {
+    if (!this.options.runtimeStateRoot) {
+      return extraEnv ? { ...process.env, ...extraEnv } : process.env
+    }
+
+    const cacheRoot = path.join(this.options.runtimeStateRoot, 'cache')
+    const pipCache = path.join(cacheRoot, 'pip')
+    const pycache = path.join(cacheRoot, 'pycache')
+    const temp = path.join(this.options.runtimeStateRoot, 'tmp')
+    const userBase = path.join(this.options.runtimeStateRoot, 'userbase')
+    await Promise.all([
+      fs.mkdir(pipCache, { recursive: true }),
+      fs.mkdir(pycache, { recursive: true }),
+      fs.mkdir(temp, { recursive: true }),
+      fs.mkdir(userBase, { recursive: true }),
+    ])
+
+    return {
+      ...process.env,
+      ...extraEnv,
+      PIP_CACHE_DIR: pipCache,
+      PIP_CONFIG_FILE: process.platform === 'win32' ? 'NUL' : '/dev/null',
+      PIP_DISABLE_PIP_VERSION_CHECK: '1',
+      PIP_NO_INPUT: '1',
+      PYTHONNOUSERSITE: '1',
+      PYTHONHOME: '',
+      PYTHONPATH: '',
+      PYTHONPYCACHEPREFIX: pycache,
+      PYTHONUSERBASE: userBase,
+      TMPDIR: temp,
+      TEMP: temp,
+      TMP: temp,
+      XDG_CACHE_HOME: cacheRoot,
+    }
+  }
+
+  private async resolveRuntimePythonExecutable(): Promise<{ executablePath: string; source: 'bundled' | 'custom' | 'venv' | 'system' } | null> {
+    const candidates: Array<{ path: string; source: 'bundled' | 'custom' | 'venv' | 'system' }> = []
 
     if (this.options.defaultVenvRoot) {
       const defaultVenvPython = resolveVenvPython(path.join(this.options.defaultVenvRoot, 'default'))
       candidates.push({ path: defaultVenvPython, source: 'venv' })
     }
 
-    if (this.options.customPath) {
-      candidates.push({ path: this.options.customPath, source: 'custom' })
+    if (this.options.allowBundledRuntimeFallback !== false && this.options.bundledManager) {
+      candidates.push({ path: this.options.bundledManager.getExecutablePath(), source: 'bundled' })
     }
 
-    if (process.env.PYTHON_PATH) {
-      candidates.push({ path: process.env.PYTHON_PATH, source: 'custom' })
+    if (this.options.allowCustomRuntimeFallback !== false) {
+      if (this.options.customPath) {
+        candidates.push({ path: this.options.customPath, source: 'custom' })
+      }
+
+      if (process.env.PYTHON_PATH) {
+        candidates.push({ path: process.env.PYTHON_PATH, source: 'custom' })
+      }
     }
 
-    candidates.push({ path: 'python3', source: 'system' })
-    candidates.push({ path: 'python', source: 'system' })
+    if (this.options.allowSystemRuntimeFallback !== false) {
+      candidates.push({ path: 'python3', source: 'system' })
+      candidates.push({ path: 'python', source: 'system' })
+    }
 
+    return this.findFirstExecutable(candidates)
+  }
+
+  private async resolveBootstrapPythonExecutable(): Promise<{ executablePath: string; source: 'bundled' | 'custom' | 'system' } | null> {
+    const candidates: Array<{ path: string; source: 'bundled' | 'custom' | 'system' }> = []
+
+    if (this.options.bundledManager) {
+      candidates.push({ path: this.options.bundledManager.getExecutablePath(), source: 'bundled' })
+    }
+
+    if (this.options.allowCustomRuntimeFallback !== false) {
+      if (this.options.customPath) {
+        candidates.push({ path: this.options.customPath, source: 'custom' })
+      }
+
+      if (process.env.PYTHON_PATH) {
+        candidates.push({ path: process.env.PYTHON_PATH, source: 'custom' })
+      }
+    }
+
+    if (this.options.allowSystemBootstrap !== false) {
+      candidates.push({ path: 'python3', source: 'system' })
+      candidates.push({ path: 'python', source: 'system' })
+    }
+
+    return this.findFirstExecutable(candidates)
+  }
+
+  private async findFirstExecutable<T extends { path: string; source: 'bundled' | 'custom' | 'venv' | 'system' }>(
+    candidates: T[],
+  ): Promise<{ executablePath: string; source: T['source'] } | null> {
+    const env = await this.getPythonEnv()
     for (const candidate of candidates) {
       try {
-        await execFileAsync(candidate.path, ['--version'], { windowsHide: true })
+        await execFileAsync(candidate.path, ['--version'], { env, windowsHide: true })
         return { executablePath: candidate.path, source: candidate.source }
       } catch {
         continue
@@ -115,24 +228,57 @@ export class PythonRuntimeProvider implements RuntimeProvider {
     }
   }
 
+  private async ensureVenvPip(venvPython: string): Promise<void> {
+    const env = await this.getPythonEnv()
+    try {
+      await execFileAsync(venvPython, ['-m', 'pip', '--version'], { env, windowsHide: true })
+    } catch {
+      logger.info({ venvPython }, 'bootstrapping pip in python venv')
+      await execFileAsync(venvPython, ['-m', 'ensurepip', '--upgrade', '--default-pip'], { env, windowsHide: true })
+    }
+  }
+
+  private async getPythonIdentity(pythonPath: string): Promise<string> {
+    const { stdout } = await execFileAsync(pythonPath, [
+      '-c',
+      'import platform, sys; print(f"{platform.python_implementation()}:{platform.python_version()}:{sys.version}")',
+    ], {
+      env: await this.getPythonEnv(),
+      windowsHide: true,
+    })
+    return stdout.trim()
+  }
+
   async detect(): Promise<RuntimeDetectResult> {
+    if (this.runtimeUnavailableReason) {
+      return {
+        available: false,
+        error: this.runtimeUnavailableReason,
+      }
+    }
+
     // Return cached result if still valid
     if (this.detectCache && Date.now() < this.detectCache.expiresAt) {
       return this.detectCache.result
     }
 
-    const resolved = await this.resolvePythonExecutable()
+    const resolved = await this.resolveRuntimePythonExecutable()
     if (!resolved) {
       const result: RuntimeDetectResult = {
         available: false,
-        error: 'Python executable not found. Tried bundled, venv, custom path, PYTHON_PATH, python3, python.',
+        error: this.options.allowSystemRuntimeFallback === false
+          ? 'Python runtime executable not found. The project venv is unavailable and system Python runtime fallback is disabled.'
+          : 'Python executable not found. Tried bundled, venv, custom path, PYTHON_PATH, python3, python.',
       }
       this.detectCache = { result, expiresAt: Date.now() + DETECT_CACHE_TTL_MS }
       return result
     }
 
     try {
-      const execResult = await execFileAsync(resolved.executablePath, ['--version'], { windowsHide: true })
+      const execResult = await execFileAsync(resolved.executablePath, ['--version'], {
+        env: await this.getPythonEnv(),
+        windowsHide: true,
+      })
       const versionText = `${execResult.stdout || ''} ${execResult.stderr || ''}`.trim()
       const result: RuntimeDetectResult = {
         available: true,
@@ -155,45 +301,15 @@ export class PythonRuntimeProvider implements RuntimeProvider {
   }
 
   async provision(options?: RuntimeProvisionOptions): Promise<RuntimeProvisionResult> {
-    const strategy = options?.strategy ?? 'system'
-
-    if (strategy === 'bundled') {
-      if (!this.options.bundledManager) {
-        return { success: false, error: 'Bundled Python manager is not configured.' }
-      }
-      const hasBundled = await this.options.bundledManager.hasBundledPython()
-      if (!hasBundled) {
-        return { success: false, error: 'Bundled Python not found in resources/runtime/python.' }
-      }
-      if (options?.venvPath || options?.packages?.length) {
-        const name = options?.venvPath ? path.basename(options.venvPath) : 'default'
-        const venvPath = await this.options.bundledManager.ensureVenv(name, options?.packages)
-        // Invalidate detect cache after provision
-        this.detectCache = null
-        return { success: true, runtimePath: venvPath }
-      }
-      return { success: true, runtimePath: this.options.bundledManager.getExecutablePath() }
-    }
-
-    const detected = await this.detect()
-    if (!detected.available || !detected.executablePath) {
-      return { success: false, error: detected.error || 'Python is not available.' }
-    }
-
-    if (strategy === 'system') {
-      return { success: true, runtimePath: detected.executablePath }
-    }
-
-    // ── venv strategy ───────────────────────────────────────────────────────
-
-    if (!this.options.defaultVenvRoot && !options?.venvPath) {
-      return { success: false, error: 'Venv strategy requires defaultVenvRoot or explicit venvPath.' }
-    }
-
-    const venvPath = options?.venvPath || path.join(this.options.defaultVenvRoot!, 'default')
-    const venvPython = resolveVenvPython(venvPath)
-
     try {
+      const venvPath = this.resolveManagedVenvPath()
+      const venvPython = resolveVenvPython(venvPath)
+      const bootstrapPython = await this.resolveBootstrapPythonExecutable()
+      if (!bootstrapPython) {
+        return { success: false, error: 'Python bootstrap executable not found. Install bundled Python resources or enable a development bootstrap interpreter.' }
+      }
+      const bootstrapPythonIdentity = await this.getPythonIdentity(bootstrapPython.executablePath)
+
       // Create venv only if it doesn't exist yet (idempotent)
       let venvExists = false
       try {
@@ -204,13 +320,35 @@ export class PythonRuntimeProvider implements RuntimeProvider {
       if (!venvExists) {
         logger.info({ venvPath }, 'creating python venv')
         await fs.mkdir(path.dirname(venvPath), { recursive: true })
-        await execFileAsync(detected.executablePath, ['-m', 'venv', venvPath], { windowsHide: true })
+        try {
+          await execFileAsync(bootstrapPython.executablePath, ['-m', 'venv', venvPath], {
+            env: await this.getPythonEnv(),
+            windowsHide: true,
+          })
+        } catch (error) {
+          // Some Python distributions leave a usable interpreter behind when
+          // their initial ensurepip step fails. The explicit check below can
+          // repair that partial venv on this run or the next startup.
+          try {
+            await fs.access(venvPython)
+            logger.warn({ venvPath }, 'python venv creation reported an error; attempting repair')
+          } catch {
+            throw error
+          }
+        }
       }
+
+      await this.ensureVenvPip(venvPython)
 
       // Install packages — skip if already provisioned with the same set
       if (options?.packages?.length) {
         const markerPath = path.join(venvPath, PROVISION_MARKER)
-        const expectedMarker = buildMarkerContent(options.packages)
+        const expectedMarker = await buildMarkerContent(
+          options.packages,
+          bootstrapPython.executablePath,
+          bootstrapPythonIdentity,
+          this.options.provisionFingerprint,
+        )
 
         let alreadyProvisioned = false
         try {
@@ -221,9 +359,15 @@ export class PythonRuntimeProvider implements RuntimeProvider {
         if (alreadyProvisioned) {
           logger.info({ venvPath }, 'venv packages already provisioned, skipping pip install')
         } else {
+          if (venvExists) {
+            logger.info({ venvPath }, 'python requirements changed; rebuilding venv')
+            await fs.rm(venvPath, { recursive: true, force: true })
+            return this.provision(options)
+          }
           logger.info({ venvPath, packages: options.packages }, 'installing packages into venv')
           const pipArgs = ['-m', 'pip', 'install', '--upgrade', ...options.packages]
           await execFileAsync(venvPython, pipArgs, {
+            env: await this.getPythonEnv(),
             windowsHide: true,
             timeout: 120_000,
           })
@@ -232,11 +376,12 @@ export class PythonRuntimeProvider implements RuntimeProvider {
       }
 
       // Invalidate detect cache after provision
+      this.runtimeUnavailableReason = null
       this.detectCache = null
       return { success: true, runtimePath: venvPath }
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error)
-      logger.warn({ venvPath, message }, 'python venv provision failed')
+      logger.warn({ message }, 'python venv provision failed')
       return { success: false, error: message }
     }
   }
@@ -255,7 +400,10 @@ export class PythonRuntimeProvider implements RuntimeProvider {
     }
 
     try {
-      await execFileAsync(detected.executablePath, ['-c', 'print("ok")'], { windowsHide: true })
+      await execFileAsync(detected.executablePath, ['-c', this.options.healthCheckScript ?? 'print("ok")'], {
+        env: await this.getPythonEnv(),
+        windowsHide: true,
+      })
       return {
         healthy: true,
         latencyMs: Date.now() - startedAt,
@@ -286,7 +434,7 @@ export class PythonRuntimeProvider implements RuntimeProvider {
     try {
       const { stdout, stderr } = await execFileAsync(file, args, {
         cwd: request.cwd,
-        env: request.env ? { ...process.env, ...request.env } : process.env,
+        env: await this.getPythonEnv(request.env),
         timeout: request.timeoutMs,
         maxBuffer: 1024 * 1024 * 10,
         windowsHide: true,

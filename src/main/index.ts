@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { app, BrowserWindow, ipcMain } from 'electron'
-import { createMainWindow } from './services/window/WindowService'
+import { createMainWindow, createStartupWindow, showStartupFailure } from './services/window/WindowService'
 import { registerIpc } from './ipc'
 import { initDatabase, closeDatabase } from './services/database'
 import { initFileStorage } from './services/files'
@@ -28,30 +28,41 @@ function getWindowBootstrapOptions() {
   }
 }
 
-app.whenReady().then(() => {
-  if (process.platform === 'darwin' && app.dock) {
-    app.dock.setIcon(path.join(__dirname, '../../resources/icon.png'))
-  }
+app.whenReady().then(async () => {
+  const startupWindow = createStartupWindow()
 
-  // Initialize database and file storage
-  initDatabase(app)
-  initFileStorage(app)
-  initWikiStorage(app)
-  initThumbnailService(app)
-  initRuntimeServices(app)
-  initAgentServices(app)
-  initWorkers(app)
-  ensureDefaultFolders()
-  enqueuePendingThumbnails()
-
-  createMainWindow(app, getWindowBootstrapOptions())
-  registerIpc(ipcMain, app)
-
-  app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
-      createMainWindow(app, getWindowBootstrapOptions())
+  try {
+    if (process.platform === 'darwin' && app.dock) {
+      app.dock.setIcon(path.join(__dirname, '../../resources/icon.png'))
     }
-  })
+
+    // Initialize database and file storage
+    initDatabase(app)
+    initFileStorage(app)
+    initWikiStorage(app)
+    initThumbnailService(app)
+    await initRuntimeServices(app)
+    initAgentServices(app)
+    initWorkers(app)
+    ensureDefaultFolders()
+    enqueuePendingThumbnails()
+
+    createMainWindow(app, {
+      ...getWindowBootstrapOptions(),
+      onReadyToShow: () => startupWindow.close(),
+      onLoadFailure: (error) => showStartupFailure(startupWindow, error),
+    })
+    registerIpc(ipcMain, app)
+
+    app.on('activate', () => {
+      if (BrowserWindow.getAllWindows().length === 0) {
+        createMainWindow(app, getWindowBootstrapOptions())
+      }
+    })
+  } catch (error) {
+    console.error('Application startup failed', error)
+    showStartupFailure(startupWindow, error)
+  }
 })
 
 app.on('window-all-closed', () => {

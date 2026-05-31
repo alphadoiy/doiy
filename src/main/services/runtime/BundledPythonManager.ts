@@ -1,10 +1,6 @@
 import fs from 'node:fs/promises'
 import path from 'node:path'
-import { execFile } from 'node:child_process'
-import { promisify } from 'node:util'
-import { resolveVenvPython } from './paths'
-
-const execFileAsync = promisify(execFile)
+import { createHash } from 'node:crypto'
 
 export class BundledPythonManager {
   constructor(
@@ -18,51 +14,40 @@ export class BundledPythonManager {
 
   getExecutablePath(): string {
     const platformDir = this.resolvePlatformDir()
-    const exe = process.platform === 'win32' ? 'python.exe' : 'python3'
-    return path.join(this.resourcesDir, 'runtime', 'python', platformDir, exe)
+    if (process.platform === 'win32') {
+      return path.join(this.resourcesDir, 'runtime', 'python', platformDir, 'python.exe')
+    }
+    return path.join(this.resourcesDir, 'runtime', 'python', platformDir, 'bin', 'python3')
   }
 
   getDefaultVenvRoot(): string {
     return path.join(this.userDataDir, 'runtime', 'venvs')
   }
 
-  /** Delegates to the shared {@link resolveVenvPython} utility. */
-  getVenvPythonPath(venvPath: string): string {
-    return resolveVenvPython(venvPath)
+  getWheelhousePath(): string {
+    return path.join(this.resourcesDir, 'runtime', 'wheels', this.resolvePlatformDir())
   }
 
-  async hasBundledPython(): Promise<boolean> {
-    const executable = this.getExecutablePath()
+  async hasWheelhouse(): Promise<boolean> {
     try {
-      await fs.access(executable)
-      return true
+      const entries = await fs.readdir(this.getWheelhousePath())
+      return entries.some((entry) => entry.endsWith('.whl'))
     } catch {
       return false
     }
   }
 
-  async ensureVenv(name: string, packages?: string[]): Promise<string> {
-    const venvRoot = this.getDefaultVenvRoot()
-    const venvPath = path.join(venvRoot, name)
-    const bundledPython = this.getExecutablePath()
-    const venvPython = resolveVenvPython(venvPath)
-
-    await fs.mkdir(venvRoot, { recursive: true })
-
-    try {
-      await fs.access(venvPython)
-    } catch {
-      await execFileAsync(bundledPython, ['-m', 'venv', venvPath], { windowsHide: true })
+  async getRuntimeFingerprint(manifestPath: string): Promise<string> {
+    const hash = createHash('sha256')
+    hash.update(await fs.readFile(manifestPath))
+    const wheelhousePath = this.getWheelhousePath()
+    const wheelNames = (await fs.readdir(wheelhousePath))
+      .filter((name) => name.endsWith('.whl'))
+      .sort()
+    for (const wheelName of wheelNames) {
+      hash.update(wheelName)
+      hash.update(await fs.readFile(path.join(wheelhousePath, wheelName)))
     }
-
-    if (packages && packages.length > 0) {
-      // Use `python -m pip` instead of calling the pip binary directly,
-      // consistent with PythonRuntimeProvider.provision().
-      await execFileAsync(venvPython, ['-m', 'pip', 'install', '--upgrade', ...packages], {
-        windowsHide: true,
-      })
-    }
-
-    return venvPath
+    return `sha256:${hash.digest('hex')}`
   }
 }

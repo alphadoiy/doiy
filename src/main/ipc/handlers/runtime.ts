@@ -1,7 +1,7 @@
 import type { IpcMain } from 'electron'
 import { IPC_CHANNELS } from '../channels'
 import { fail, ok } from '../response'
-import { getRuntimeRegistry, subscribeRuntimeStatusChanges } from '../../services/runtime'
+import { getRuntimeRegistry, provisionManagedRuntime, subscribeRuntimeStatusChanges } from '../../services/runtime'
 import type { RuntimeProvisionInput } from '@/shared/ipc'
 
 interface RuntimeIdPayload {
@@ -49,12 +49,12 @@ export function registerRuntimeHandlers(ipcMain: IpcMain): void {
   })
 
   ipcMain.handle(IPC_CHANNELS.runtimeProvision, async (_event, payload?: RuntimeProvisionInput) => {
-    if (!payload?.runtimeId || !payload.options?.strategy) {
-      return fail('INVALID_PAYLOAD', 'runtimeId and options.strategy are required.')
+    if (!payload?.runtimeId) {
+      return fail('INVALID_PAYLOAD', 'runtimeId is required.')
     }
 
     try {
-      const result = await getRuntimeRegistry().provision(payload.runtimeId, payload.options)
+      const result = await provisionManagedRuntime(payload.runtimeId)
       return ok({ result })
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error'

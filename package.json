@@ -9,6 +9,11 @@
     "dev": "electron-vite dev",
     "dev:watch": "electron-vite dev -- -w",
     "build": "electron-vite build",
+    "runtime:python": "node scripts/python/fetch_standalone_python.mjs",
+    "runtime:wheelhouse": "node scripts/python/run_bundled_python.mjs scripts/python/build_wheelhouse.py",
+    "runtime:validate": "node scripts/python/validate_runtime_assets.mjs",
+    "runtime:prepare": "pnpm run runtime:python && pnpm run runtime:wheelhouse && pnpm run runtime:validate",
+    "package": "pnpm run runtime:prepare && pnpm run build && electron-builder",
     "ai-edit:eval": "tsx evals/ai-edit/src/runner.ts",
     "ai-edit:eval:guards": "tsx evals/ai-edit/src/tool-guards.ts",
     "ai-edit:eval:typecheck": "tsc --noEmit -p evals/ai-edit/tsconfig.json",
@@ -61,7 +66,6 @@
     "zustand": "^5.0.12"
   },
   "devDependencies": {
-    "@electron/rebuild": "^4.0.3",
     "@ladle/react": "^5.1.1",
     "@tailwindcss/vite": "^4.2.2",
     "@types/better-sqlite3": "^7.6.13",
@@ -72,9 +76,11 @@
     "@types/uuid": "^11.0.0",
     "@vitejs/plugin-react": "^5.0.4",
     "electron": "^37.10.3",
+    "electron-builder": "^26.0.12",
     "electron-vite": "^3.1.0",
     "rimraf": "^6.0.1",
     "tailwindcss": "^4.2.2",
+    "tar": "^7.5.13",
     "tsx": "^4.21.0",
     "typescript": "^5.9.2",
     "vite": "^6.0.0"
@@ -89,5 +95,21 @@
     "overrides": {
       "pdfjs-dist": "5.4.296"
     }
+  },
+  "build": {
+    "extraResources": [
+      {
+        "from": "scripts",
+        "to": "scripts"
+      },
+      {
+        "from": "vendor/runtime/python",
+        "to": "runtime/python"
+      },
+      {
+        "from": "vendor/runtime/wheels",
+        "to": "runtime/wheels"
+      }
+    ]
   }
 }

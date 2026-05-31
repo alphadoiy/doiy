@@ -1,5 +1,6 @@
 import type { App, WebContents } from 'electron'
 import { BrowserWindow } from 'electron'
+import path from 'node:path'
 import { IPC_CHANNELS } from '../../ipc/channels'
 import { getLogger } from '../logging/LoggerService'
 import { BundledPythonManager } from './BundledPythonManager'
@@ -7,13 +8,15 @@ import { HealthCheckScheduler } from './HealthCheckScheduler'
 import { RuntimeRegistry } from './RuntimeRegistry'
 import { NodeRuntimeProvider } from './providers/NodeRuntimeProvider'
 import { PythonRuntimeProvider } from './providers/PythonRuntimeProvider'
-import type { RuntimeStatusChangedPayload } from './types'
+import { resolveScriptPath } from './paths'
+import type { RuntimeProvisionResult, RuntimeStatusChangedPayload } from './types'
 
 const logger = getLogger('runtime')
 
 let registry: RuntimeRegistry | null = null
 let scheduler: HealthCheckScheduler | null = null
 const statusSubscribers = new Set<WebContents>()
+const managedProvisioners = new Map<string, () => Promise<RuntimeProvisionResult>>()
 
 function notifyRuntimeStatusChanged(payload: RuntimeStatusChangedPayload): void {
   if (statusSubscribers.size > 0) {
@@ -45,19 +48,69 @@ async function publishRuntimeStatus(): Promise<void> {
   notifyRuntimeStatusChanged({ runtimes, updatedAt: Date.now() })
 }
 
-export function initRuntimeServices(app: App): void {
+export async function initRuntimeServices(app: App): Promise<void> {
   if (registry) return
 
-  const bundledPython = new BundledPythonManager(process.resourcesPath, app.getPath('userData'))
+  const isDev = !app.isPackaged
+  const runtimeResourcesRoot = isDev
+    ? path.join(app.getAppPath(), 'vendor')
+    : process.resourcesPath
+  const runtimeStateRoot = isDev
+    ? path.join(app.getAppPath(), '.doiy', 'runtime')
+    : path.join(app.getPath('userData'), 'runtime')
+  const bundledPython = new BundledPythonManager(runtimeResourcesRoot, app.getPath('userData'))
+  const defaultVenvRoot = isDev
+    ? path.join(runtimeStateRoot, 'venvs')
+    : bundledPython.getDefaultVenvRoot()
+  const requirementsPath = resolveScriptPath('python', 'requirements.txt')
+  const runtimeManifestPath = resolveScriptPath('python', 'runtime-manifest.json')
+  const hasWheelhouse = await bundledPython.hasWheelhouse()
+  if (!isDev && !hasWheelhouse) {
+    logger.warn({ wheelhousePath: bundledPython.getWheelhousePath() }, 'bundled python wheelhouse missing')
+  }
+  const installPackages = hasWheelhouse
+    ? ['--no-index', '--find-links', bundledPython.getWheelhousePath(), '--only-binary', ':all:', '-r', requirementsPath]
+    : ['-r', requirementsPath]
+  const provisionFingerprint = hasWheelhouse
+    ? await bundledPython.getRuntimeFingerprint(runtimeManifestPath)
+    : undefined
 
   const nextRegistry = new RuntimeRegistry()
   nextRegistry.register(new NodeRuntimeProvider())
-  nextRegistry.register(new PythonRuntimeProvider({
+  const pythonProvider = new PythonRuntimeProvider({
     bundledManager: bundledPython,
-    defaultVenvRoot: bundledPython.getDefaultVenvRoot(),
-  }))
+    defaultVenvRoot,
+    allowBundledRuntimeFallback: false,
+    allowCustomRuntimeFallback: isDev,
+    allowSystemRuntimeFallback: false,
+    allowSystemBootstrap: isDev,
+    healthCheckScript: 'import trafilatura; print("ok")',
+    runtimeStateRoot,
+    provisionFingerprint,
+  })
+  nextRegistry.register(pythonProvider)
 
   registry = nextRegistry
+
+  const provisionPython = async (): Promise<RuntimeProvisionResult> => {
+    const result = !isDev && !hasWheelhouse
+      ? { success: false, error: `Bundled Python wheelhouse not found: ${bundledPython.getWheelhousePath()}` }
+      : await nextRegistry.provision('python', {
+        packages: installPackages,
+      })
+    if (result.success) {
+      logger.info({ runtimePath: result.runtimePath }, 'python runtime provisioned')
+    } else {
+      pythonProvider.disableRuntime(result.error || 'Python runtime provision failed')
+      logger.warn({ error: result.error }, 'python runtime provision failed')
+    }
+    return result
+  }
+  managedProvisioners.set('python', provisionPython)
+  managedProvisioners.set('node', () => nextRegistry.provision('node'))
+
+  await provisionPython()
+
   scheduler = new HealthCheckScheduler(nextRegistry, 30000)
   scheduler.start(async () => {
     await publishRuntimeStatus()
@@ -73,6 +126,12 @@ export function getRuntimeRegistry(): RuntimeRegistry {
   return registry
 }
 
+export async function provisionManagedRuntime(runtimeId: string): Promise<RuntimeProvisionResult> {
+  const provision = managedProvisioners.get(runtimeId)
+  if (!provision) throw new Error(`RUNTIME_NOT_FOUND: ${runtimeId}`)
+  return provision()
+}
+
 export async function stopRuntimeServices(): Promise<void> {
   if (!registry) return
   if (scheduler) {
@@ -81,5 +140,6 @@ export async function stopRuntimeServices(): Promise<void> {
   }
   await registry.shutdown()
   registry = null
+  managedProvisioners.clear()
   statusSubscribers.clear()
 }

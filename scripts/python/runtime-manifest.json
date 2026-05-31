@@ -1,0 +1,23 @@
+{
+  "source": "https://github.com/astral-sh/python-build-standalone",
+  "release": "20260510",
+  "pythonVersion": "3.13.13",
+  "artifacts": {
+    "darwin-arm64": {
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260510/cpython-3.13.13%2B20260510-aarch64-apple-darwin-install_only_stripped.tar.gz",
+      "sha256": "16d2332d950178968534e65fe09f01f876d13af1147176fd0c77a74c9e4d1a4b"
+    },
+    "darwin-x64": {
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260510/cpython-3.13.13%2B20260510-x86_64-apple-darwin-install_only_stripped.tar.gz",
+      "sha256": "8937475b0b8536d391270da4510488cb41ecd21040b63f9d8f84a8b1cdd491fc"
+    },
+    "win32-x64": {
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260510/cpython-3.13.13%2B20260510-x86_64-pc-windows-msvc-install_only_stripped.tar.gz",
+      "sha256": "e1d52e7b6707a04942970e120c298f0cfa36c138177ae4d5d5ea176f6a3cd834"
+    },
+    "linux-x64": {
+      "url": "https://github.com/astral-sh/python-build-standalone/releases/download/20260510/cpython-3.13.13%2B20260510-x86_64-unknown-linux-gnu-install_only_stripped.tar.gz",
+      "sha256": "bbe27549e475fe5f22d42a8e0d553dc79d80d8a00e05712599637857d287360e"
+    }
+  }
+}

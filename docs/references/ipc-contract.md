@@ -1156,12 +1156,6 @@ type RuntimeHealthCheckResult = {
   error?: string
 }
 
-type RuntimeProvisionOptions = {
-  strategy: 'bundled' | 'system' | 'venv'
-  packages?: string[]
-  venvPath?: string
-}
-
 type RuntimeProvisionResult = {
   success: boolean
   runtimePath?: string
@@ -1250,22 +1244,12 @@ IpcResponse<{
 ```ts
 {
   runtimeId: string
-  options: {
-    strategy: 'bundled' | 'system' | 'venv'
-    packages?: string[]
-    venvPath?: string
-  }
 }
 ```
 - 示例调用：
 ```ts
 const res = await window.workbench.provisionRuntime({
   runtimeId: 'python',
-  options: {
-    strategy: 'bundled',
-    packages: ['numpy', 'pandas'],
-    venvPath: '/path/to/venv',
-  },
 })
 ```
 - 成功返回：
@@ -1310,7 +1294,6 @@ window.workbench.detectRuntime(runtimeId: string): Promise<IpcResponse<{ runtime
 window.workbench.healthCheckRuntime(runtimeId: string): Promise<IpcResponse<{ health: RuntimeHealthCheckResult }>>
 window.workbench.provisionRuntime(input: {
   runtimeId: string
-  options: RuntimeProvisionOptions
 }): Promise<IpcResponse<{ result: RuntimeProvisionResult }>>
 window.workbench.onRuntimeStatusChanged(
   listener: (payload: RuntimeStatusChangedPayload) => void,

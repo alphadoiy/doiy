@@ -20,12 +20,6 @@ export interface RuntimeDetectResult {
   error?: string
 }
 
-export interface RuntimeProvisionOptions {
-  strategy: 'bundled' | 'system' | 'venv'
-  packages?: string[]
-  venvPath?: string
-}
-
 export interface RuntimeProvisionResult {
   success: boolean
   runtimePath?: string
@@ -50,7 +44,6 @@ export interface RuntimeStatusSnapshot {
 
 export interface RuntimeProvisionInput {
   runtimeId: string
-  options: RuntimeProvisionOptions
 }
 
 export type RuntimeStatusListResult = { runtimes: RuntimeStatusSnapshot[] }

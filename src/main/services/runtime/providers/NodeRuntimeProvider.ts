@@ -2,7 +2,6 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import type {
   RuntimeHealthCheckResult,
-  RuntimeProvisionOptions,
   RuntimeProvisionResult,
   RuntimeDetectResult,
   RuntimeExecRequest,
@@ -44,7 +43,7 @@ export class NodeRuntimeProvider implements RuntimeProvider {
     }
   }
 
-  async provision(_options?: RuntimeProvisionOptions): Promise<RuntimeProvisionResult> {
+  async provision(): Promise<RuntimeProvisionResult> {
     return { success: true, runtimePath: process.execPath }
   }
 
