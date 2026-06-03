@@ -4,6 +4,7 @@ import type {
   RuntimeHealthCheckResult,
   RuntimeProvisionResult,
 } from '@/shared/ipc'
+import type { RuntimeSandboxLaunch } from './sandbox/types'
 
 // Re-export shared types so internal consumers can import from a single location.
 export type {
@@ -28,6 +29,8 @@ export interface RuntimeExecRequest {
   args?: string[]
   cwd?: string
   env?: Record<string, string>
+  envPolicy?: 'inherit' | 'sanitized'
+  sandbox?: RuntimeSandboxLaunch
   timeoutMs?: number
   stdin?: string
 }

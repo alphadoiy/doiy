@@ -9,10 +9,16 @@ import {
   EyeOff,
   KeyRound,
   Link2,
+  HardDrive,
+  Package,
+  Plus,
+  RotateCcw,
   Save,
   Scale,
+  Search,
   Settings2,
   Sparkles,
+  Trash2,
 } from 'lucide-react'
 import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
 import * as Tabs from '@radix-ui/react-tabs'
@@ -34,6 +40,7 @@ import {
   selectSettingsTokenInput,
   useSettingsStore,
 } from '../../store/useSettingsStore'
+import { usePythonSandboxStore } from '../../store/usePythonSandboxStore'
 
 const LG_QUERY = '(min-width: 1024px)'
 
@@ -66,6 +73,13 @@ function tokenStatus(tokenInput: string, hasToken: boolean, label: string): stri
     : hasToken
       ? `已保存 ${label}，留空则保持不变`
       : `尚未保存 ${label}`
+}
+
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  if (bytes < 1024 ** 2) return `${(bytes / 1024).toFixed(1)} KB`
+  if (bytes < 1024 ** 3) return `${(bytes / 1024 ** 2).toFixed(1)} MB`
+  return `${(bytes / 1024 ** 3).toFixed(2)} GB`
 }
 
 const PROVIDERS = [
@@ -244,6 +258,117 @@ function SecretInput({
   )
 }
 
+function PythonSandboxPanel() {
+  const snapshot = usePythonSandboxStore((state) => state.snapshot)
+  const loading = usePythonSandboxStore((state) => state.loading)
+  const busy = usePythonSandboxStore((state) => state.busy)
+  const error = usePythonSandboxStore((state) => state.error)
+  const load = usePythonSandboxStore((state) => state.load)
+  const subscribe = usePythonSandboxStore((state) => state.subscribe)
+  const install = usePythonSandboxStore((state) => state.install)
+  const uninstall = usePythonSandboxStore((state) => state.uninstall)
+  const installPack = usePythonSandboxStore((state) => state.installPack)
+  const uninstallPack = usePythonSandboxStore((state) => state.uninstallPack)
+  const clear = usePythonSandboxStore((state) => state.clear)
+  const reset = usePythonSandboxStore((state) => state.reset)
+  const [packageInput, setPackageInput] = useState('')
+  const [query, setQuery] = useState('')
+
+  useEffect(() => {
+    void load()
+    return subscribe()
+  }, [load, subscribe])
+
+  const packages = snapshot?.packages.filter((item) => item.name.toLowerCase().includes(query.trim().toLowerCase())) ?? []
+  const actionClass = 'inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-[var(--kb-border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--on-surface)] transition-colors hover:bg-[var(--kb-hover)] disabled:cursor-not-allowed disabled:opacity-45'
+
+  return (
+    <Section title="Python 沙箱" description="Skill 脚本共享一个受控 Python 环境。包变更经过确认，能力包按需安装。" icon={<HardDrive size={20} strokeWidth={1.8} />}>
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--kb-border)] pb-4">
+        <div>
+          <p className="text-sm font-semibold text-[var(--on-surface)]">{snapshot?.healthy ? '运行正常' : loading ? '正在读取' : '需要检查'}</p>
+          <p className="mt-1 text-xs text-[var(--on-surface-variant)]">{snapshot?.pythonVersion ?? '尚未检测到 Python venv'} · {formatBytes(snapshot?.totalBytes ?? 0)}</p>
+        </div>
+        <button type="button" className={actionClass} disabled={busy} onClick={() => {
+          if (window.confirm('重建 Python 沙箱？用户安装包和能力包会被移除。')) void reset()
+        }}>
+          <RotateCcw size={14} />重建
+        </button>
+      </div>
+
+      {error ? <p className="text-xs text-[var(--kb-danger-fg)]">{error}</p> : null}
+
+      <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+        {snapshot?.storage.map((item) => (
+          <div key={item.category} className="flex min-h-16 items-center justify-between gap-2 rounded-lg border border-[var(--kb-border)] bg-[var(--kb-card)] px-3 py-2.5">
+            <div className="min-w-0">
+              <p className="truncate text-xs text-[var(--on-surface-variant)]">{item.label}</p>
+              <p className="mt-1 text-sm font-semibold text-[var(--on-surface)]">{formatBytes(item.bytes)}</p>
+            </div>
+            {item.clearable ? (
+              <button type="button" aria-label={`清理${item.label}`} title={`清理${item.label}`} disabled={busy} className="rounded-md p-1.5 text-[var(--on-surface-variant)] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)] disabled:opacity-45" onClick={() => void clear(item.category as 'downloads' | 'pip-cache' | 'temp' | 'skill-artifacts')}>
+                <Trash2 size={14} />
+              </button>
+            ) : null}
+          </div>
+        ))}
+      </div>
+
+      <div className="space-y-2">
+        <h3 className="text-sm font-semibold text-[var(--on-surface)]">能力包</h3>
+        <div className="grid gap-2 lg:grid-cols-3">
+          {snapshot?.capabilityPacks.map((pack) => (
+            <div key={pack.id} className="rounded-lg border border-[var(--kb-border)] bg-[var(--kb-card)] p-3">
+              <div className="flex items-start justify-between gap-2">
+                <div className="min-w-0">
+                  <p className="text-sm font-medium text-[var(--on-surface)]">{pack.label}</p>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--on-surface-variant)]">{pack.description}</p>
+                </div>
+                <Package size={15} className="shrink-0 text-[var(--on-surface-variant)]" />
+              </div>
+              <div className="mt-3 flex items-center justify-between gap-2">
+                <span className="text-[11px] text-[var(--on-surface-variant)]">{pack.installed ? `${formatBytes(pack.diskBytes)} · ${pack.signatureStatus}` : '未安装'}</span>
+                <button type="button" className={actionClass} disabled={busy} onClick={() => void (pack.installed ? uninstallPack(pack.id) : installPack(pack.id))}>
+                  {pack.installed ? '卸载' : '安装'}
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      <div className="space-y-3">
+        <div className="flex flex-col gap-2 sm:flex-row">
+          <div className="relative flex-1">
+            <Plus size={14} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--on-surface-variant)]" />
+            <input value={packageInput} onChange={(event) => setPackageInput(event.target.value)} placeholder="安装包，例如 requests>=2.32" className={`${inputClassName} py-2.5 pl-9`} />
+          </div>
+          <button type="button" className={actionClass} disabled={busy || !packageInput.trim()} onClick={() => {
+            void install([packageInput.trim()]).then((ok) => { if (ok) setPackageInput('') })
+          }}>安装包</button>
+        </div>
+        <div className="relative">
+          <Search size={14} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--on-surface-variant)]" />
+          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索已安装包" className={`${inputClassName} py-2.5 pl-9`} />
+        </div>
+        <div className="max-h-72 overflow-y-auto rounded-lg border border-[var(--kb-border)]">
+          {packages.map((item) => (
+            <div key={item.name} className="flex items-center justify-between gap-3 border-b border-[var(--kb-border)] px-3 py-2.5 last:border-b-0">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium text-[var(--on-surface)]">{item.name} <span className="text-xs font-normal text-[var(--on-surface-variant)]">{item.version}</span></p>
+                <p className="mt-0.5 truncate text-[11px] text-[var(--on-surface-variant)]">{item.source} · {formatBytes(item.bytes)}{item.reverseDependencies.length ? ` · 被 ${item.reverseDependencies.join(', ')} 使用` : ''}</p>
+              </div>
+              {!item.protected ? <button type="button" className={actionClass} disabled={busy} onClick={() => {
+                if (window.confirm(`卸载 ${item.name}？`)) void uninstall([item.name])
+              }}>卸载</button> : null}
+            </div>
+          ))}
+        </div>
+      </div>
+    </Section>
+  )
+}
+
 export default function SettingsPage() {
   const isLgUp = useLgUp()
   const [mobileTab, setMobileTab] = useState('generation')
@@ -395,6 +520,7 @@ export default function SettingsPage() {
       </Field>
     </Section>
   )
+  const pythonSandboxBlock = <PythonSandboxPanel />
 
   const statusMessage = error
     ? { tone: 'error' as const, text: error }
@@ -431,6 +557,7 @@ export default function SettingsPage() {
             <div className="grid gap-6 lg:grid-cols-2">
               {generationBlock}
               {embeddingBlock}
+              <div className="lg:col-span-2">{pythonSandboxBlock}</div>
             </div>
           ) : (
             <Tabs.Root value={mobileTab} onValueChange={setMobileTab}>
@@ -446,6 +573,13 @@ export default function SettingsPage() {
                   生成模型
                 </Tabs.Trigger>
                 <Tabs.Trigger
+                  value="python-sandbox"
+                  className="flex flex-1 items-center justify-center gap-2 rounded-lg text-[13px] font-medium text-[var(--on-surface-variant)] transition-all outline-none focus-visible:ring-2 focus-visible:ring-[var(--kb-accent)]/40 data-[state=active]:bg-[var(--surface)] data-[state=active]:text-[var(--on-surface)] data-[state=active]:shadow-sm"
+                >
+                  <HardDrive size={15} strokeWidth={1.8} />
+                  Python
+                </Tabs.Trigger>
+                <Tabs.Trigger
                   value="embedding"
                   className="flex flex-1 items-center justify-center gap-2 rounded-lg text-[13px] font-medium text-[var(--on-surface-variant)] transition-all outline-none focus-visible:ring-2 focus-visible:ring-[var(--kb-accent)]/40 data-[state=active]:bg-[var(--surface)] data-[state=active]:text-[var(--on-surface)] data-[state=active]:shadow-sm"
                 >
@@ -458,6 +592,9 @@ export default function SettingsPage() {
               </Tabs.Content>
               <Tabs.Content value="embedding" className="focus-visible:outline-none">
                 {embeddingBlock}
+              </Tabs.Content>
+              <Tabs.Content value="python-sandbox" className="focus-visible:outline-none">
+                {pythonSandboxBlock}
               </Tabs.Content>
             </Tabs.Root>
           )}

@@ -6,6 +6,7 @@ import type {
   DoiyAgentEvent,
   DoiyAgentInstruction,
   DoiyAgentState,
+  DoiyActivatedSkillContext,
   DoiyInstructionExecutor,
   DoiyToolCall,
   DoiyToolResult,
@@ -102,6 +103,41 @@ function toToolResultMessage(
   }
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null
+}
+
+function activatedSkillsFromState(state: DoiyAgentState): DoiyActivatedSkillContext[] {
+  const value = state.metadata?.activatedSkills
+  if (!Array.isArray(value)) return []
+  return value.filter((item): item is DoiyActivatedSkillContext => {
+    const record = asRecord(item)
+    return Boolean(record && typeof record.slug === 'string' && typeof record.name === 'string')
+  })
+}
+
+function addActivatedSkill(
+  state: DoiyAgentState,
+  result: DoiyToolResult,
+  now: () => number,
+): Record<string, unknown> | undefined {
+  if (result.toolName !== 'skill_read') return state.metadata
+  const agentResult = isAgentToolResult(result.result) ? result.result : null
+  const details = asRecord(agentResult?.details)
+  const slug = typeof details?.slug === 'string' ? details.slug : undefined
+  const name = typeof details?.name === 'string' ? details.name : slug
+  if (!slug || !name) return state.metadata
+  const description = typeof details?.description === 'string' ? details.description : undefined
+  const activated = { slug, name, description, activatedAt: now() } satisfies DoiyActivatedSkillContext
+  const previous = activatedSkillsFromState(state).filter((skill) => skill.slug !== slug)
+  return {
+    ...state.metadata,
+    activatedSkills: [...previous, activated],
+  }
+}
+
 async function mapWithConcurrency<T, R>(
   items: T[],
   concurrency: number,
@@ -135,10 +171,15 @@ export function createDoiyToolExecutors(options: DoiyToolExecutorsOptions): Pick
     options.onEvent?.(nextEvent)
   }
 
+  type ToolExecution = {
+    result?: DoiyToolResult
+    events: DoiyAgentEvent[]
+  }
+
   const executeOne = async (
     toolCall: DoiyToolCall,
     state: DoiyAgentState,
-  ): Promise<{ result: DoiyToolResult; events: DoiyAgentEvent[] }> => {
+  ): Promise<ToolExecution> => {
     const tool = toolMap.get(toolCall.name)
     const events: DoiyAgentEvent[] = []
     pushEvent(events, state, 'tool_call_started', toolCall)
@@ -154,7 +195,7 @@ export function createDoiyToolExecutors(options: DoiyToolExecutorsOptions): Pick
         },
       )
       pushEvent(events, state, 'tool_call_completed', result)
-      throw new Error(`${result.error?.code}: ${result.error?.message}`)
+      return { events, result }
     }
 
     try {
@@ -169,13 +210,14 @@ export function createDoiyToolExecutors(options: DoiyToolExecutorsOptions): Pick
     } catch (error) {
       const result = toDoiyToolResult(toolCall, false, undefined, safeError(error))
       pushEvent(events, state, 'tool_call_completed', result)
-      throw new Error(`${result.error?.code}: ${result.error?.message}`)
+      return { events, result }
     }
   }
 
   const callTool: DoiyInstructionExecutor = async (instruction, state, context) => {
     if (instruction.type !== 'call_tool') return { state }
     const { result, events } = await executeOne(instruction.payload.toolCall, state)
+    if (!result) throw new Error('DOIY_TOOL_EXECUTION_FAILED: Tool execution did not return a result.')
     const nextState: DoiyAgentState = {
       ...state,
       activeToolCalls: {
@@ -192,6 +234,7 @@ export function createDoiyToolExecutors(options: DoiyToolExecutorsOptions): Pick
         },
       },
       messages: [...state.messages, toToolResultMessage(instruction.payload.toolCall, result, now())],
+      metadata: addActivatedSkill(state, result, now),
       phase: 'tool_result',
       runtimeStatus: 'running',
       status: 'running',
@@ -221,7 +264,10 @@ export function createDoiyToolExecutors(options: DoiyToolExecutorsOptions): Pick
       concurrency,
       async (toolCall) => executeOne(toolCall, state),
     )
-    const results = executions.map((item) => item.result)
+    const results = executions.map((item) => {
+      if (!item.result) throw new Error('DOIY_TOOL_EXECUTION_FAILED: Tool execution did not return a result.')
+      return item.result
+    })
     const events = executions.flatMap((item) => item.events)
     const toolResultMessages = results.map((result, index) =>
       toToolResultMessage(instruction.payload.toolCalls[index], result, now()),
@@ -243,6 +289,7 @@ export function createDoiyToolExecutors(options: DoiyToolExecutorsOptions): Pick
         return acc
       }, { ...state.activeToolCalls }),
       messages: [...state.messages, ...toolResultMessages],
+      metadata: results.reduce((metadata, result) => addActivatedSkill({ ...state, metadata }, result, now), state.metadata),
       phase: 'tools_batch_result',
       runtimeStatus: 'running',
       status: 'running',

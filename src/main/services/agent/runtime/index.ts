@@ -11,6 +11,7 @@ export type {
   DoiyAgentPhase,
   DoiyAgentState,
   DoiyAgentStatus,
+  DoiyActivatedSkillContext,
   DoiyApprovalRequest,
   DoiyClarificationRequest,
   DoiyHumanInterventionPolicy,

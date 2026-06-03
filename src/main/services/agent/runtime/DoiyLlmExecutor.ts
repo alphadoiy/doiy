@@ -68,6 +68,41 @@ function readUsageNumber(usage: unknown, key: string): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : 0
 }
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null
+}
+
+function buildActivatedSkillsPrompt(state: DoiyAgentState): string {
+  const value = state.metadata?.activatedSkills
+  if (!Array.isArray(value) || value.length === 0) return ''
+  const lines = value
+    .map((item) => {
+      const record = asRecord(item)
+      const slug = typeof record?.slug === 'string' ? record.slug : ''
+      const name = typeof record?.name === 'string' ? record.name : slug
+      const description = typeof record?.description === 'string' && record.description.trim()
+        ? ` - ${record.description.trim()}`
+        : ''
+      return slug ? `- ${name} (${slug})${description}` : ''
+    })
+    .filter(Boolean)
+  if (lines.length === 0) return ''
+  return [
+    '<activated_skills>',
+    ...lines,
+    '</activated_skills>',
+    'For selected skills, read SKILL.md and supporting files with normal file tools. Run any bundled scripts with shell according to the skill instructions, README, package manifest, or script --help output.',
+  ].join('\n')
+}
+
+function withActivatedSkillsPrompt(systemPrompt: string | undefined, state: DoiyAgentState): string | undefined {
+  const activated = buildActivatedSkillsPrompt(state)
+  if (!activated) return systemPrompt
+  return systemPrompt ? `${systemPrompt}\n\n${activated}` : activated
+}
+
 export function createDoiyLlmExecutor(options: DoiyLlmExecutorOptions): DoiyInstructionExecutor {
   const now = options.now ?? (() => Date.now())
   const pushEvent = (events: DoiyAgentEvent[], state: DoiyAgentState, type: DoiyAgentEvent['type'], payload?: unknown) => {
@@ -84,7 +119,7 @@ export function createDoiyLlmExecutor(options: DoiyLlmExecutorOptions): DoiyInst
       options.model,
       {
         messages,
-        systemPrompt: options.systemPrompt,
+        systemPrompt: withActivatedSkillsPrompt(options.systemPrompt, state),
         tools: options.tools,
       },
       {

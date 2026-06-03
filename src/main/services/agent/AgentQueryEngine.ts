@@ -13,6 +13,7 @@ import { buildAgentTools, createDefaultToolRegistry } from './tools'
 import {
   createDoiyQueryRuntime,
   DoiyAgentRuntime,
+  type DoiyActivatedSkillContext,
   type DoiyAgentContext,
   type DoiyAgentEvent,
   type DoiyAgentState,
@@ -55,6 +56,7 @@ type ExecuteOptions = {
     role: 'system' | 'user' | 'assistant'
     content: string
   }>
+  initialActivatedSkills?: DoiyActivatedSkillContext[]
 }
 
 type ModelMessageInput = { role: 'system' | 'user' | 'assistant'; content: string }
@@ -200,6 +202,8 @@ export class AgentQueryEngine {
         hasWriteTools
           ? '你可以使用写入工具来创建笔记、文档或执行命令，但请谨慎操作，执行前确认用户意图。'
           : '当需要读取本地文件时，可以调用只读工具，但绝不能提出写操作。',
+        'Skill 链路规则：Skill 是本地文件夹。若用户选择或点名某个 Skill，先阅读该 Skill 的 SKILL.md；需要额外上下文时用 glob/read 读取它列出的支持文件。',
+        '运行 Skill 附带脚本时使用 shell，并优先按 SKILL.md、README、package manifest 或脚本 --help 中的说明执行。若脚本需要 Python 共享沙箱依赖，可在 shell 中使用 envProfile="python-sandbox"。命令报错时根据 stderr/stdout 调整路径、参数或依赖安装步骤继续推进。',
         '回答尽量简洁，中文输出。',
       ].join('\n')
       const systemPrompt = options?.systemPromptAppend?.trim()
@@ -469,6 +473,9 @@ export class AgentQueryEngine {
         maxSteps: 20,
         messages: piMessages,
         metadata: {
+          ...(options?.initialActivatedSkills?.length
+            ? { activatedSkills: options.initialActivatedSkills }
+            : {}),
           mode: request.mode ?? 'global',
           requestedModel: options?.modelId,
           runId,
@@ -544,11 +551,16 @@ export class AgentQueryEngine {
 
       const trimmedText = finalText || fullText.trim()
       if (!trimmedText && !hasToolEvent) {
-        throw new Error('MODEL_EMPTY_RESPONSE: No text delta or tool events were emitted.')
+        const answer = '模型本轮没有返回内容，也没有发起工具调用。请重试一次，或换一个更明确的请求。'
+        this.persistCitations(runId, citations)
+        this.logger.warn({ runId, citationCount: citations.length }, 'model returned empty response without tool events')
+        return { answer, citations, runId }
       }
 
       if (!trimmedText) {
-        throw new Error('MODEL_EMPTY_RESPONSE: The model finished without a final answer.')
+        this.persistCitations(runId, citations)
+        this.logger.warn({ runId, citationCount: citations.length }, 'model returned empty final answer after tool events')
+        return { answer: '', citations, runId }
       }
 
       const answer = trimmedText

@@ -24,7 +24,7 @@ import { ChatSessionService, DEFAULT_CHAT_SESSION_TITLE } from './ChatSessionSer
 import { getLogger } from '../logging/LoggerService'
 import { resolvePipeline, type ChatModelMessage } from './pipelines'
 import { AgentApprovalPausedError } from '../agent/AgentQueryEngine'
-import type { DoiyAgentState } from '../agent/runtime'
+import type { DoiyActivatedSkillContext, DoiyAgentState } from '../agent/runtime'
 import { getNote } from '../notes/NoteService'
 import { buildSkillContextPrompt } from '../skills'
 
@@ -64,6 +64,18 @@ type PendingChatApproval = {
     thinkingEnabled?: boolean
     wikiWriteback: boolean
   }
+}
+
+function selectedSkillsToActivated(skills?: Array<{ slug: string; name: string; description?: string }>): DoiyActivatedSkillContext[] {
+  const now = Date.now()
+  return (skills ?? [])
+    .filter((skill) => skill.slug.trim() && skill.name.trim())
+    .map((skill) => ({
+      slug: skill.slug.trim(),
+      name: skill.name.trim(),
+      description: skill.description?.trim() || undefined,
+      activatedAt: now,
+    }))
 }
 
 function toSafeError(error: unknown): { code: string; message: string } {
@@ -462,6 +474,8 @@ function readAgentToolPayload(payload: AgentToolEventPayload): {
 function toChatToolApproval(request: DoiyApprovalRequest): ChatToolApproval {
   return {
     approvalId: request.id,
+    kind: request.kind,
+    details: request.details,
     reason: request.reason,
     riskLevel: request.riskLevel,
     status: 'pending',
@@ -773,7 +787,9 @@ export class ChatStreamService {
     const mode: ChatPipelineMode = input.mode ?? 'default'
     const wikiWriteback = input.wikiWriteback !== false
     const systemPromptAppend = buildSkillContextPrompt(input.selectedSkills)
+    const initialActivatedSkills = selectedSkillsToActivated(input.selectedSkills)
     void this.runModelStream(active, session.id, contextMessages, requestedModel, mode, wikiWriteback, {
+      initialActivatedSkills,
       systemPromptAppend,
       thinkingEnabled: input.thinkingEnabled === true,
     })
@@ -821,6 +837,7 @@ export class ChatStreamService {
     mode: ChatPipelineMode,
     wikiWriteback: boolean,
     options?: {
+      initialActivatedSkills?: DoiyActivatedSkillContext[]
       systemPromptAppend?: string
       thinkingEnabled?: boolean
       approvalResume?: {
@@ -854,6 +871,7 @@ export class ChatStreamService {
         thinkingEnabled: options?.thinkingEnabled === true,
         wikiWriteback,
         systemPromptAppend: options?.systemPromptAppend,
+        initialActivatedSkills: options?.initialActivatedSkills,
         allowedWriteTools: [
           'note_write',
           'skill_create',
@@ -861,6 +879,7 @@ export class ChatStreamService {
           'skill_toggle',
           'skill_import_zip',
           'skill_install_from_url',
+          'shell',
           'resource_download',
         ],
         abortSignal: active.controller.signal,

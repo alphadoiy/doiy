@@ -8,13 +8,16 @@ import { HealthCheckScheduler } from './HealthCheckScheduler'
 import { RuntimeRegistry } from './RuntimeRegistry'
 import { NodeRuntimeProvider } from './providers/NodeRuntimeProvider'
 import { PythonRuntimeProvider } from './providers/PythonRuntimeProvider'
+import { PythonSandboxService } from './PythonSandboxService'
 import { resolveScriptPath } from './paths'
+import { registerRuntimeSandboxReadRoot } from './sandbox'
 import type { RuntimeProvisionResult, RuntimeStatusChangedPayload } from './types'
 
 const logger = getLogger('runtime')
 
 let registry: RuntimeRegistry | null = null
 let scheduler: HealthCheckScheduler | null = null
+let pythonSandbox: PythonSandboxService | null = null
 const statusSubscribers = new Set<WebContents>()
 const managedProvisioners = new Map<string, () => Promise<RuntimeProvisionResult>>()
 
@@ -58,6 +61,8 @@ export async function initRuntimeServices(app: App): Promise<void> {
   const runtimeStateRoot = isDev
     ? path.join(app.getAppPath(), '.doiy', 'runtime')
     : path.join(app.getPath('userData'), 'runtime')
+  registerRuntimeSandboxReadRoot(runtimeResourcesRoot)
+  registerRuntimeSandboxReadRoot(runtimeStateRoot)
   const bundledPython = new BundledPythonManager(runtimeResourcesRoot, app.getPath('userData'))
   const defaultVenvRoot = isDev
     ? path.join(runtimeStateRoot, 'venvs')
@@ -91,6 +96,7 @@ export async function initRuntimeServices(app: App): Promise<void> {
   nextRegistry.register(pythonProvider)
 
   registry = nextRegistry
+  pythonSandbox = new PythonSandboxService(runtimeStateRoot, runtimeResourcesRoot, bundledPython, requirementsPath)
 
   const provisionPython = async (): Promise<RuntimeProvisionResult> => {
     const result = !isDev && !hasWheelhouse
@@ -126,10 +132,17 @@ export function getRuntimeRegistry(): RuntimeRegistry {
   return registry
 }
 
+export function getPythonSandboxService(): PythonSandboxService {
+  if (!pythonSandbox) throw new Error('Python sandbox service not initialized')
+  return pythonSandbox
+}
+
 export async function provisionManagedRuntime(runtimeId: string): Promise<RuntimeProvisionResult> {
   const provision = managedProvisioners.get(runtimeId)
   if (!provision) throw new Error(`RUNTIME_NOT_FOUND: ${runtimeId}`)
-  return provision()
+  const result = await provision()
+  await publishRuntimeStatus()
+  return result
 }
 
 export async function stopRuntimeServices(): Promise<void> {
@@ -140,6 +153,7 @@ export async function stopRuntimeServices(): Promise<void> {
   }
   await registry.shutdown()
   registry = null
+  pythonSandbox = null
   managedProvisioners.clear()
   statusSubscribers.clear()
 }

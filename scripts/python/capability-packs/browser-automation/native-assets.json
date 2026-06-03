@@ -1,0 +1,6 @@
+{
+  "schemaVersion": 1,
+  "required": true,
+  "hints": ["chromium"],
+  "resourcePath": "runtime/capability-packs/browser-automation/darwin-arm64"
+}

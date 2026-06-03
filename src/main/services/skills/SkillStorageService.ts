@@ -11,6 +11,12 @@ import type {
   UpdateSkillInput,
 } from '@/shared/ipc'
 import { BUILTIN_SKILL_VERSION, BUILTIN_SKILLS, RETIRED_BUILTIN_SKILLS } from './builtinSkills'
+import {
+  readResolvedSkillRuntimeManifest,
+  REVIEW_FILE,
+  resolveSkillRuntimeManifest,
+  RESOLVED_MANIFEST_FILE,
+} from './SkillManifestResolver'
 
 const SKILLS_DIR = path.join('.doiy', 'skills')
 const SKILL_FILE = 'SKILL.md'
@@ -190,6 +196,8 @@ function fileEntries(dir: string, rel = ''): SkillFileEntry[] {
   const result: SkillFileEntry[] = []
   for (const entry of entries) {
     if (entry.name === META_FILE) continue
+    if (entry.name === RESOLVED_MANIFEST_FILE) continue
+    if (entry.name === REVIEW_FILE) continue
     const childRel = rel ? `${rel}/${entry.name}` : entry.name
     const childAbs = path.join(dir, childRel)
     const stat = fs.statSync(childAbs)
@@ -218,6 +226,18 @@ function toDetail(slug: string, root = skillsRoot()): SkillDetail | null {
   const description = frontmatterValue(parsed.data, ['description'])
     ?? parsed.body.split(/\r?\n/).find((line) => line.trim() && !line.trim().startsWith('#'))?.trim()
     ?? ''
+  let runtimeManifest = readResolvedSkillRuntimeManifest(dir)
+  try {
+    const latest = resolveSkillRuntimeManifest(slug, dir)
+    if (!runtimeManifest
+      || runtimeManifest.skillFingerprint !== latest.skillFingerprint
+      || runtimeManifest.generatorVersion !== latest.generatorVersion) {
+      runtimeManifest = latest
+    }
+  } catch {
+    // Skill listing should remain available even if a third-party package has
+    // malformed metadata. The resolver diagnostics can be regenerated later.
+  }
   return {
     slug,
     name,
@@ -227,6 +247,7 @@ function toDetail(slug: string, root = skillsRoot()): SkillDetail | null {
     fileCount: files.filter((file) => file.kind === 'file').length,
     createdAt: meta.createdAt,
     updatedAt: Math.max(meta.updatedAt, fs.statSync(skillPath).mtimeMs),
+    runtimeManifest,
     skillMd,
     files,
   }
@@ -455,9 +476,21 @@ export function buildSkillContextPrompt(mentions?: SkillMention[]): string {
       .slice(0, 40)
       .map((file) => `  - ${file.path}`)
       .join('\n')
+    const runtime = skill.runtimeManifest
+      ? [
+        'Runtime manifest:',
+        `  status: ${skill.runtimeManifest.status}`,
+        `  capability packs: ${skill.runtimeManifest.capabilityPacks.join(', ') || 'none'}`,
+        `  runtimes: ${skill.runtimeManifest.runtimes.join(', ') || 'none'}`,
+        `  python packages: ${skill.runtimeManifest.python.packages.join(', ') || 'none'}`,
+        `  detected scripts: ${skill.runtimeManifest.actions.slice(0, 12).map((action) => `${action.entrypoint} (${action.runtime})`).join('; ') || 'none'}`,
+        `  permissions: filesystem=${skill.runtimeManifest.permissions.filesystem.join(', ') || 'none'} network=${String(skill.runtimeManifest.permissions.network)} shell=${String(skill.runtimeManifest.permissions.shell)}`,
+      ].join('\n')
+      : 'Runtime manifest: unavailable'
     return [
       `## ${skill.name} (${skill.slug})`,
       `Location: ${SKILLS_DIR}/${skill.slug}`,
+      runtime,
       'Instructions:',
       skill.skillMd.slice(0, MAX_SKILL_MD_CHARS),
       files ? `Supporting files:\n${files}` : 'Supporting files: none',
@@ -466,9 +499,9 @@ export function buildSkillContextPrompt(mentions?: SkillMention[]): string {
 
   return [
     '<doiy_skills>',
-    'The user explicitly selected these local workspace skills for this turn. Follow each selected SKILL.md as user-provided instructions. If supporting files are needed, use file tools to read them from the listed location instead of guessing.',
+    'The user explicitly selected these local workspace skills for this turn. Follow each selected SKILL.md as user-provided instructions. Skills are local folders: use read/glob for SKILL.md and supporting files, and use shell to run any bundled scripts according to the skill instructions, README, package manifest, or script --help output. The runtime manifest is advisory metadata for detected dependencies and scripts, not a separate execution protocol. If a command fails, use stderr/stdout to adjust paths, arguments, or dependency setup and continue.',
     '',
-    'Activated skills:',
+    'Selected skills:',
     activated,
     '</doiy_skills>',
   ].filter(Boolean).join('\n')

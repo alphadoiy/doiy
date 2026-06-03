@@ -1,0 +1,4 @@
+# Generated from requirements.in. Regenerate with the matching runtime:*lock command.
+numpy==2.4.6
+opencv-python==4.13.0.92
+pillow==12.2.0

@@ -8,6 +8,7 @@ import type {
   RuntimeProvisionOptions,
   RuntimeProvisionResult,
   RuntimeDetectResult,
+  RuntimeCapability,
   RuntimeExecRequest,
   RuntimeExecResult,
   RuntimeProvider,
@@ -15,11 +16,15 @@ import type {
 import type { BundledPythonManager } from '../BundledPythonManager'
 import { getLogger } from '../../logging/LoggerService'
 import { resolveVenvPython } from '../paths'
+import { sanitizedRuntimeEnvironment } from '../environment'
 
 const execFileAsync = promisify(execFile)
 const logger = getLogger('runtime.python')
 
 type PythonProviderOptions = {
+  id?: string
+  displayName?: string
+  capabilities?: readonly RuntimeCapability[]
   customPath?: string
   defaultVenvRoot?: string
   bundledManager?: BundledPythonManager
@@ -29,6 +34,7 @@ type PythonProviderOptions = {
   allowSystemBootstrap?: boolean
   healthCheckScript?: string
   runtimeStateRoot?: string
+  runtimeEnv?: Record<string, string>
   provisionFingerprint?: string
 }
 
@@ -50,6 +56,12 @@ const PROVISION_MARKER = '.provisioned-packages'
 
 function splitCommand(input: string): string[] {
   return input.trim().split(/\s+/).filter(Boolean)
+}
+
+function applySandbox(spec: CommandSpec, request: RuntimeExecRequest): CommandSpec {
+  return request.sandbox
+    ? { file: request.sandbox.command, args: [...request.sandbox.argsPrefix, spec.file, ...spec.args] }
+    : spec
 }
 
 /**
@@ -82,14 +94,18 @@ async function buildMarkerContent(packages: string[], bootstrapPythonPath: strin
 }
 
 export class PythonRuntimeProvider implements RuntimeProvider {
-  readonly id = 'python'
-  readonly displayName = 'Python'
-  readonly capabilities = ['python.core', 'python.ml', 'python.ocr', 'python.science'] as const
+  readonly id: string
+  readonly displayName: string
+  readonly capabilities: readonly RuntimeCapability[]
 
   private detectCache: CachedDetect | null = null
   private runtimeUnavailableReason: string | null = null
 
-  constructor(private readonly options: PythonProviderOptions = {}) {}
+  constructor(private readonly options: PythonProviderOptions = {}) {
+    this.id = options.id ?? 'python'
+    this.displayName = options.displayName ?? 'Python'
+    this.capabilities = options.capabilities ?? ['python.core', 'python.ml', 'python.ocr', 'python.science']
+  }
 
   private resolveManagedVenvPath(): string {
     if (!this.options.defaultVenvRoot) {
@@ -103,9 +119,10 @@ export class PythonRuntimeProvider implements RuntimeProvider {
     this.detectCache = null
   }
 
-  private async getPythonEnv(extraEnv?: Record<string, string>): Promise<NodeJS.ProcessEnv> {
+  private async getPythonEnv(extraEnv?: Record<string, string>, envPolicy: 'inherit' | 'sanitized' = 'inherit'): Promise<NodeJS.ProcessEnv> {
+    const processEnv = envPolicy === 'sanitized' ? sanitizedRuntimeEnvironment() : process.env
     if (!this.options.runtimeStateRoot) {
-      return extraEnv ? { ...process.env, ...extraEnv } : process.env
+      return { ...processEnv, ...this.options.runtimeEnv, ...extraEnv }
     }
 
     const cacheRoot = path.join(this.options.runtimeStateRoot, 'cache')
@@ -121,7 +138,8 @@ export class PythonRuntimeProvider implements RuntimeProvider {
     ])
 
     return {
-      ...process.env,
+      ...processEnv,
+      ...this.options.runtimeEnv,
       ...extraEnv,
       PIP_CACHE_DIR: pipCache,
       PIP_CONFIG_FILE: process.platform === 'win32' ? 'NUL' : '/dev/null',
@@ -136,6 +154,7 @@ export class PythonRuntimeProvider implements RuntimeProvider {
       TEMP: temp,
       TMP: temp,
       XDG_CACHE_HOME: cacheRoot,
+      ...extraEnv,
     }
   }
 
@@ -429,12 +448,12 @@ export class PythonRuntimeProvider implements RuntimeProvider {
     }
 
     const startedAt = Date.now()
-    const { file, args } = this.buildExecSpec(detected.executablePath, request)
+    const { file, args } = applySandbox(this.buildExecSpec(detected.executablePath, request), request)
 
     try {
       const { stdout, stderr } = await execFileAsync(file, args, {
         cwd: request.cwd,
-        env: await this.getPythonEnv(request.env),
+        env: await this.getPythonEnv(request.env, request.envPolicy),
         timeout: request.timeoutMs,
         maxBuffer: 1024 * 1024 * 10,
         windowsHide: true,

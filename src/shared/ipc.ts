@@ -55,6 +55,89 @@ export type RuntimeStatusChangedPayload = {
   updatedAt: number
 }
 
+export type PythonSandboxStorageCategory =
+  | 'venv'
+  | 'capability-packs'
+  | 'downloads'
+  | 'pip-cache'
+  | 'temp'
+  | 'skill-artifacts'
+  | 'bundled-readonly'
+
+export type PythonSandboxStorageItem = {
+  category: PythonSandboxStorageCategory
+  label: string
+  bytes: number
+  clearable: boolean
+}
+
+export type PythonSandboxPackage = {
+  name: string
+  version: string
+  summary?: string
+  source: 'base' | 'user' | 'capability-pack' | 'dependency'
+  bytes: number
+  protected: boolean
+  requested: boolean
+  reverseDependencies: string[]
+}
+
+export type PythonCapabilityPackId =
+  | 'document-rendering'
+  | 'browser-automation'
+  | 'media-processing'
+
+export type PythonCapabilityPack = {
+  id: PythonCapabilityPackId
+  label: string
+  description: string
+  installed: boolean
+  version: string
+  packages: string[]
+  nativeHints: string[]
+  downloadBytes?: number
+  diskBytes: number
+  signatureStatus: 'missing' | 'verified' | 'unavailable'
+}
+
+export type PythonSandboxOperation = {
+  kind: 'install' | 'uninstall' | 'install-pack' | 'uninstall-pack' | 'clear' | 'reset'
+  label: string
+  startedAt: number
+}
+
+export type PythonSandboxSnapshot = {
+  healthy: boolean
+  pythonVersion?: string
+  totalBytes: number
+  storage: PythonSandboxStorageItem[]
+  packages: PythonSandboxPackage[]
+  capabilityPacks: PythonCapabilityPack[]
+  operation?: PythonSandboxOperation
+  error?: string
+  updatedAt: number
+}
+
+export type PythonSandboxInstallPreview = {
+  requested: string[]
+  source: 'offline' | 'network'
+  installs: Array<{ name: string; version: string; requested: boolean; downloadUrl?: string }>
+}
+
+export type PythonSandboxMutationInput =
+  | { kind: 'install'; packages: string[]; allowNetwork: boolean }
+  | { kind: 'uninstall'; packages: string[] }
+  | { kind: 'install-pack'; packId: PythonCapabilityPackId; allowNetwork: boolean }
+  | { kind: 'uninstall-pack'; packId: PythonCapabilityPackId }
+
+export type PythonSandboxClearInput = {
+  category: Extract<PythonSandboxStorageCategory, 'downloads' | 'pip-cache' | 'temp' | 'skill-artifacts'>
+}
+
+export type PythonSandboxSnapshotResult = { snapshot: PythonSandboxSnapshot }
+export type PythonSandboxInstallPreviewResult = { preview: PythonSandboxInstallPreview }
+export type PythonSandboxChangedPayload = { snapshot: PythonSandboxSnapshot }
+
 export type IpcError = {
   code: string
   message: string
@@ -738,11 +821,13 @@ export type ChatToolApprovalStatus = 'pending' | 'approved' | 'rejected'
 
 export type ChatToolApproval = {
   approvalId: string
+  kind?: 'tool-call'
   toolCallId: string
   toolName: string
   riskLevel: 'safe' | 'review' | 'dangerous'
   reason: string
   status: ChatToolApprovalStatus
+  details?: unknown
 }
 
 export type ChatMessageToolPart = {
@@ -888,6 +973,56 @@ export type SkillFileEntry = {
   updatedAt: number
 }
 
+export type SkillRuntimeManifestStatus =
+  | 'instruction-only'
+  | 'ready'
+  | 'needs-runtime'
+  | 'unsupported'
+
+export type SkillRuntimePermission = {
+  filesystem: Array<'skill' | 'workspace-read' | 'workspace-write' | 'artifacts' | 'temp'>
+  network: boolean | 'ask'
+  shell: boolean | 'ask'
+  secrets: string[]
+}
+
+export type SkillRuntimeAction = {
+  id: string
+  label: string
+  runtime: 'python' | 'node' | 'shell' | 'unknown'
+  entrypoint: string
+  argsHint?: string[]
+  outputs: string[]
+  source: 'author' | 'detected'
+}
+
+export type SkillResolvedRuntimeManifest = {
+  schemaVersion: 1
+  slug: string
+  generatedAt: number
+  generatorVersion: string
+  skillFingerprint: string
+  status: SkillRuntimeManifestStatus
+  capabilityPacks: PythonCapabilityPackId[]
+  runtimes: Array<'python' | 'node' | 'shell'>
+  python: {
+    imports: string[]
+    packages: string[]
+    missingPackages: string[]
+    requirementsFiles: string[]
+    optionalPackages: string[]
+    nativeHints: string[]
+  }
+  node: {
+    packageFiles: string[]
+    packages: string[]
+  }
+  actions: SkillRuntimeAction[]
+  permissions: SkillRuntimePermission
+  outputs: string[]
+  diagnostics: string[]
+}
+
 export type SkillSummary = {
   slug: string
   name: string
@@ -897,6 +1032,7 @@ export type SkillSummary = {
   fileCount: number
   createdAt: number
   updatedAt: number
+  runtimeManifest?: SkillResolvedRuntimeManifest
 }
 
 export type SkillDetail = SkillSummary & {
@@ -1328,6 +1464,12 @@ export interface WorkbenchApi {
   healthCheckRuntime: (runtimeId: string) => Promise<IpcResponse<RuntimeHealthSingleResult>>
   provisionRuntime: (input: RuntimeProvisionInput) => Promise<IpcResponse<RuntimeProvisionSingleResult>>
   onRuntimeStatusChanged: (listener: (payload: RuntimeStatusChangedPayload) => void) => (() => void)
+  getPythonSandbox: () => Promise<IpcResponse<PythonSandboxSnapshotResult>>
+  previewPythonSandboxInstall: (packages: string[], allowNetwork: boolean) => Promise<IpcResponse<PythonSandboxInstallPreviewResult>>
+  applyPythonSandboxMutation: (input: PythonSandboxMutationInput) => Promise<IpcResponse<PythonSandboxSnapshotResult>>
+  clearPythonSandboxStorage: (input: PythonSandboxClearInput) => Promise<IpcResponse<PythonSandboxSnapshotResult>>
+  resetPythonSandbox: () => Promise<IpcResponse<PythonSandboxSnapshotResult>>
+  onPythonSandboxChanged: (listener: (payload: PythonSandboxChangedPayload) => void) => (() => void)
 
   // AI Edit API
   startAiEdit: (input: AiEditRequest) => Promise<IpcResponse<StartAiEditResult>>

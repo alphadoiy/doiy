@@ -1,0 +1,59 @@
+name: macOS capability runtime assets
+
+on:
+  workflow_dispatch:
+  release:
+    types: [published]
+
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+
+jobs:
+  package:
+    runs-on: macos-14
+    strategy:
+      matrix:
+        pack: [document-rendering, browser-automation, media-processing]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 10
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm runtime:python
+      - name: Build capability wheelhouse
+        run: node scripts/python/run_bundled_python.mjs scripts/python/build_wheelhouse.py --pack "${{ matrix.pack }}"
+      - name: Install document build prerequisites
+        if: matrix.pack == 'document-rendering'
+        run: brew install pango cairo fontconfig
+      - name: Build document native payload
+        if: matrix.pack == 'document-rendering'
+        run: pnpm runtime:capability-native:document
+      - name: Build browser native payload
+        if: matrix.pack == 'browser-automation'
+        run: pnpm runtime:capability-native:browser
+      - name: Build media native payload
+        if: matrix.pack == 'media-processing'
+        run: pnpm runtime:capability-native:media
+      - name: Package signed capability asset
+        env:
+          DOIY_CAPABILITY_PACK_PRIVATE_KEY: ${{ secrets.DOIY_CAPABILITY_PACK_PRIVATE_KEY }}
+        run: |
+          pnpm runtime:package-capability -- \
+            --id "${{ matrix.pack }}" \
+            --source "vendor/runtime/capability-packs/${{ matrix.pack }}/darwin-arm64" \
+            --output "dist/runtime-assets/${{ matrix.pack }}/darwin-arm64" \
+            --base-url "https://github.com/${{ github.repository }}/releases/download/${{ github.event.release.tag_name || 'runtime-assets' }}" \
+            --provenance-url "https://github.com/${{ github.repository }}/attestations"
+      - uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: dist/runtime-assets/${{ matrix.pack }}/darwin-arm64/*
+      - uses: softprops/action-gh-release@v2
+        if: github.event_name == 'release'
+        with:
+          files: dist/runtime-assets/${{ matrix.pack }}/darwin-arm64/*

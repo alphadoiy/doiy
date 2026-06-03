@@ -55,9 +55,11 @@ export interface DoiyToolDisplay {
 
 export interface DoiyApprovalRequest {
   id: string
+  kind?: 'tool-call'
   reason: string
   riskLevel: DoiyToolRiskLevel
   toolCall?: DoiyToolCall
+  details?: unknown
   remainingRequests?: DoiyApprovalRequest[]
 }
 
@@ -99,6 +101,13 @@ export interface DoiyToolResult {
   ok: boolean
   result?: unknown
   error?: { code: string; message: string }
+}
+
+export interface DoiyActivatedSkillContext {
+  slug: string
+  name: string
+  description?: string
+  activatedAt: number
 }
 
 export interface DoiyAgentContext {

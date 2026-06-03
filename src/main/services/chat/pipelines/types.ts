@@ -1,6 +1,6 @@
 import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
 import type { AgentCitation } from '../../agent/types'
-import type { DoiyAgentEvent, DoiyAgentState, DoiyApprovalRequest } from '../../agent/runtime'
+import type { DoiyActivatedSkillContext, DoiyAgentEvent, DoiyAgentState, DoiyApprovalRequest } from '../../agent/runtime'
 
 export type ChatModelMessage = {
   role: 'system' | 'user' | 'assistant'
@@ -34,6 +34,7 @@ export interface PipelineContext {
     decision: { approved: boolean; reason?: string }
   }
   allowedWriteTools?: string[]
+  initialActivatedSkills?: DoiyActivatedSkillContext[]
 }
 
 export interface PipelineResult {

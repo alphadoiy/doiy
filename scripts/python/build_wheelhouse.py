@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import platform
+import argparse
 import hashlib
 import json
 import os
@@ -14,22 +15,11 @@ WHEELHOUSE_STAMP = ".wheelhouse-manifest.json"
 
 
 def runtime_platform_dir() -> str:
-    os_name = {
-        "Darwin": "darwin",
-        "Linux": "linux",
-        "Windows": "win32",
-    }.get(platform.system())
-    arch = {
-        "arm64": "arm64",
-        "aarch64": "arm64",
-        "AMD64": "x64",
-        "x86_64": "x64",
-    }.get(platform.machine())
-    if not os_name or not arch:
+    if platform.system() != "Darwin" or platform.machine() != "arm64":
         raise RuntimeError(
-            f"Unsupported wheelhouse target: {platform.system()} {platform.machine()}"
+            f"Wheelhouse builds are supported only on Apple silicon Macs, got {platform.system()} {platform.machine()}"
         )
-    return f"{os_name}-{arch}"
+    return "darwin-arm64"
 
 def sha256(content: bytes) -> str:
     return hashlib.sha256(content).hexdigest()
@@ -64,13 +54,24 @@ def wheelhouse_matches(wheelhouse: Path, fingerprint: str) -> bool:
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--pack", choices=["document-rendering", "browser-automation", "media-processing"])
+    args = parser.parse_args()
     project_root = Path(__file__).resolve().parents[2]
-    requirements = Path(__file__).with_name("requirements.txt")
+    requirements = (
+        Path(__file__).with_name("capability-packs") / args.pack / "requirements.txt"
+        if args.pack
+        else Path(__file__).with_name("requirements.txt")
+    )
     platform_dir = runtime_platform_dir()
-    wheelhouse = project_root / "vendor" / "runtime" / "wheels" / platform_dir
+    wheelhouse = (
+        project_root / "vendor" / "runtime" / "capability-packs" / args.pack / platform_dir / "wheels"
+        if args.pack
+        else project_root / "vendor" / "runtime" / "wheels" / platform_dir
+    )
     bundled_python = project_root / "vendor" / "runtime" / "python" / platform_dir
-    bundled_python /= "python.exe" if platform.system() == "Windows" else "bin/python3"
-    bundled_python_root = bundled_python.parent if platform.system() == "Windows" else bundled_python.parents[1]
+    bundled_python /= "bin/python3"
+    bundled_python_root = bundled_python.parents[1]
     runtime_stamp = bundled_python_root / ".runtime-manifest-sha256"
     runtime_state = project_root / ".doiy" / "runtime"
     pip_cache = runtime_state / "cache" / "pip"

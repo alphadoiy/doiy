@@ -28,6 +28,7 @@ import HypotrochoidLoader from '../ui/HypotrochoidLoader'
 import { ToolCallCard } from './ToolCallCard'
 import ChatMarkdownRenderer from './ChatMarkdownRenderer'
 import type { ChatMarkdownComponentOptions } from './chat-markdown'
+import { isStreamingMarkdownTextArtifact, normalizeStreamingMarkdownText } from './streaming-markdown-text'
 
 // ── Part Renderers ──────────────────────────────────────────────────────────
 
@@ -44,9 +45,12 @@ function TextPartView({
   partKey?: string
   markdownOptions: ChatMarkdownComponentOptions
 }) {
+  const text = normalizeStreamingMarkdownText(part.text)
+  if (!text.trim()) return null
+
   return (
     <ChatMarkdownRenderer
-      text={part.text}
+      text={text}
       isStreaming={isStreaming}
       onVisualStreamingChange={onVisualStreamingChange}
       partKey={partKey}
@@ -129,6 +133,7 @@ function visibleMessageParts(parts: ChatMessagePart[]): VisibleMessagePart[] {
   return parts
     .map((part, rawIndex) => ({ part, rawIndex }))
     .filter(({ part }) => part.type !== 'input_document')
+    .filter(({ part }) => part.type !== 'text' || !isStreamingMarkdownTextArtifact(part.text))
 }
 
 function CitationPartView({
@@ -242,7 +247,10 @@ export default memo(function MessageBubble({
     -1,
   )
   const hasVisibleContent = displayParts.some(({ part }) => {
-    if (part.type === 'text' || part.type === 'thinking') {
+    if (part.type === 'text') {
+      return normalizeStreamingMarkdownText(part.text).trim().length > 0
+    }
+    if (part.type === 'thinking') {
       return part.text.trim().length > 0
     }
     return true
@@ -253,7 +261,8 @@ export default memo(function MessageBubble({
     const textContent = displayParts
       .map(({ part }) => part)
       .filter((p): p is ChatMessageTextPart => p.type === 'text')
-      .map((p) => p.text)
+      .map((p) => normalizeStreamingMarkdownText(p.text))
+      .filter((text) => text.trim().length > 0)
       .join('\n')
 
     if (!textContent) return

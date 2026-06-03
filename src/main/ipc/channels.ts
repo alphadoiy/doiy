@@ -121,6 +121,12 @@ export const IPC_CHANNELS = {
   runtimeHealthCheck: 'runtime:health-check',
   runtimeProvision: 'runtime:provision',
   runtimeStatusChanged: 'runtime:status-changed',
+  pythonSandboxGet: 'python-sandbox:get',
+  pythonSandboxPreviewInstall: 'python-sandbox:preview-install',
+  pythonSandboxMutate: 'python-sandbox:mutate',
+  pythonSandboxClear: 'python-sandbox:clear',
+  pythonSandboxReset: 'python-sandbox:reset',
+  pythonSandboxChanged: 'python-sandbox:changed',
 
   // AI Edit
   aiEditStart: 'ai-edit:start',

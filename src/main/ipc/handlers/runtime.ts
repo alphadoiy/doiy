@@ -1,14 +1,20 @@
 import type { IpcMain } from 'electron'
 import { IPC_CHANNELS } from '../channels'
 import { fail, ok } from '../response'
-import { getRuntimeRegistry, provisionManagedRuntime, subscribeRuntimeStatusChanges } from '../../services/runtime'
-import type { RuntimeProvisionInput } from '@/shared/ipc'
+import { BrowserWindow } from 'electron'
+import { getPythonSandboxService, getRuntimeRegistry, provisionManagedRuntime, subscribeRuntimeStatusChanges } from '../../services/runtime'
+import type { PythonSandboxClearInput, PythonSandboxMutationInput, RuntimeProvisionInput } from '@/shared/ipc'
 
 interface RuntimeIdPayload {
   runtimeId: string
 }
 
 export function registerRuntimeHandlers(ipcMain: IpcMain): void {
+  getPythonSandboxService().subscribe((payload) => {
+    for (const win of BrowserWindow.getAllWindows()) {
+      win.webContents.send(IPC_CHANNELS.pythonSandboxChanged, payload)
+    }
+  })
   ipcMain.handle(IPC_CHANNELS.runtimeGetStatus, async (_event) => {
     try {
       subscribeRuntimeStatusChanges(_event.sender)
@@ -59,6 +65,49 @@ export function registerRuntimeHandlers(ipcMain: IpcMain): void {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error'
       return fail('RUNTIME_PROVISION_FAILED', message)
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.pythonSandboxGet, async () => {
+    try {
+      return ok({ snapshot: await getPythonSandboxService().snapshot() })
+    } catch (error) {
+      return fail('PYTHON_SANDBOX_GET_FAILED', error instanceof Error ? error.message : 'Unknown error')
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.pythonSandboxPreviewInstall, async (_event, payload?: { packages?: string[]; allowNetwork?: boolean }) => {
+    if (!payload?.packages?.length) return fail('INVALID_PAYLOAD', 'packages are required.')
+    try {
+      return ok({ preview: await getPythonSandboxService().previewInstall(payload.packages, payload.allowNetwork === true) })
+    } catch (error) {
+      return fail('PYTHON_SANDBOX_PREVIEW_FAILED', error instanceof Error ? error.message : 'Unknown error')
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.pythonSandboxMutate, async (_event, payload?: PythonSandboxMutationInput) => {
+    if (!payload?.kind) return fail('INVALID_PAYLOAD', 'mutation kind is required.')
+    try {
+      return ok({ snapshot: await getPythonSandboxService().mutate(payload) })
+    } catch (error) {
+      return fail('PYTHON_SANDBOX_MUTATION_FAILED', error instanceof Error ? error.message : 'Unknown error')
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.pythonSandboxClear, async (_event, payload?: PythonSandboxClearInput) => {
+    if (!payload?.category) return fail('INVALID_PAYLOAD', 'storage category is required.')
+    try {
+      return ok({ snapshot: await getPythonSandboxService().clear(payload) })
+    } catch (error) {
+      return fail('PYTHON_SANDBOX_CLEAR_FAILED', error instanceof Error ? error.message : 'Unknown error')
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.pythonSandboxReset, async () => {
+    try {
+      return ok({ snapshot: await getPythonSandboxService().reset() })
+    } catch (error) {
+      return fail('PYTHON_SANDBOX_RESET_FAILED', error instanceof Error ? error.message : 'Unknown error')
     }
   })
 }

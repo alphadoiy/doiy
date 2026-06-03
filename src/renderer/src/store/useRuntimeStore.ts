@@ -135,10 +135,18 @@ export const useRuntimeStore = create<RuntimeStoreState & RuntimeStoreActions>((
         return false
       }
 
+      if (!result.data.result.success) {
+        set({
+          isProvisioning: false,
+          provisionError: result.data.result.error ?? 'Runtime Provision 失败',
+        })
+        return false
+      }
+
       set({ isProvisioning: false, provisionError: null })
       await get().detectRuntime(runtimeId)
       await get().healthCheckRuntime(runtimeId)
-      return result.data.result.success
+      return true
     } catch (error) {
       set({
         isProvisioning: false,

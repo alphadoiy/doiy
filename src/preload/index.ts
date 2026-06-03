@@ -66,6 +66,11 @@ import type {
   NotesResult,
   OpenWebDocumentResult,
   ProviderSettingsResult,
+  PythonSandboxChangedPayload,
+  PythonSandboxClearInput,
+  PythonSandboxInstallPreviewResult,
+  PythonSandboxMutationInput,
+  PythonSandboxSnapshotResult,
   RenameChatSessionInput,
   RenameChatSessionResult,
   ReanchorNoteInput,
@@ -388,6 +393,21 @@ const api: WorkbenchApi = {
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.runtimeStatusChanged, handler)
     }
+  },
+  getPythonSandbox: (): Promise<IpcResponse<PythonSandboxSnapshotResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.pythonSandboxGet),
+  previewPythonSandboxInstall: (packages: string[], allowNetwork: boolean): Promise<IpcResponse<PythonSandboxInstallPreviewResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.pythonSandboxPreviewInstall, { packages, allowNetwork }),
+  applyPythonSandboxMutation: (input: PythonSandboxMutationInput): Promise<IpcResponse<PythonSandboxSnapshotResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.pythonSandboxMutate, input),
+  clearPythonSandboxStorage: (input: PythonSandboxClearInput): Promise<IpcResponse<PythonSandboxSnapshotResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.pythonSandboxClear, input),
+  resetPythonSandbox: (): Promise<IpcResponse<PythonSandboxSnapshotResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.pythonSandboxReset),
+  onPythonSandboxChanged: (listener: (payload: PythonSandboxChangedPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: PythonSandboxChangedPayload) => listener(payload)
+    ipcRenderer.on(IPC_CHANNELS.pythonSandboxChanged, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.pythonSandboxChanged, handler)
   },
 
   // AI Edit API

@@ -32,7 +32,7 @@ export const doiyToolManifests: DoiyToolManifest[] = [
   createToolManifest({
     category: 'read',
     create: (context) => createReadTool(context.roots),
-    description: 'Read UTF-8 text files inside approved workspace roots.',
+    description: 'Read UTF-8 text files inside approved workspace roots. Directory inputs return a compact listing and routing guidance.',
     display: { title: '读取文件', variant: 'read' },
     enabledByDefault: true,
     executionScope: 'main',
@@ -44,7 +44,7 @@ export const doiyToolManifests: DoiyToolManifest[] = [
   createToolManifest({
     category: 'search',
     create: (context) => createGlobTool(context.roots),
-    description: 'Find files by glob pattern inside approved workspace roots.',
+    description: 'Find files by glob pattern inside approved workspace roots. Use this for recursive directory discovery before reading specific files.',
     display: { title: '查找文件', variant: 'search' },
     enabledByDefault: true,
     executionScope: 'main',
@@ -164,7 +164,7 @@ export const doiyToolManifests: DoiyToolManifest[] = [
   createToolManifest({
     category: 'memory',
     create: () => createSkillListTool(),
-    description: 'List local workspace skills.',
+    description: 'List app-managed workspace skills before referencing an installed skill by name or slug.',
     display: { title: '列出 Skills', variant: 'read' },
     enabledByDefault: true,
     executionScope: 'main',
@@ -176,7 +176,7 @@ export const doiyToolManifests: DoiyToolManifest[] = [
   createToolManifest({
     category: 'memory',
     create: () => createSkillReadTool(),
-    description: 'Read a local workspace skill.',
+    description: 'Read an app-managed workspace skill by slug. Returns SKILL.md and file list; scripts should be run with shell.',
     display: { title: '读取 Skill', variant: 'read' },
     enabledByDefault: true,
     executionScope: 'main',

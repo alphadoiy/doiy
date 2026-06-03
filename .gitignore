@@ -29,6 +29,8 @@ vendor/runtime/python/*
 !vendor/runtime/python/.gitkeep
 vendor/runtime/wheels/*
 !vendor/runtime/wheels/.gitkeep
+vendor/runtime/capability-packs/*
+!vendor/runtime/capability-packs/.gitkeep
 
 # Runtime AI edit eval captures
 evals/ai-edit/results/*.json

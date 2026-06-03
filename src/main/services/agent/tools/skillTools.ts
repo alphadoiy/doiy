@@ -1,13 +1,60 @@
 import { Type } from '@earendil-works/pi-ai'
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
+import type { SkillDetail } from '@/shared/ipc'
 import { createSkill, getSkill, importSkillZip, listSkills, toggleSkill, updateSkill } from '../../skills'
 import { downloadResource, resolveGithubSkillDownloadSource, resolveWorkspacePath } from '../../resources/ResourceService'
+
+function summarizeSkill(skill: SkillDetail): Record<string, unknown> {
+  const runtimeActions = skill.runtimeManifest?.actions?.map((action) => ({
+    id: action.id,
+    label: action.label,
+    runtime: action.runtime,
+    entrypoint: action.entrypoint,
+    argsHint: action.argsHint,
+    outputs: action.outputs,
+    source: action.source,
+  })) ?? []
+  return {
+    slug: skill.slug,
+    name: skill.name,
+    description: skill.description,
+    enabled: skill.enabled,
+    path: skill.path,
+    skillMd: skill.skillMd,
+    runtimeManifest: skill.runtimeManifest
+      ? {
+          status: skill.runtimeManifest.status,
+          runtimes: skill.runtimeManifest.runtimes,
+          skillFingerprint: skill.runtimeManifest.skillFingerprint,
+          python: skill.runtimeManifest.python,
+          node: skill.runtimeManifest.node,
+          permissions: skill.runtimeManifest.permissions,
+          outputs: skill.runtimeManifest.outputs,
+          diagnostics: skill.runtimeManifest.diagnostics,
+          capabilityPacks: skill.runtimeManifest.capabilityPacks,
+          actions: runtimeActions,
+        }
+      : null,
+    files: skill.files.slice(0, 200),
+    fileCount: skill.files.length,
+    truncatedFiles: skill.files.length > 200,
+    guidance: 'Use normal read/glob tools for support files. Run any bundled scripts with shell according to SKILL.md, README, package manifest, or script --help output.',
+  }
+}
+
+function getRequiredSkill(slugInput?: string): SkillDetail {
+  const slug = slugInput?.trim()
+  if (!slug) throw new Error('slug is required.')
+  const skill = getSkill(slug)
+  if (!skill) throw new Error(`Skill not found: ${slug}`)
+  return skill
+}
 
 export function createSkillListTool(): AgentTool {
   return {
     name: 'skill_list',
     label: '列出 Skills',
-    description: 'List local workspace skills, including slug, name, description and enabled status.',
+    description: 'List app-managed workspace skills, including slug, name, description and enabled status. Use this before referencing an installed skill by name or slug.',
     parameters: Type.Object({}),
     execute: async (): Promise<AgentToolResult<any>> => {
       const skills = listSkills()
@@ -20,17 +67,15 @@ export function createSkillReadTool(): AgentTool {
   return {
     name: 'skill_read',
     label: '读取 Skill',
-    description: 'Read a local workspace skill by slug. Returns SKILL.md and file list.',
+    description: 'Read an app-managed workspace skill by slug. Returns SKILL.md, detected runtime metadata and file list.',
     parameters: Type.Object({
       slug: Type.String({ description: 'Skill slug.' }),
     }),
     execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
       const params = rawParams as { slug?: string }
-      const slug = params.slug?.trim()
-      if (!slug) throw new Error('slug is required.')
-      const skill = getSkill(slug)
-      if (!skill) throw new Error(`Skill not found: ${slug}`)
-      return { content: [{ type: 'text', text: skill.skillMd }], details: skill }
+      const skill = getRequiredSkill(params.slug)
+      const result = summarizeSkill(skill)
+      return { content: [{ type: 'text', text: JSON.stringify(result) }], details: skill }
     },
   }
 }
