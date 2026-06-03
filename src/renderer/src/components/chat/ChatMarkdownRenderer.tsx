@@ -23,6 +23,7 @@ const SKIP_ANIMATION_TAGS = new Set(['pre', 'svg', 'math', 'annotation'])
 
 type StreamAnimateState = {
   births: number[]
+  partKey?: string
 }
 
 type HastText = {
@@ -321,7 +322,7 @@ function StreamingMarkdown({
     () => streamingRenderEngine.getRuntime((partKey ?? '__anonymous__:markdown:0') as StreamPartKey),
     [partKey],
   )
-  const streamAnimateState = useMemo<StreamAnimateState>(() => ({ births: [] }), [partKey])
+  const streamAnimateState = useMemo<StreamAnimateState>(() => ({ births: [], partKey }), [partKey])
   const snapshot = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot, runtime.getSnapshot)
 
   useEffect(() => {

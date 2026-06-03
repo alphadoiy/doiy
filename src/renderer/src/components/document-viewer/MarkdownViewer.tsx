@@ -68,6 +68,7 @@ export default function MarkdownViewer({ content, citationFocus, onCitationFocus
     }
   }, [
     content,
+    citationFocus,
     citationFocus?.nonce,
     citationFocus?.paragraph,
     citationFocus?.quote,

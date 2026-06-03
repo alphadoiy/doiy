@@ -98,6 +98,7 @@ export default function NoteViewer({ content, citationFocus, onCitationFocusCons
     onCitationFocusConsumed?.()
   }, [
     markdownForOffsets,
+    citationFocus,
     citationFocus?.nonce,
     citationFocus?.quote,
     citationFocus?.startOffset,

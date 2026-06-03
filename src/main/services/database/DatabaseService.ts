@@ -3,8 +3,10 @@ import fs from 'node:fs'
 import Database from 'better-sqlite3'
 import type { App } from 'electron'
 import { normalizeNoteContent } from '@/shared/editor/config'
+import { getLogger } from '../logging/LoggerService'
 
 const DB_FILE = 'doiy.db'
+const logger = getLogger('database')
 
 let db: Database.Database | null = null
 
@@ -549,7 +551,7 @@ function migrateToV4(database: Database.Database): void {
           updateStmt.run(normalized, item.id)
         }
       } catch (error) {
-        console.warn('[DatabaseService] Skip note content migration for row:', item.id, error)
+        logger.warn({ noteId: item.id, error }, 'skip note content migration')
       }
     }
   })

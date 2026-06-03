@@ -11,9 +11,11 @@ import { notifyDocumentPipelineChanged } from '../knowledge/DocumentPipelineServ
 import { getNote } from '../notes'
 import { extractFirstAbsoluteUrl, normalizeHttpUrl } from '../web/urlUtils'
 import { loadPdfDocumentFromFile } from '../pdf/PdfDocumentLoader'
+import { getLogger } from '../logging/LoggerService'
 
 import { THUMBNAIL_CONFIG } from '@/shared/config'
 
+const logger = getLogger('thumbnail')
 const THUMBNAILS_DIR = 'thumbnails'
 const MAX_CONCURRENT = 2
 const WEB_SNAPSHOT_WINDOW_WIDTH = 1280
@@ -142,9 +144,9 @@ export async function generateThumbnail(documentId: string): Promise<void> {
 
     db.prepare('UPDATE documents SET thumbnail_path = ?, thumbnail_status = ? WHERE id = ?').run(thumbnailName, 'ready', documentId)
     notifyThumbnailStatusChanged(documentId, doc.folder_id, 'ready', thumbnailName)
-    console.log(`[ThumbnailService] Generated thumbnail for ${documentId}`)
+    logger.info({ documentId }, 'generated thumbnail')
   } catch (error) {
-    console.error(`[ThumbnailService] Failed to generate thumbnail for ${documentId}:`, error)
+    logger.error({ documentId, error }, 'failed to generate thumbnail')
     db.prepare('UPDATE documents SET thumbnail_status = ? WHERE id = ?').run('failed', documentId)
     const doc = db.prepare('SELECT folder_id FROM documents WHERE id = ?').get(documentId) as
       | { folder_id: string }
@@ -242,7 +244,7 @@ async function generateWebThumbnail(mdPath: string, outputPath: string): Promise
       .toBuffer()
     fs.writeFileSync(outputPath, buffer)
   } catch (error) {
-    console.warn('[ThumbnailService] Web snapshot failed after retries:', error)
+    logger.warn({ error }, 'web snapshot failed after retries')
     throw error
   } finally {
     if (!win.isDestroyed()) {
@@ -423,7 +425,7 @@ async function generatePdfThumbnail(pdfPath: string, outputPath: string): Promis
     fs.writeFileSync(outputPath, buffer)
     await pdfDoc.destroy()
   } catch (error) {
-    console.error('Failed to generate PDF thumbnail:', error)
+    logger.error({ error }, 'failed to generate PDF thumbnail')
     throw error
   }
 }
@@ -478,7 +480,7 @@ async function generateMdThumbnailFromContent(mdContent: string, outputPath: str
     throw new Error('Marknative did not return PNG thumbnail output')
   }
 
-  console.log(`[ThumbnailService] Generated fixed dimension marknative thumbnail`)
+  logger.info({}, 'generated fixed dimension marknative thumbnail')
 
   // Directly save the exact size PNG output from marknative
   fs.writeFileSync(outputPath, Buffer.from(firstPage.data))

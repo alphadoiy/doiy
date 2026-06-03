@@ -214,6 +214,7 @@ export default function PdfViewer({ content, citationFocus, onCitationFocusConsu
 
     return () => clearHighlights();
   }, [
+    citationFocus,
     citationFocus?.nonce,
     citationFocus?.page,
     citationFocus?.quote,

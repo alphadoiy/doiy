@@ -86,18 +86,19 @@ function useLadleChatStreamBridge() {
   const previousApiRef = useRef<WorkbenchApi | undefined>(undefined)
 
   useEffect(() => {
+    const handlers = handlersRef.current
     previousApiRef.current = window.workbench
     window.workbench = {
       ...(previousApiRef.current ?? {}),
       onChatStreamEvent: (handler) => {
-        handlersRef.current.add(handler)
-        return () => handlersRef.current.delete(handler)
+        handlers.add(handler)
+        return () => handlers.delete(handler)
       },
     } as WorkbenchApi
 
     return () => {
       window.workbench = previousApiRef.current
-      handlersRef.current.clear()
+      handlers.clear()
     }
   }, [])
 
@@ -150,9 +151,10 @@ function StreamDebuggerRuntime({
   )
 
   useEffect(() => {
+    const analyzer = analyzerRef.current
     resetChatDebugStore(historyCount)
     return () => {
-      analyzerRef.current.reset()
+      analyzer.reset()
       resetChatDebugStore()
     }
   }, [historyCount])

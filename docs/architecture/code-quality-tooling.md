@@ -15,9 +15,7 @@
 
 当前 Knip 已识别的高价值清理目标：
 
-- 可能未使用文件：`src/renderer/src/components/wiki/MarkdownEditorShell.tsx`
-- 可能未使用依赖：`pino-pretty`
-- 可能未使用 devDependency：`tailwindcss`
+- 可能未使用 devDependency：`tailwindcss`，当前因 `src/renderer/src/styles.css` 使用 `@import "tailwindcss"` 保留
 - 多个 store selector、runtime helper 和 shared IPC 类型导出可能已经不再被引用
 
 ## 循环依赖审计

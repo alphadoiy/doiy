@@ -12,6 +12,9 @@ import { initAgentServices, stopAgentServices } from './services/agent'
 import { stopChatServices } from './services/chat'
 import { initRuntimeServices, stopRuntimeServices } from './services/runtime'
 import { initWorkers, markWorkersStopping, stopWorkers } from './workers/WorkerManager'
+import { getLogger } from './services/logging/LoggerService'
+
+const logger = getLogger('main')
 let isQuitting = false
 
 function resolvePreloadPath(): string {
@@ -60,7 +63,7 @@ app.whenReady().then(async () => {
       }
     })
   } catch (error) {
-    console.error('Application startup failed', error)
+    logger.error({ error }, 'application startup failed')
     showStartupFailure(startupWindow, error)
   }
 })

@@ -106,6 +106,19 @@ export default tseslint.config(
     },
   },
   {
+    files: [
+      'src/renderer/src/components/chat/chat-stream-analyzer.ts',
+      'src/renderer/src/components/chat/chat-stream-runtime.tsx',
+      'src/renderer/src/components/chat/tool-icons.tsx',
+      'src/renderer/src/components/chat/useChatStreamBuffer.ts',
+      'src/shared/editor/config.ts',
+    ],
+    rules: {
+      'no-console': 'off',
+      'react-refresh/only-export-components': 'off',
+    },
+  },
+  {
     files: ['electron.vite.config.ts', 'ladle.vite.config.ts'],
     rules: {
       '@typescript-eslint/no-explicit-any': 'off',

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { EditorState, TextSelection } from 'prosemirror-state'
 import { EditorView } from 'prosemirror-view'
+import type { Node as ProseMirrorNode } from 'prosemirror-model'
 import { baseKeymap } from 'prosemirror-commands'
 import { keymap } from 'prosemirror-keymap'
 import { notesSchema, plainTextOrMarkdownToPmJson, pmNodeToMarkdown } from '@/shared/editor/config'
@@ -140,7 +141,7 @@ function previewText(text: string): string {
 
 // ── Mini Editor ──────────────────────────────────────────────────────────────
 
-function useMiniEditor(initialDoc: import('prosemirror-model').Node) {
+function useMiniEditor(initialDoc: ProseMirrorNode) {
   const hostRef = useRef<HTMLDivElement>(null)
   const viewRef = useRef<EditorView | null>(null)
   const [, setTick] = useState(0)
@@ -330,7 +331,7 @@ function AiEditDiffDebugger() {
 
     host.addEventListener(AI_SUGGESTION_ACTION_EVENT, handler)
     return () => host.removeEventListener(AI_SUGGESTION_ACTION_EVENT, handler)
-  }, [resolveSuggestion])
+  }, [hostRef, resolveSuggestion])
 
   // ── Accept all / reject all (for bar buttons) ──
   useEffect(() => {
