@@ -51,21 +51,6 @@ function stringifyParts(parts: ChatMessagePart[]): string {
   return JSON.stringify(parts)
 }
 
-function isTransientHtmlTagFragment(text: string): boolean {
-  const trimmed = text.trim()
-  return trimmed.length > 0 && trimmed.length <= 16 && /^<\/?[A-Za-z0-9:-]*$/.test(trimmed)
-}
-
-function removeTrailingTransientTextFragments(parts: ChatMessagePart[]): ChatMessagePart[] {
-  let end = parts.length
-  while (end > 0) {
-    const part = parts[end - 1]
-    if (part?.type !== 'text' || !isTransientHtmlTagFragment(part.text)) break
-    end -= 1
-  }
-  return end === parts.length ? parts : parts.slice(0, end)
-}
-
 export class ChatMessageService {
   listMessages(sessionId: string): ChatMessage[] {
     const db = getDatabase()
@@ -165,26 +150,25 @@ export class ChatMessageService {
     const parts = partType === 'text' || (partType === 'thinking' && delta !== TOOL_RESULT_THINKING_PLACEHOLDER)
       ? removeToolResultThinkingPlaceholders(existing.parts)
       : [...existing.parts]
-    const baseParts = partType === 'thinking' ? removeTrailingTransientTextFragments(parts) : parts
 
-    if (partType === 'thinking' && baseParts.length === 1 && baseParts[0]?.type === 'text' && baseParts[0].text === '') {
-      baseParts[0] = { type: 'thinking', text: delta } as ChatMessagePart
-      return this.updateMessageParts(messageId, baseParts, 'streaming')
+    if (partType === 'thinking' && parts.length === 1 && parts[0]?.type === 'text' && parts[0].text === '') {
+      parts[0] = { type: 'thinking', text: delta } as ChatMessagePart
+      return this.updateMessageParts(messageId, parts, 'streaming')
     }
 
-    const last = baseParts[baseParts.length - 1]
+    const last = parts[parts.length - 1]
 
     if (last && last.type === partType) {
       const currentText = 'text' in last ? last.text : ''
-      baseParts[baseParts.length - 1] = {
+      parts[parts.length - 1] = {
         ...last,
         text: `${currentText}${delta}`,
       }
     } else {
-      baseParts.push({ type: partType, text: delta } as ChatMessagePart)
+      parts.push({ type: partType, text: delta } as ChatMessagePart)
     }
 
-    return this.updateMessageParts(messageId, baseParts, 'streaming')
+    return this.updateMessageParts(messageId, parts, 'streaming')
   }
 
   markDone(messageId: string): ChatMessage | null {

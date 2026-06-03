@@ -485,16 +485,6 @@ function appendArtifactParts(parts: ChatMessagePart[], artifacts: ArtifactRef[])
   return next
 }
 
-function removeTrailingTransientText(parts: ChatMessagePart[]): ChatMessagePart[] {
-  let end = parts.length
-  while (end > 0) {
-    const part = parts[end - 1]
-    if (part?.type !== 'text' && part?.type !== 'thinking') break
-    end -= 1
-  }
-  return end === parts.length ? parts : parts.slice(0, end)
-}
-
 function allowedWriteToolsForRequest(message: string, selectedSkillCount: number): string[] {
   const isArtifactRequest = selectedSkillCount > 0 && ARTIFACT_REQUEST_RE.test(message)
   return [
@@ -632,7 +622,7 @@ export class ChatStreamService {
     }
     mergedToolPart.display = buildToolCallDisplay(mergedToolPart)
 
-    const nextParts = upsertToolPart(removeTrailingTransientText(message.parts), mergedToolPart)
+    const nextParts = upsertToolPart(message.parts, mergedToolPart)
     this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
     this.emit(active, 'chat.stream.tool', 'update', {
       toolCallId: mergedToolPart.toolCallId,
