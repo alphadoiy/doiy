@@ -27,6 +27,7 @@ import { AgentApprovalPausedError } from '../agent/AgentQueryEngine'
 import type { DoiyActivatedSkillContext, DoiyAgentState } from '../agent/runtime'
 import { getNote } from '../notes/NoteService'
 import { buildSkillContextPrompt } from '../skills'
+import { classifyChatStreamError } from './streamErrorPolicy'
 
 export type EmitChatStreamEvent = (event: ChatStreamEvent) => void
 
@@ -78,18 +79,8 @@ function selectedSkillsToActivated(skills?: Array<{ slug: string; name: string; 
     }))
 }
 
-function toSafeError(error: unknown): { code: string; message: string } {
-  if (error instanceof Error) {
-    return {
-      code: 'CHAT_STREAM_FAILED',
-      message: error.message,
-    }
-  }
-
-  return {
-    code: 'CHAT_STREAM_FAILED',
-    message: 'Unknown stream error',
-  }
+function hasTextPart(parts: ChatMessagePart[]): boolean {
+  return parts.some((part) => (part.type === 'text' || part.type === 'thinking') && part.text.trim())
 }
 
 function toModelMessage(message: ChatMessage): ChatModelMessage | null {
@@ -1052,21 +1043,49 @@ export class ChatStreamService {
           })
         }
       } else {
-        const safeError = toSafeError(error)
+        const currentMessage = this.messageService.getMessage(active.messageId)
+        const disposition = classifyChatStreamError({
+          error,
+          parts: currentMessage?.parts ?? [],
+        })
+        if (disposition.kind === 'complete') {
+          this.logger.warn({
+            streamId: active.streamId,
+            sessionId,
+            errorCode: disposition.code,
+            errorMessage: disposition.message,
+          }, 'stream recovered from non-fatal error')
+          if (currentMessage && !hasTextPart(currentMessage.parts) && disposition.message.trim()) {
+            this.messageService.appendTextDelta(active.messageId, disposition.message, 'text')
+            this.emit(active, 'chat.stream.delta', 'update', {
+              partType: 'text',
+              delta: disposition.message,
+              fullText: disposition.message,
+            })
+          }
+          const completedMessage = this.messageService.markDone(active.messageId)
+          if (completedMessage) {
+            this.emit(active, 'chat.stream.completed', 'complete', {
+              message: completedMessage,
+              finishReason: 'error',
+            })
+          }
+          return
+        }
         this.logger.error({
           streamId: active.streamId,
           sessionId,
-          errorCode: safeError.code,
-          errorMessage: safeError.message,
+          errorCode: disposition.code,
+          errorMessage: disposition.message,
         }, 'stream failed')
-        const errorMessage = this.messageService.markError(active.messageId, safeError.code, safeError.message)
+        const errorMessage = this.messageService.markError(active.messageId, disposition.code, disposition.message)
 
         if (errorMessage) {
           this.emit(active, 'chat.stream.error', 'complete', {
             message: errorMessage,
             error: {
-              code: safeError.code,
-              message: safeError.message,
+              code: disposition.code,
+              message: disposition.message,
             },
           })
         }
