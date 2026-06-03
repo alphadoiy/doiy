@@ -140,6 +140,12 @@ function visibleMessageParts(parts: ChatMessagePart[]): VisibleMessagePart[] {
     .map((part, rawIndex) => ({ part, rawIndex }))
     .filter(({ part }) => part.type !== 'input_document')
     .filter(({ part }) => part.type !== 'text' || !isStreamingMarkdownTextArtifact(part.text))
+    .filter(({ part }) => part.type !== 'text' || !isTransientHtmlTagFragment(part.text))
+}
+
+function isTransientHtmlTagFragment(text: string): boolean {
+  const trimmed = normalizeStreamingMarkdownText(text).trim()
+  return trimmed.length > 0 && trimmed.length <= 16 && /^<\/?[A-Za-z0-9:-]*$/.test(trimmed)
 }
 
 function CitationPartView({

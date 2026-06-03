@@ -16,7 +16,6 @@ import type {
   StartChatStreamInput,
   ToolCallDisplay,
 } from '@/shared/ipc'
-import { TOOL_RESULT_THINKING_PLACEHOLDER } from '@/shared/chatThinking'
 import { stringifyPreview, truncateText } from '@/shared/textPreview'
 import type { DoiyApprovalRequest } from '../agent/runtime'
 import { loadChatModelSettings } from '../preferences/PreferenceService'
@@ -197,6 +196,8 @@ const EXPANDABLE_TOOL_DISPLAY = new Set([
   'doc_append',
   'doc_rewrite',
 ])
+
+const ARTIFACT_REQUEST_RE = /\b(pdf|html|htm|png|jpe?g|webp|xlsx|xls|csv|pptx?)\b|产物|导出|生成文件|生成.*文件|生成.*报告|生成.*攻略/i
 
 function normalizeToolName(toolName: string): string {
   return toolName.trim().toLowerCase().replace(/-/g, '_')
@@ -484,6 +485,30 @@ function appendArtifactParts(parts: ChatMessagePart[], artifacts: ArtifactRef[])
   return next
 }
 
+function removeTrailingTransientText(parts: ChatMessagePart[]): ChatMessagePart[] {
+  let end = parts.length
+  while (end > 0) {
+    const part = parts[end - 1]
+    if (part?.type !== 'text' && part?.type !== 'thinking') break
+    end -= 1
+  }
+  return end === parts.length ? parts : parts.slice(0, end)
+}
+
+function allowedWriteToolsForRequest(message: string, selectedSkillCount: number): string[] {
+  const isArtifactRequest = selectedSkillCount > 0 && ARTIFACT_REQUEST_RE.test(message)
+  return [
+    ...(isArtifactRequest ? [] : ['note_write']),
+    'skill_create',
+    'skill_update',
+    'skill_toggle',
+    'skill_import_zip',
+    'skill_install_from_url',
+    'shell',
+    'resource_download',
+  ]
+}
+
 function readAgentToolPayload(payload: AgentToolEventPayload): {
   toolCallId: string
   toolName: string
@@ -607,7 +632,7 @@ export class ChatStreamService {
     }
     mergedToolPart.display = buildToolCallDisplay(mergedToolPart)
 
-    const nextParts = upsertToolPart(message.parts, mergedToolPart)
+    const nextParts = upsertToolPart(removeTrailingTransientText(message.parts), mergedToolPart)
     this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
     this.emit(active, 'chat.stream.tool', 'update', {
       toolCallId: mergedToolPart.toolCallId,
@@ -916,16 +941,7 @@ export class ChatStreamService {
         wikiWriteback,
         systemPromptAppend: options?.systemPromptAppend,
         initialActivatedSkills: options?.initialActivatedSkills,
-        allowedWriteTools: [
-          'note_write',
-          'skill_create',
-          'skill_update',
-          'skill_toggle',
-          'skill_import_zip',
-          'skill_install_from_url',
-          'shell',
-          'resource_download',
-        ],
+        allowedWriteTools: allowedWriteToolsForRequest(question, options?.initialActivatedSkills?.length ?? 0),
         abortSignal: active.controller.signal,
         onEvent: (event) => {
           if (active.cancelled) return
@@ -981,11 +997,6 @@ export class ChatStreamService {
                 approval: parsed.approval,
               })
               this.appendArtifacts(active, parsed.artifacts)
-              this.messageService.markThinkingAfterTool(active.messageId)
-              this.emit(active, 'chat.stream.delta', 'update', {
-                partType: 'thinking',
-                delta: TOOL_RESULT_THINKING_PLACEHOLDER,
-              })
               return
             }
             if (event.kind === 'agent.query.tool.error') {

@@ -198,6 +198,7 @@ export class AgentQueryEngine {
           ? '你可以使用写入工具来创建笔记、文档或执行命令，但请谨慎操作，执行前确认用户意图。'
           : '当需要读取本地文件时，可以调用只读工具，但绝不能提出写操作。',
         'Skill 链路规则：Skill 是本地文件夹。若用户选择或点名某个 Skill，先阅读该 Skill 的 SKILL.md；需要额外上下文时用 glob/read 读取它列出的支持文件。',
+        '生成 PDF、HTML、图片、表格或其他文件产物时，必须通过 shell 在工作区或 .doiy/runtime/artifacts/skills 下创建真实文件；不要用 note_write 或 knowledge_create 保存中间 HTML、临时文件或最终产物。note_write 只用于用户明确要求创建/更新笔记。',
         '运行 Skill 附带脚本时使用 shell，并优先按 SKILL.md、README、package manifest 或脚本 --help 中的说明执行。若脚本需要 Python 共享沙箱依赖，可在 shell 中使用 envProfile="python-sandbox"。命令报错时根据 stderr/stdout 调整路径、参数或依赖安装步骤继续推进。',
         'shell 命令可能 30 秒软超时并返回 processId；这表示进程仍在运行。先用 shell action="observe" 查看 stdout/stderr 和完成状态，再决定继续等待、终止或调整命令，避免重复启动同一长任务。',
         '回答尽量简洁，中文输出。',
