@@ -1,8 +1,8 @@
 import { EventEmitter } from 'node:events'
 import { randomUUID } from 'node:crypto'
 import type { App } from 'electron'
-import { AgentJobQueue } from './AgentJobQueue'
-import { AgentQueryEngine } from './AgentQueryEngine'
+import type { AgentJobQueue } from './AgentJobQueue'
+import type { AgentQueryEngine } from './AgentQueryEngine'
 import { AgentRuntimeStatusRegistry } from './AgentRuntimeStatusRegistry'
 import type { IngestPipelineService } from '../retrieval/IngestPipelineService'
 import type {

@@ -309,7 +309,7 @@ const notesMarkdownSerializer = new MarkdownSerializer(
       state.closeBlock(node)
     },
     table(state, node) {
-      node.forEach((row, _offset, i) => {
+      node.forEach((row) => {
         const cells: string[] = []
         let isHeader = false
         row.forEach((cell) => {

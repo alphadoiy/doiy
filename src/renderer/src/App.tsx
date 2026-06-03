@@ -15,7 +15,6 @@ import ErrorBoundary from "./components/ui/ErrorBoundary";
 import "./components/document-viewer/document-viewer.css";
 import {
   useWindowStore,
-  selectIsPinned,
   selectIsMac,
   selectIsElectronEnv,
   selectIsDark,
@@ -122,12 +121,10 @@ function AgentRuntimeIndicator() {
 }
 
 export default function App() {
-  const isPinned = useWindowStore(selectIsPinned);
   const isMac = useWindowStore(selectIsMac);
   const isElectronEnv = useWindowStore(selectIsElectronEnv);
   const isDark = useWindowStore(selectIsDark);
   const initWindow = useWindowStore((s) => s.init);
-  const togglePin = useWindowStore((s) => s.togglePin);
   const controlWindow = useWindowStore((s) => s.controlWindow);
   const setIsDark = useWindowStore((s) => s.setIsDark);
 

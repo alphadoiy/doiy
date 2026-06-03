@@ -8,7 +8,6 @@ import type {
 } from '@/shared/ipc'
 import { getLogger } from '../../logging/LoggerService'
 import type {
-  DiffSummary,
   DocEditContext,
   DocVerificationResult,
   LocatedRange,
@@ -23,7 +22,6 @@ import {
   locateAnchor,
   locateHeadingSection,
   MIN_SEARCH_LENGTH,
-  offsetForLine,
   parseOutline,
   previewRange,
   resolveUniqueSubstring,

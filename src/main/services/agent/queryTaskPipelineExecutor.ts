@@ -3,7 +3,7 @@ import type { ChatPipelineMode } from '@/shared/ipc'
 import { loadChatModelSettings } from '../preferences/PreferenceService'
 import { resolvePipeline, type AgentQueryStreamEvent, type ChatModelMessage } from '../chat/pipelines'
 import type { AgentQueryResult } from './types'
-import type { DoiyAgentEvent, DoiyApprovalRequest } from './runtime'
+import type { DoiyAgentEvent, DoiyAgentState, DoiyApprovalRequest } from './runtime'
 
 function normalizePipelineMode(value: unknown): ChatPipelineMode | null {
   return value === 'default' || value === 'knowledge' || value === 'wiki' ? value : null
@@ -18,7 +18,7 @@ type ExecutePipelineQueryTaskInput = {
   onRuntimeEvent?: (event: DoiyAgentEvent) => void
   onApprovalRequired?: (
     request: DoiyApprovalRequest,
-    state: import('./runtime').DoiyAgentState,
+    state: DoiyAgentState,
   ) => Promise<{ approved: boolean; reason?: string } | { paused: true }>
 }
 

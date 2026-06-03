@@ -47,6 +47,14 @@ function getDbPath(app: App): string {
   return path.join(app.getPath('userData'), 'doiy.db')
 }
 
+function safeLoadProviderToken(app: App): string | null {
+  try {
+    return loadProviderToken(app)
+  } catch {
+    return null
+  }
+}
+
 function resolveWorkerScriptPath(fileName: string): string {
   const candidates = [
     path.join(__dirname, 'workers', fileName),
@@ -130,12 +138,7 @@ export async function syncAgentWorkerProviderToken(app: App): Promise<void> {
     return
   }
 
-  let providerToken: string | null = null
-  try {
-    providerToken = loadProviderToken(app)
-  } catch {
-    providerToken = null
-  }
+  const providerToken = safeLoadProviderToken(app)
 
   try {
     await sendToAgentWorker({
@@ -154,12 +157,7 @@ export function initWorkers(app: App): void {
   appRef = app
   const dbPath = getDbPath(app)
   const userDataPath = app.getPath('userData')
-  let providerToken: string | null = null
-  try {
-    providerToken = loadProviderToken(app)
-  } catch {
-    providerToken = null
-  }
+  const providerToken = safeLoadProviderToken(app)
 
   const agentScript = resolveWorkerScriptPath('agent-worker.js')
   agentWorker = forkWorker(agentScript, app, (msg) => {

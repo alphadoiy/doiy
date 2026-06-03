@@ -1,8 +1,8 @@
 import { getDocumentById } from '../knowledge'
 import { getLogger } from '../logging/LoggerService'
-import { ChunkingService } from './ChunkingService'
-import { EmbeddingService } from './EmbeddingService'
-import { RetrievalRepository } from './RetrievalRepository'
+import type { ChunkingService } from './ChunkingService'
+import type { EmbeddingService } from './EmbeddingService'
+import type { RetrievalRepository } from './RetrievalRepository'
 import type { IngestResult, RetrievalChunk } from './types'
 
 const logger = getLogger('retrieval.ingest.pipeline')

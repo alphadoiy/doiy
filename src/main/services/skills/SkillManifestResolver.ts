@@ -126,7 +126,14 @@ function parseRequirements(text: string): string[] {
     .split(/\r?\n/)
     .map((line) => line.replace(/\s+#.*$/, '').trim())
     .filter((line) => line && !line.startsWith('#') && !line.startsWith('-'))
-    .map((line) => line.split(/[<>=!~;\[]/, 1)[0].trim())
+    .map((line) => {
+      const versionMarkerIndex = line.search(/[<>=!~;]/)
+      const extrasIndex = line.indexOf('[')
+      const splitIndex = [versionMarkerIndex, extrasIndex]
+        .filter((index) => index >= 0)
+        .sort((a, b) => a - b)[0]
+      return (splitIndex === undefined ? line : line.slice(0, splitIndex)).trim()
+    })
     .filter(Boolean)
 }
 

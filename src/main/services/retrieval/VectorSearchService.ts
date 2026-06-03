@@ -1,5 +1,5 @@
 import type { RetrievalChunk } from './types'
-import { RetrievalRepository } from './RetrievalRepository'
+import type { RetrievalRepository } from './RetrievalRepository'
 
 function cosineSimilarity(a: number[], b: number[]): number {
   if (a.length === 0 || b.length === 0 || a.length !== b.length) return -1

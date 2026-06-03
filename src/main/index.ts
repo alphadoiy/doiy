@@ -71,7 +71,7 @@ app.on('window-all-closed', () => {
   }
 })
 
-function requestAppQuit(reason: 'SIGINT' | 'SIGTERM'): void {
+function requestAppQuit(_reason: 'SIGINT' | 'SIGTERM'): void {
   if (isQuitting) return
   isQuitting = true
   markWorkersStopping()

@@ -9,7 +9,7 @@ import { loadAgentWorkspaceSettings } from '../preferences/PreferenceService'
 import type { HybridSearchService } from '../retrieval/HybridSearchService'
 import { resolveModelConfig } from './PiModelResolver'
 import { createReasoningStreamOptions } from './reasoning'
-import { buildAgentTools, createDefaultToolRegistry } from './tools'
+import { buildAgentTools } from './tools'
 import {
   createDoiyQueryRuntime,
   DoiyAgentRuntime,
@@ -187,13 +187,8 @@ export class AgentQueryEngine {
         enableWriteTools: options?.enableWriteTools,
         getSearchService: () => searchService,
       })
-      const toolRegistry = createDefaultToolRegistry()
       const toolNames = agentTools.map((t) => t.name)
       const approvedToolCallIds = new Set<string>()
-      const requiresApproval = (toolName: string): boolean => {
-        const manifest = toolRegistry.get(toolName)
-        return Boolean(manifest && manifest.humanIntervention !== 'never')
-      }
       const hasWriteTools = toolNames.some((n) => n === 'note_write' || n === 'shell' || n === 'knowledge_create')
       const baseSystemPrompt = options?.systemPrompt ?? [
         '你是 Doiy Agent。若知识库引用存在，必须优先基于引用内容回答。',

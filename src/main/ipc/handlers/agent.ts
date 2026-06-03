@@ -1,5 +1,4 @@
 import type { IpcMain, WebContents } from 'electron'
-import { BrowserWindow } from 'electron'
 import { randomUUID } from 'node:crypto'
 import type {
   AgentRuntimeStatusChangedPayload,

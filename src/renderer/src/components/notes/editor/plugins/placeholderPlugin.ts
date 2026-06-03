@@ -1,9 +1,10 @@
 import { Plugin, PluginKey } from 'prosemirror-state'
 import { Decoration, DecorationSet } from 'prosemirror-view'
+import type { Node as ProseMirrorNode } from 'prosemirror-model'
 
 const placeholderPluginKey = new PluginKey('placeholder')
 
-function docIsEmpty(doc: import('prosemirror-model').Node): boolean {
+function docIsEmpty(doc: ProseMirrorNode): boolean {
   if (doc.childCount !== 1) return false
   const child = doc.firstChild
   return child !== null && child.type.name === 'paragraph' && child.content.size === 0

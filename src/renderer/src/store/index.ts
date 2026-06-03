@@ -1,6 +1,5 @@
 export {
   useWindowStore,
-  selectIsPinned,
   selectIsMac,
   selectIsElectronEnv,
   selectIsDark,

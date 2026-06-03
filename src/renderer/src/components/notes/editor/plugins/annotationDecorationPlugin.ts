@@ -1,5 +1,6 @@
 import { Plugin, PluginKey } from 'prosemirror-state'
 import { Decoration, DecorationSet, type EditorView } from 'prosemirror-view'
+import type { Node as ProseMirrorNode } from 'prosemirror-model'
 import { notesSchema } from '@/shared/editor/config'
 
 export interface AnnotationSyncPayload {
@@ -16,10 +17,7 @@ export const annotationDecoPluginKey = new PluginKey<PluginState>('annotation-de
 
 const EMPTY_PAYLOAD: AnnotationSyncPayload = { statuses: new Map(), activeAnnotationId: null }
 
-function buildDecorations(
-  doc: import('prosemirror-model').Node,
-  payload: AnnotationSyncPayload,
-): DecorationSet {
+function buildDecorations(doc: ProseMirrorNode, payload: AnnotationSyncPayload): DecorationSet {
   const decorations: Decoration[] = []
   const annotationType = notesSchema.marks.annotation
   if (!annotationType) return DecorationSet.empty

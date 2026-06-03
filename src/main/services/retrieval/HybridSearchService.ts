@@ -1,10 +1,10 @@
 import { getLogger } from '../logging/LoggerService'
-import { EmbeddingService } from './EmbeddingService'
-import { CitationBuilderService } from './CitationBuilderService'
-import { FtsSearchService } from './FtsSearchService'
-import { RerankService } from './RerankService'
+import type { EmbeddingService } from './EmbeddingService'
+import type { CitationBuilderService } from './CitationBuilderService'
+import type { FtsSearchService } from './FtsSearchService'
+import type { RerankService } from './RerankService'
 import type { RetrievalChunk, SearchResult } from './types'
-import { VectorSearchService } from './VectorSearchService'
+import type { VectorSearchService } from './VectorSearchService'
 
 const DEFAULT_TOP_K = 8
 const DEFAULT_K_VECTOR = 40

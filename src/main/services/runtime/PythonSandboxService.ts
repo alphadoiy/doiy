@@ -97,7 +97,12 @@ export function assertAllowedPackageSpec(spec: string): string {
 }
 
 function packageNameFromSpec(spec: string): string {
-  return normalizePackageName(spec.split(/[<>=!~;\[]/, 1)[0])
+  const versionMarkerIndex = spec.search(/[<>=!~;]/)
+  const extrasIndex = spec.indexOf('[')
+  const splitIndex = [versionMarkerIndex, extrasIndex]
+    .filter((index) => index >= 0)
+    .sort((a, b) => a - b)[0]
+  return normalizePackageName(splitIndex === undefined ? spec : spec.slice(0, splitIndex))
 }
 
 async function fileExists(filePath: string): Promise<boolean> {
@@ -462,7 +467,7 @@ export class PythonSandboxService {
         reverseDependencies: unique(reverse.get(name) ?? []),
       }
     }))
-    const storage: PythonSandboxStorageItem[] = [
+    const storageItems: Array<PythonSandboxStorageItem & { root: string }> = [
       ['venv', 'Python 环境', this.activeVenv, false],
       ['capability-packs', '能力包', this.capabilityPacksRoot, false],
       ['downloads', '下载缓存', this.downloadsRoot, true],
@@ -470,14 +475,11 @@ export class PythonSandboxService {
       ['temp', '临时文件', path.join(this.runtimeStateRoot, 'tmp'), true],
       ['skill-artifacts', 'Skill 产物', path.resolve('.doiy', 'runtime', 'artifacts', 'skills'), true],
       ['bundled-readonly', '应用内置资源', path.join(this.resourcesRoot, 'runtime'), false],
-    ].map(([category, label, root, clearable]) => ({ category, label, bytes: 0, clearable }) as PythonSandboxStorageItem & { root?: string })
-    for (let index = 0; index < storage.length; index += 1) {
-      const root = [
-        this.activeVenv, this.capabilityPacksRoot, this.downloadsRoot, path.join(this.runtimeStateRoot, 'cache', 'pip'),
-        path.join(this.runtimeStateRoot, 'tmp'), path.resolve('.doiy', 'runtime', 'artifacts', 'skills'), path.join(this.resourcesRoot, 'runtime'),
-      ][index]
-      storage[index].bytes = await directorySize(root)
+    ].map(([category, label, root, clearable]) => ({ category, label, root, bytes: 0, clearable }) as PythonSandboxStorageItem & { root: string })
+    for (const item of storageItems) {
+      item.bytes = await directorySize(item.root)
     }
+    const storage: PythonSandboxStorageItem[] = storageItems.map(({ root: _root, ...item }) => item)
     const capabilityPacks = await Promise.all(PACKS.map(async (pack): Promise<PythonCapabilityPack> => ({
       ...pack,
       installed: ledger.capabilityPacks.includes(pack.id),
