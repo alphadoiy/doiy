@@ -179,6 +179,29 @@ export type MarkdownDocRef = {
   title: string
 }
 
+export type ArtifactFileKind = 'pdf' | 'markdown' | 'html' | 'image' | 'spreadsheet' | 'text' | 'archive' | 'other'
+
+export type ArtifactRef = {
+  id: string
+  title: string
+  path: string
+  kind: ArtifactFileKind
+  mimeType: string
+  fileSize: number
+  updatedAt: number
+  sourceToolCallId?: string
+  sourceToolName?: string
+}
+
+export type ArtifactReadInput = {
+  path: string
+}
+
+export type ArtifactReadResult = {
+  artifact: ArtifactRef
+  content: ArrayBuffer | string
+}
+
 export type Tab = {
   id: string
   title: string
@@ -187,6 +210,7 @@ export type Tab = {
   viewerDocId?: string
   viewerUrl?: string
   markdownDoc?: MarkdownDocRef
+  artifact?: ArtifactRef
   reloadToken?: number
 }
 
@@ -196,6 +220,7 @@ export type TabCreateInput = {
   viewerDocId?: string
   viewerUrl?: string
   markdownDoc?: MarkdownDocRef
+  artifact?: ArtifactRef
 }
 
 export type TabCreateResult = { tab: Tab }
@@ -842,6 +867,11 @@ export type ChatMessageCitationPart = {
   quote?: string
 }
 
+export type ChatMessageArtifactPart = {
+  type: 'artifact'
+  artifact: ArtifactRef
+}
+
 export type ChatMessageErrorPart = {
   type: 'error'
   message: string
@@ -857,6 +887,7 @@ export type ChatMessagePart =
   | ChatMessageThinkingPart
   | ChatMessageToolPart
   | ChatMessageCitationPart
+  | ChatMessageArtifactPart
   | ChatMessageErrorPart
   | ChatMessageInputDocumentPart
 
@@ -1344,6 +1375,7 @@ export interface WorkbenchApi {
   activateTab: (tabId: string) => Promise<IpcResponse<TabResult>>
   closeTab: (tabId: string) => Promise<IpcResponse<TabResult>>
   showTabContextMenu: (tabId: string, isHome: boolean) => Promise<IpcResponse<{ action: TabContextMenuAction }>>
+  readArtifact: (input: ArtifactReadInput) => Promise<IpcResponse<ArtifactReadResult>>
 
   listFolders: () => Promise<IpcResponse<FolderListResult>>
   createFolder: (name: string, parentId?: string | null) => Promise<IpcResponse<FolderResult>>

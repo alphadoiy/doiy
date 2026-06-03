@@ -11,10 +11,12 @@ import { registerAgentHandlers } from './handlers/agent'
 import { registerChatHandlers } from './handlers/chat'
 import { registerAiEditHandlers } from './handlers/aiEdit'
 import { registerRuntimeHandlers } from './handlers/runtime'
+import { registerArtifactHandlers } from './handlers/artifacts'
 
 export function registerIpc(ipcMain: IpcMain, app: App): void {
   registerWindowHandlers(ipcMain, app)
   registerTabHandlers(ipcMain)
+  registerArtifactHandlers(ipcMain, app)
   registerKnowledgeHandlers(ipcMain)
   registerThumbnailHandlers(ipcMain)
   registerNotesHandlers(ipcMain)

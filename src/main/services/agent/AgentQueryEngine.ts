@@ -199,6 +199,7 @@ export class AgentQueryEngine {
           : '当需要读取本地文件时，可以调用只读工具，但绝不能提出写操作。',
         'Skill 链路规则：Skill 是本地文件夹。若用户选择或点名某个 Skill，先阅读该 Skill 的 SKILL.md；需要额外上下文时用 glob/read 读取它列出的支持文件。',
         '运行 Skill 附带脚本时使用 shell，并优先按 SKILL.md、README、package manifest 或脚本 --help 中的说明执行。若脚本需要 Python 共享沙箱依赖，可在 shell 中使用 envProfile="python-sandbox"。命令报错时根据 stderr/stdout 调整路径、参数或依赖安装步骤继续推进。',
+        'shell 命令可能 30 秒软超时并返回 processId；这表示进程仍在运行。先用 shell action="observe" 查看 stdout/stderr 和完成状态，再决定继续等待、终止或调整命令，避免重复启动同一长任务。',
         '回答尽量简洁，中文输出。',
       ].join('\n')
       const systemPrompt = options?.systemPromptAppend?.trim()

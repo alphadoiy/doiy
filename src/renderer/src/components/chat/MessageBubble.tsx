@@ -10,6 +10,11 @@ import {
   AlertCircle,
   RotateCcw,
   Quote,
+  FileText,
+  ImageIcon,
+  Table,
+  Archive,
+  File,
 } from 'lucide-react'
 import type {
   ChatMessage,
@@ -18,6 +23,7 @@ import type {
   ChatMessageThinkingPart,
   ChatMessageToolPart,
   ChatMessageCitationPart,
+  ChatMessageArtifactPart,
   ChatMessageErrorPart,
 } from '@/shared/ipc'
 import { isToolResultThinkingPlaceholder } from '@/shared/chatThinking'
@@ -161,6 +167,48 @@ function CitationPartView({
   )
 }
 
+function formatArtifactSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`
+  const kb = bytes / 1024
+  if (kb < 1024) return `${kb.toFixed(1)} KB`
+  return `${(kb / 1024).toFixed(1)} MB`
+}
+
+function ArtifactIcon({ kind }: { kind: ChatMessageArtifactPart['artifact']['kind'] }) {
+  const props = { size: 15, strokeWidth: 1.8, className: 'shrink-0' }
+  if (kind === 'pdf' || kind === 'markdown' || kind === 'text') return <FileText {...props} />
+  if (kind === 'image') return <ImageIcon {...props} />
+  if (kind === 'spreadsheet') return <Table {...props} />
+  if (kind === 'archive') return <Archive {...props} />
+  return <File {...props} />
+}
+
+function ArtifactPartView({
+  part,
+  onOpen,
+}: {
+  part: ChatMessageArtifactPart
+  onOpen: (part: ChatMessageArtifactPart) => void
+}) {
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(part)}
+      className="flex w-full max-w-xl items-center gap-3 rounded-lg border border-[var(--kb-border)] bg-[var(--kb-card)] px-3 py-2.5 text-left text-[var(--on-surface)] transition-colors duration-100 hover:bg-[var(--kb-hover)]"
+    >
+      <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-md border border-[var(--kb-border)] bg-[var(--surface-container)] text-[var(--on-surface-variant)]">
+        <ArtifactIcon kind={part.artifact.kind} />
+      </span>
+      <span className="min-w-0 flex-1">
+        <span className="block truncate text-[13px] font-medium">{part.artifact.title}</span>
+        <span className="mt-0.5 block truncate text-[11px] text-[var(--on-surface-variant)]">
+          {part.artifact.kind.toUpperCase()} · {formatArtifactSize(part.artifact.fileSize)}
+        </span>
+      </span>
+    </button>
+  )
+}
+
 function ErrorPartView({ part }: { part: ChatMessageErrorPart }) {
   return (
     <div className="flex items-start gap-2 rounded-lg border border-(--chat-error-border) bg-(--chat-error-bg) px-3 py-2.5">
@@ -177,6 +225,7 @@ function PartRenderer({
   isStreaming,
   partKey,
   onOpenCitation,
+  onOpenArtifact,
   markdownOptions,
   onVisualStreamingChange,
 }: {
@@ -184,6 +233,7 @@ function PartRenderer({
   isStreaming: boolean
   partKey?: string
   onOpenCitation: (part: ChatMessageCitationPart) => void
+  onOpenArtifact: (part: ChatMessageArtifactPart) => void
   markdownOptions: ChatMarkdownComponentOptions
   onVisualStreamingChange?: (isVisualStreaming: boolean) => void
 }) {
@@ -204,6 +254,8 @@ function PartRenderer({
       return <ToolPartView part={part} />
     case 'citation':
       return <CitationPartView part={part} onOpen={onOpenCitation} />
+    case 'artifact':
+      return <ArtifactPartView part={part} onOpen={onOpenArtifact} />
     case 'error':
       return <ErrorPartView part={part} />
     default:
@@ -229,6 +281,7 @@ export default memo(function MessageBubble({
   const retryLastAssistantMessage = useChatStore((s) => s.retryLastAssistantMessage)
   const openDocumentInTab = useTabStore((s) => s.openDocumentInTab)
   const openWebLinkInTab = useTabStore((s) => s.openWebLinkInTab)
+  const openArtifactInTab = useTabStore((s) => s.openArtifactInTab)
   const openWikiFilePreviewTab = useTabStore((s) => s.openWikiFilePreviewTab)
   const jumpToCitation = useDocumentViewerStore((s) => s.jumpToCitation)
 
@@ -300,6 +353,10 @@ export default memo(function MessageBubble({
     await openWikiFilePreviewTab(slug, title)
   }, [openWikiFilePreviewTab])
 
+  const handleOpenArtifact = useCallback(async (part: ChatMessageArtifactPart) => {
+    await openArtifactInTab(part.artifact)
+  }, [openArtifactInTab])
+
   const markdownOptions = useMemo(
     () => ({ onOpenWikiLink: handleOpenWikiLink }),
     [handleOpenWikiLink],
@@ -368,6 +425,7 @@ export default memo(function MessageBubble({
                   onVisualStreamingChange={index === lastStreamablePartIndex ? setIsVisuallyStreaming : undefined}
                   partKey={`${message.sessionId}:${message.id}:${rawIndex}`}
                   onOpenCitation={handleOpenCitation}
+                  onOpenArtifact={handleOpenArtifact}
                   markdownOptions={markdownOptions}
                 />
               ))

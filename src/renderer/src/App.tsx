@@ -10,7 +10,7 @@ import SettingsPage from './components/settings/SettingsPage'
 import ChatPage from './components/chat/ChatPage'
 import SkillsPage from './components/skills/SkillsPage'
 import MarkdownPreviewPage from './components/wiki/MarkdownPreviewPage'
-import { DocumentViewer, WebViewer } from "./components/document-viewer";
+import { ArtifactViewer, DocumentViewer, WebViewer } from "./components/document-viewer";
 import ErrorBoundary from "./components/ui/ErrorBoundary";
 import "./components/document-viewer/document-viewer.css";
 import {
@@ -26,6 +26,7 @@ import {
   selectActiveViewerDocId,
   selectActiveViewerUrl,
   selectActiveMarkdownDoc,
+  selectActiveArtifact,
   selectTabs,
 } from "./store/useTabStore";
 import type { SidebarItemId } from "./store/useTabStore";
@@ -134,6 +135,7 @@ export default function App() {
   const activeViewerDocId = useTabStore(selectActiveViewerDocId);
   const activeViewerUrl = useTabStore(selectActiveViewerUrl);
   const activeMarkdownDoc = useTabStore(selectActiveMarkdownDoc);
+  const activeArtifact = useTabStore(selectActiveArtifact);
   const activateTab = useTabStore((s) => s.activateTab);
   const addTab = useTabStore((s) => s.addTab);
   const closeTab = useTabStore((s) => s.closeTab);
@@ -368,6 +370,8 @@ export default function App() {
                   slug={activeMarkdownDoc.slug}
                   fallbackTitle={activeMarkdownDoc.title}
                 />
+              ) : activeArtifact ? (
+                <ArtifactViewer artifact={activeArtifact} />
               ) : activeViewerDocId ? (
                 <DocumentViewer documentId={activeViewerDocId} />
               ) : activeViewerUrl ? (

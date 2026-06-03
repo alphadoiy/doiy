@@ -10,6 +10,8 @@ import type {
   AgentRuntimeStatusListResult,
   AgentScheduledTaskFiredPayload,
   AgentStreamEvent,
+  ArtifactReadInput,
+  ArtifactReadResult,
   AgentTaskLogAppendedPayload,
   AgentTaskStatusChangedPayload,
   AgentQueryStreamStartResult,
@@ -135,6 +137,8 @@ const api: WorkbenchApi = {
     ipcRenderer.invoke(IPC_CHANNELS.tabsClose, { tabId }),
   showTabContextMenu: (tabId: string, isHome: boolean): Promise<IpcResponse<{ action: TabContextMenuAction }>> =>
     ipcRenderer.invoke(IPC_CHANNELS.tabsContextMenu, { tabId, isHome }),
+  readArtifact: (input: ArtifactReadInput): Promise<IpcResponse<ArtifactReadResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.artifactRead, input),
 
   // Knowledge - Folders API
   listFolders: (): Promise<IpcResponse<FolderListResult>> =>

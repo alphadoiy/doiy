@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import type {
   AgentStreamEventPayloadMap,
   AgentCitation,
+  ArtifactRef,
   ChatMessage,
   ChatMessagePart,
   ChatMessageToolPart,
@@ -267,6 +268,31 @@ function countFromToolOutput(output: string | undefined, key: string): number | 
   return undefined
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
+}
+
+function isArtifactRef(value: unknown): value is ArtifactRef {
+  if (!isRecord(value)) return false
+  return typeof value.id === 'string'
+    && typeof value.title === 'string'
+    && typeof value.path === 'string'
+    && typeof value.kind === 'string'
+    && typeof value.mimeType === 'string'
+    && typeof value.fileSize === 'number'
+    && typeof value.updatedAt === 'number'
+}
+
+function extractArtifactsFromToolResult(result: unknown): ArtifactRef[] {
+  const root = isRecord(result) ? result : null
+  const details = isRecord(root?.details) ? root.details : null
+  const direct = Array.isArray(root?.artifacts) ? root.artifacts : null
+  const nested = Array.isArray(details?.artifacts) ? details.artifacts : null
+  return [...(direct ?? []), ...(nested ?? [])]
+    .filter(isArtifactRef)
+    .filter((artifact, index, all) => all.findIndex((item) => item.path === artifact.path) === index)
+}
+
 function toolStatusDetail(status: ChatMessageToolPart['status']): string | undefined {
   if (status === 'running') return '运行中'
   if (status === 'error') return '失败'
@@ -442,6 +468,22 @@ function upsertToolPart(
   return next
 }
 
+function appendArtifactParts(parts: ChatMessagePart[], artifacts: ArtifactRef[]): ChatMessagePart[] {
+  if (artifacts.length === 0) return parts
+  const existingPaths = new Set(
+    parts
+      .filter((part): part is Extract<ChatMessagePart, { type: 'artifact' }> => part.type === 'artifact')
+      .map((part) => part.artifact.path),
+  )
+  const next = [...parts]
+  for (const artifact of artifacts) {
+    if (existingPaths.has(artifact.path)) continue
+    existingPaths.add(artifact.path)
+    next.push({ type: 'artifact', artifact })
+  }
+  return next
+}
+
 function readAgentToolPayload(payload: AgentToolEventPayload): {
   toolCallId: string
   toolName: string
@@ -449,6 +491,7 @@ function readAgentToolPayload(payload: AgentToolEventPayload): {
   input?: string
   inputDelta?: string
   output?: string
+  artifacts?: ArtifactRef[]
   errorMessage?: string
   approval?: ChatToolApproval
 } | null {
@@ -458,8 +501,9 @@ function readAgentToolPayload(payload: AgentToolEventPayload): {
   const input = payload.inputPreview
   const inputDelta = 'delta' in payload ? payload.delta : undefined
   const output = 'outputPreview' in payload ? payload.outputPreview : undefined
+  const artifacts = 'result' in payload ? extractArtifactsFromToolResult(payload.result) : undefined
   const errorMessage = 'error' in payload ? payload.error.message : undefined
-  return { toolCallId, toolName, input, inputDelta, output, errorMessage, state: payload.state }
+  return { toolCallId, toolName, input, inputDelta, output, artifacts, errorMessage, state: payload.state }
 }
 
 function toChatToolApproval(request: DoiyApprovalRequest): ChatToolApproval {
@@ -576,6 +620,15 @@ export class ChatStreamService {
       display: mergedToolPart.display,
       approval: mergedToolPart.approval,
     })
+  }
+
+  private appendArtifacts(active: ActiveChatStream, artifacts: ArtifactRef[] | undefined): void {
+    if (!artifacts?.length) return
+    const message = this.messageService.getMessage(active.messageId)
+    if (!message) return
+    const nextParts = appendArtifactParts(message.parts, artifacts)
+    if (nextParts === message.parts) return
+    this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
   }
 
   private emitApproval(active: ActiveChatStream, approval: ChatToolApproval, inputPreview?: string): void {
@@ -927,6 +980,7 @@ export class ChatStreamService {
                 output: parsed.output,
                 approval: parsed.approval,
               })
+              this.appendArtifacts(active, parsed.artifacts)
               this.messageService.markThinkingAfterTool(active.messageId)
               this.emit(active, 'chat.stream.delta', 'update', {
                 partType: 'thinking',

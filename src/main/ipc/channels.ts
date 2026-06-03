@@ -10,6 +10,9 @@ export const IPC_CHANNELS = {
   tabsClose: 'tabs:close',
   tabsContextMenu: 'tabs:context-menu',
 
+  // Artifacts
+  artifactRead: 'artifact:read',
+
   // Knowledge - Folders
   knowledgeListFolders: 'knowledge:list-folders',
   knowledgeCreateFolder: 'knowledge:create-folder',
