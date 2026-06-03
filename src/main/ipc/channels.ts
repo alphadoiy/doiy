@@ -11,7 +11,9 @@ export const IPC_CHANNELS = {
   tabsContextMenu: 'tabs:context-menu',
 
   // Artifacts
+  artifactList: 'artifact:list',
   artifactRead: 'artifact:read',
+  artifactDelete: 'artifact:delete',
 
   // Knowledge - Folders
   knowledgeListFolders: 'knowledge:list-folders',

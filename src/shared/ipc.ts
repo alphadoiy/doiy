@@ -171,7 +171,7 @@ export type WindowState = {
 export type WindowPinState = { isPinned: boolean }
 export type WindowControlResult = { action: WindowControlAction }
 
-export type SidebarItemId = 'knowledge' | 'notes' | 'chat' | 'skills' | 'settings'
+export type SidebarItemId = 'knowledge' | 'notes' | 'chat' | 'artifacts' | 'skills' | 'settings'
 
 export type MarkdownDocRef = {
   provider: 'wiki'
@@ -179,7 +179,7 @@ export type MarkdownDocRef = {
   title: string
 }
 
-export type ArtifactFileKind = 'pdf' | 'markdown' | 'html' | 'image' | 'spreadsheet' | 'text' | 'archive' | 'other'
+export type ArtifactFileKind = 'pdf' | 'markdown' | 'html' | 'image' | 'spreadsheet' | 'presentation' | 'text' | 'archive' | 'other'
 
 export type ArtifactRef = {
   id: string
@@ -197,9 +197,21 @@ export type ArtifactReadInput = {
   path: string
 }
 
+export type ArtifactDeleteInput = {
+  path: string
+}
+
+export type ArtifactListResult = {
+  artifacts: ArtifactRef[]
+}
+
 export type ArtifactReadResult = {
   artifact: ArtifactRef
   content: ArrayBuffer | string
+}
+
+export type ArtifactDeleteResult = {
+  artifact: ArtifactRef
 }
 
 export type Tab = {
@@ -1127,6 +1139,7 @@ export type StartChatStreamResult = {
   session: ChatSession
   userMessage: ChatMessage
   assistantMessage: ChatMessage
+  debugLogPath?: string
 }
 
 export type CancelChatStreamInput = {
@@ -1375,7 +1388,9 @@ export interface WorkbenchApi {
   activateTab: (tabId: string) => Promise<IpcResponse<TabResult>>
   closeTab: (tabId: string) => Promise<IpcResponse<TabResult>>
   showTabContextMenu: (tabId: string, isHome: boolean) => Promise<IpcResponse<{ action: TabContextMenuAction }>>
+  listArtifacts: () => Promise<IpcResponse<ArtifactListResult>>
   readArtifact: (input: ArtifactReadInput) => Promise<IpcResponse<ArtifactReadResult>>
+  deleteArtifact: (input: ArtifactDeleteInput) => Promise<IpcResponse<ArtifactDeleteResult>>
 
   listFolders: () => Promise<IpcResponse<FolderListResult>>
   createFolder: (name: string, parentId?: string | null) => Promise<IpcResponse<FolderResult>>

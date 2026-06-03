@@ -1,16 +1,31 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { App } from 'electron'
-import type { ArtifactFileKind, ArtifactReadResult, ArtifactRef } from '@/shared/ipc'
+import type { ArtifactDeleteResult, ArtifactFileKind, ArtifactListResult, ArtifactReadResult, ArtifactRef, ChatMessagePart } from '@/shared/ipc'
+import { getDatabase } from '../database'
 import { loadAgentWorkspaceSettings } from '../preferences/PreferenceService'
 
 const TEXT_EXTENSIONS = new Set(['.txt', '.log', '.json', '.csv', '.tsv', '.xml', '.yaml', '.yml'])
 const MARKDOWN_EXTENSIONS = new Set(['.md', '.markdown'])
 const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.svg'])
 const SPREADSHEET_EXTENSIONS = new Set(['.xlsx', '.xls', '.csv', '.tsv'])
+const PRESENTATION_EXTENSIONS = new Set(['.pptx', '.ppt'])
 const ARCHIVE_EXTENSIONS = new Set(['.zip', '.tar', '.gz', '.tgz'])
+const SKIPPED_SCAN_DIRECTORIES = new Set([
+  '.git',
+  '.next',
+  '.turbo',
+  '.vite',
+  'build',
+  'coverage',
+  'dist',
+  'node_modules',
+  'out',
+])
 const MAX_TEXT_BYTES = 2 * 1024 * 1024
 const MAX_BINARY_BYTES = 64 * 1024 * 1024
+const MAX_ARTIFACTS = 500
+const MAX_SCAN_DEPTH = 8
 
 function normalizeRoot(root: string): string {
   return path.resolve(root)
@@ -36,6 +51,21 @@ export function assertArtifactPathAllowed(app: App, filePath: string): string {
   return resolved
 }
 
+function getArtifactScanRoots(app: App): string[] {
+  return getArtifactRoots(app)
+    .flatMap((root) => [path.join(root, '.doiy', 'runtime', 'artifacts')])
+    .map(normalizeRoot)
+    .filter((root, index, all) => all.indexOf(root) === index)
+}
+
+function assertArtifactPathDeletable(app: App, filePath: string): string {
+  const resolved = assertArtifactPathAllowed(app, filePath)
+  if (!getArtifactScanRoots(app).some((root) => isWithinRoot(resolved, root))) {
+    throw new Error('Only files inside artifact storage can be deleted from the artifact manager.')
+  }
+  return resolved
+}
+
 export function getArtifactKind(filePath: string): ArtifactFileKind {
   const ext = path.extname(filePath).toLowerCase()
   if (ext === '.pdf') return 'pdf'
@@ -43,6 +73,7 @@ export function getArtifactKind(filePath: string): ArtifactFileKind {
   if (ext === '.html' || ext === '.htm') return 'html'
   if (IMAGE_EXTENSIONS.has(ext)) return 'image'
   if (SPREADSHEET_EXTENSIONS.has(ext)) return 'spreadsheet'
+  if (PRESENTATION_EXTENSIONS.has(ext)) return 'presentation'
   if (TEXT_EXTENSIONS.has(ext)) return 'text'
   if (ARCHIVE_EXTENSIONS.has(ext)) return 'archive'
   return 'other'
@@ -80,6 +111,10 @@ export function getArtifactMimeType(filePath: string): string {
       return 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'
     case '.xls':
       return 'application/vnd.ms-excel'
+    case '.pptx':
+      return 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+    case '.ppt':
+      return 'application/vnd.ms-powerpoint'
     case '.zip':
       return 'application/zip'
     default:
@@ -107,6 +142,90 @@ export function toArtifactRef(filePath: string, options?: {
   }
 }
 
+function collectArtifactsFromRoot(root: string, artifacts: Map<string, ArtifactRef>): void {
+  if (!fs.existsSync(root)) return
+
+  const stack: Array<{ dir: string; depth: number }> = [{ dir: root, depth: 0 }]
+  while (stack.length > 0 && artifacts.size < MAX_ARTIFACTS) {
+    const current = stack.pop()
+    if (!current) continue
+
+    let entries: fs.Dirent[]
+    try {
+      entries = fs.readdirSync(current.dir, { withFileTypes: true })
+    } catch {
+      continue
+    }
+
+    for (const entry of entries) {
+      if (artifacts.size >= MAX_ARTIFACTS) break
+      const filePath = path.join(current.dir, entry.name)
+      if (entry.isDirectory()) {
+        if (current.depth >= MAX_SCAN_DEPTH || SKIPPED_SCAN_DIRECTORIES.has(entry.name)) continue
+        stack.push({ dir: filePath, depth: current.depth + 1 })
+        continue
+      }
+      if (!entry.isFile() || getArtifactKind(filePath) === 'other') continue
+
+      try {
+        const artifact = toArtifactRef(filePath)
+        artifacts.set(artifact.path, artifact)
+      } catch {
+        continue
+      }
+    }
+  }
+}
+
+function collectArtifactsFromChatHistory(app: App, artifacts: Map<string, ArtifactRef>): void {
+  const db = getDatabase()
+  const rows = db.prepare(`
+    SELECT parts_json
+    FROM chat_messages
+    WHERE role = 'assistant'
+    ORDER BY updated_at DESC
+    LIMIT 1000
+  `).all() as Array<{ parts_json: string }>
+
+  for (const row of rows) {
+    let parts: ChatMessagePart[]
+    try {
+      const parsed = JSON.parse(row.parts_json)
+      parts = Array.isArray(parsed) ? (parsed as ChatMessagePart[]) : []
+    } catch {
+      continue
+    }
+
+    for (const part of parts) {
+      if (part.type !== 'artifact') continue
+      try {
+        const resolved = assertArtifactPathAllowed(app, part.artifact.path)
+        if (!fs.existsSync(resolved)) continue
+        const artifact = toArtifactRef(resolved, {
+          sourceToolCallId: part.artifact.sourceToolCallId,
+          sourceToolName: part.artifact.sourceToolName,
+          title: part.artifact.title,
+        })
+        artifacts.set(artifact.path, artifact)
+      } catch {
+        continue
+      }
+    }
+  }
+}
+
+export function listArtifacts(app: App): ArtifactListResult {
+  const artifacts = new Map<string, ArtifactRef>()
+  collectArtifactsFromChatHistory(app, artifacts)
+  for (const root of getArtifactScanRoots(app)) {
+    collectArtifactsFromRoot(root, artifacts)
+  }
+
+  return {
+    artifacts: Array.from(artifacts.values()).sort((a, b) => b.updatedAt - a.updatedAt),
+  }
+}
+
 export function readArtifact(app: App, filePath: string): ArtifactReadResult {
   const resolved = assertArtifactPathAllowed(app, filePath)
   const stat = fs.statSync(resolved)
@@ -128,4 +247,14 @@ export function readArtifact(app: App, filePath: string): ArtifactReadResult {
           return buffer.buffer.slice(buffer.byteOffset, buffer.byteOffset + buffer.byteLength)
         })(),
   }
+}
+
+export function deleteArtifact(app: App, filePath: string): ArtifactDeleteResult {
+  const resolved = assertArtifactPathDeletable(app, filePath)
+  const stat = fs.statSync(resolved)
+  if (!stat.isFile()) throw new Error('Artifact path is not a file.')
+
+  const artifact = toArtifactRef(resolved)
+  fs.unlinkSync(resolved)
+  return { artifact }
 }

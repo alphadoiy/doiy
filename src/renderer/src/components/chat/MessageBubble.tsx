@@ -176,7 +176,7 @@ function formatArtifactSize(bytes: number): string {
 
 function ArtifactIcon({ kind }: { kind: ChatMessageArtifactPart['artifact']['kind'] }) {
   const props = { size: 15, strokeWidth: 1.8, className: 'shrink-0' }
-  if (kind === 'pdf' || kind === 'markdown' || kind === 'text') return <FileText {...props} />
+  if (kind === 'pdf' || kind === 'markdown' || kind === 'presentation' || kind === 'text') return <FileText {...props} />
   if (kind === 'image') return <ImageIcon {...props} />
   if (kind === 'spreadsheet') return <Table {...props} />
   if (kind === 'archive') return <Archive {...props} />

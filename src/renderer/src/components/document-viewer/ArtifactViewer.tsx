@@ -18,7 +18,7 @@ function formatBytes(bytes: number): string {
 
 function ArtifactIcon({ kind }: { kind: ArtifactRef['kind'] }) {
   const props = { size: 16, strokeWidth: 1.8, className: 'shrink-0 text-[var(--on-surface-variant)]' }
-  if (kind === 'pdf' || kind === 'markdown' || kind === 'text') return <FileText {...props} />
+  if (kind === 'pdf' || kind === 'markdown' || kind === 'presentation' || kind === 'text') return <FileText {...props} />
   if (kind === 'html') return <Code {...props} />
   if (kind === 'image') return <ImageIcon {...props} />
   if (kind === 'spreadsheet') return <Table {...props} />

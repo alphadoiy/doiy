@@ -28,6 +28,7 @@ import type { DoiyActivatedSkillContext, DoiyAgentState } from '../agent/runtime
 import { getNote } from '../notes/NoteService'
 import { buildSkillContextPrompt } from '../skills'
 import { classifyChatStreamError } from './streamErrorPolicy'
+import { ChatDebugLogService } from './ChatDebugLogService'
 
 export type EmitChatStreamEvent = (event: ChatStreamEvent) => void
 
@@ -50,6 +51,7 @@ type ActiveChatStream = {
   paused?: boolean
   clientViewId?: string
   pendingApproval?: PendingChatApproval
+  debugLogPath?: string
 }
 
 type PendingChatApproval = {
@@ -553,6 +555,7 @@ function toCitationPart(citation: AgentCitation): Extract<ChatMessagePart, { typ
 export class ChatStreamService {
   private readonly sessionService = new ChatSessionService()
   private readonly messageService = new ChatMessageService()
+  private readonly debugLogService = new ChatDebugLogService()
   private readonly activeStreams = new Map<string, ActiveChatStream>()
   private readonly logger = getLogger('chat.stream')
 
@@ -587,6 +590,7 @@ export class ChatStreamService {
     }
 
     this.emitEvent(event)
+    this.debugLogService.appendEvent(active.debugLogPath, event)
   }
 
   private ensureSession(sessionId?: string): ChatSession {
@@ -644,6 +648,19 @@ export class ChatStreamService {
     const nextParts = appendArtifactParts(message.parts, artifacts)
     if (nextParts === message.parts) return
     this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
+    this.debugLogService.append(active.debugLogPath, {
+      type: 'message.artifacts.appended',
+      timestamp: Date.now(),
+      streamId: active.streamId,
+      sessionId: active.sessionId,
+      messageId: active.messageId,
+      data: {
+        artifacts,
+        partCountBefore: message.parts.length,
+        partCountAfter: nextParts.length,
+        parts: nextParts,
+      },
+    })
   }
 
   private emitApproval(active: ActiveChatStream, approval: ChatToolApproval, inputPreview?: string): void {
@@ -781,6 +798,7 @@ export class ChatStreamService {
     session: ChatSession
     userMessage: ChatMessage
     assistantMessage: ChatMessage
+    debugLogPath?: string
   }> {
     const message = input.message.trim()
     if (!message) {
@@ -823,6 +841,15 @@ export class ChatStreamService {
       cancelled: false,
       clientViewId: input.clientViewId,
     }
+    active.debugLogPath = this.debugLogService.createStreamLog({
+      streamId,
+      sessionId: session.id,
+      messageId: assistantMessage.id,
+      userMessageId: userMessage.id,
+      model: requestedModel,
+      mode: input.mode ?? 'default',
+      selectedSkillSlugs: input.selectedSkills?.map((skill) => skill.slug) ?? [],
+    })
 
     this.activeStreams.set(streamId, active)
     this.logger.info({
@@ -835,6 +862,7 @@ export class ChatStreamService {
       thinkingEnabled: input.thinkingEnabled === true,
       messageLength: message.length,
       clientViewId: input.clientViewId,
+      debugLogPath: active.debugLogPath,
     }, 'stream started')
 
     this.emit(active, 'chat.stream.started', 'start', {
@@ -858,6 +886,7 @@ export class ChatStreamService {
       session,
       userMessage,
       assistantMessage,
+      debugLogPath: active.debugLogPath,
     }
   }
 
@@ -922,6 +951,22 @@ export class ChatStreamService {
       const runId = `chat:${active.streamId}`
 
       const pipeline = resolvePipeline(mode)
+      this.debugLogService.append(active.debugLogPath, {
+        type: 'model.request',
+        timestamp: Date.now(),
+        streamId: active.streamId,
+        sessionId,
+        messageId: active.messageId,
+        data: {
+          model: modelId,
+          mode,
+          wikiWriteback,
+          thinkingEnabled: options?.thinkingEnabled === true,
+          skillPromptLength: options?.systemPromptAppend?.length ?? 0,
+          contextMessages: toLoggableModelMessages(contextMessages),
+          initialActivatedSkills: options?.initialActivatedSkills,
+        },
+      })
       const result = await pipeline.execute({
         question,
         contextMessages,
@@ -935,11 +980,32 @@ export class ChatStreamService {
         abortSignal: active.controller.signal,
         onEvent: (event) => {
           if (active.cancelled) return
+          this.debugLogService.append(active.debugLogPath, {
+            type: 'agent.event.raw',
+            timestamp: Date.now(),
+            streamId: active.streamId,
+            sessionId,
+            messageId: active.messageId,
+            data: event,
+          })
           if (event.kind === 'agent.query.delta') {
             const delta = String(event.payload.delta ?? '')
             if (!delta) return
             const partType = event.payload.partType === 'thinking' ? 'thinking' : 'text'
             this.messageService.appendTextDelta(active.messageId, delta, partType)
+            const currentMessage = this.messageService.getMessage(active.messageId)
+            this.debugLogService.append(active.debugLogPath, {
+              type: 'message.delta.appended',
+              timestamp: Date.now(),
+              streamId: active.streamId,
+              sessionId,
+              messageId: active.messageId,
+              data: {
+                partType,
+                delta,
+                partCount: currentMessage?.parts.length ?? 0,
+              },
+            })
             this.emit(active, 'chat.stream.delta', 'update', {
               partType,
               delta,

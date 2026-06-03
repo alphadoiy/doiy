@@ -30,6 +30,7 @@ const SIDEBAR_LABELS: Record<SidebarItemId, string> = {
   knowledge: "知识库",
   notes: "笔记",
   chat: "对话",
+  artifacts: "产物",
   skills: "Skills",
   settings: "设置",
 };

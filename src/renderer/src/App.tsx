@@ -1,5 +1,5 @@
 import { motion } from "framer-motion";
-import { Activity, Blocks, Home, Library, MessageSquare, NotebookPen, Plus, Settings2, X } from "lucide-react";
+import { Activity, Blocks, FileStack, Home, Library, MessageSquare, NotebookPen, Plus, Settings2, X } from "lucide-react";
 import { useCallback, useEffect, useMemo } from "react";
 import * as Tooltip from "@radix-ui/react-tooltip";
 
@@ -8,6 +8,7 @@ import KnowledgePage from "./components/knowledge/KnowledgePage";
 import NotesPage from "./components/notes/NotesPage";
 import SettingsPage from './components/settings/SettingsPage'
 import ChatPage from './components/chat/ChatPage'
+import ArtifactsPage from './components/artifacts/ArtifactsPage'
 import SkillsPage from './components/skills/SkillsPage'
 import MarkdownPreviewPage from './components/wiki/MarkdownPreviewPage'
 import { ArtifactViewer, DocumentViewer, WebViewer } from "./components/document-viewer";
@@ -50,6 +51,7 @@ const primarySidebarItems: SidebarItem[] = [
   { id: "knowledge", label: "知识库", icon: Library },
   { id: "notes", label: "笔记", icon: NotebookPen },
   { id: "chat", label: "对话", icon: MessageSquare },
+  { id: "artifacts", label: "产物", icon: FileStack },
   { id: "skills", label: "Skills", icon: Blocks },
 ];
 
@@ -382,6 +384,8 @@ export default function App() {
                 <NotesPage />
               ) : activeSidebarItem === 'chat' ? (
                 <ChatPage />
+              ) : activeSidebarItem === 'artifacts' ? (
+                <ArtifactsPage />
               ) : activeSidebarItem === 'skills' ? (
                 <SkillsPage />
               ) : activeSidebarItem === 'settings' ? (
