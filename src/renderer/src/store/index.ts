@@ -28,30 +28,20 @@ export {
   useKnowledgeQueryStore,
   selectKnowledgeQueryMessages,
   selectKnowledgeQueryPanelExpanded,
-  selectKnowledgeQueryIsStreaming,
   selectKnowledgeQueryError,
 } from "./useKnowledgeQueryStore";
 
 export {
   useAgentStore,
-  selectActiveAgentRuntimes,
-  selectAgentRuntimeActiveToolCalls,
-  selectAgentRuntimeByJobId,
-  selectAgentRuntimeSnapshots,
-  selectAgentRuntimeWaitingForApproval,
-  selectHasRunningAgentRuntime,
   selectPrimaryActiveAgentRuntime,
   selectPrimaryActiveAgentRuntimeIndicator,
-  selectRecentAgentRuntimes,
 } from "./useAgentStore";
 export type { AgentRuntimeIndicatorState } from "./useAgentStore";
 
 export {
   useDocumentViewerStore,
-  selectCurrentDocId,
   selectDocument,
   selectContent,
-  selectMimeType,
   selectIsLoading as selectViewerIsLoading,
   selectError as selectViewerError,
   selectSelection,
@@ -67,10 +57,6 @@ export type {
 
 export {
   useNotesStore,
-  selectCurrentNote,
-  selectNotesList,
-  selectIsLoading as selectNotesIsLoading,
-  selectNotesError,
   selectHasUnsavedChanges,
 } from "./useNotesStore";
 
@@ -132,8 +118,6 @@ export {
 export {
   useAnnotationsStore,
   selectThreadsForCurrentNote,
-  selectActiveAnnotation,
-  selectAnnotationError,
 } from './useAnnotationsStore'
 
 export {
@@ -147,13 +131,3 @@ export {
   selectAiEditPlanSteps,
 } from './useAiEditStore'
 export type { AiSuggestion } from './useAiEditStore'
-
-export {
-  useRuntimeStore,
-  selectRuntimeList,
-  selectRuntimeLoading,
-  selectRuntimeProvisioning,
-  selectRuntimeError,
-  selectRuntimeProvisionError,
-  selectRuntimeUpdatedAt,
-} from './useRuntimeStore'

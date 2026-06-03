@@ -2,8 +2,7 @@
  * Agent Worker — runs inside an Electron utilityProcess.
  *
  * Receives query execution requests from main, runs the pi-agent-core Agent
- * with all tools, and streams events back. DB access is proxied through
- * the DatabaseProxy / DatabaseBridge layer.
+ * with all tools, and streams events back.
  */
 
 import fs from 'node:fs'
@@ -15,12 +14,10 @@ import type {
   AgentWorkerRequest,
   AgentWorkerResponse,
   AgentWorkerQueryParams,
-  DbProxyResponse,
 } from '@/shared/worker-protocol'
 import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
 import { resolveModelFromSettings } from '@/shared/model/resolveModel'
 import { stringifyPreview } from '@/shared/textPreview'
-import { initDatabaseProxy, handleDbResponse } from '../services/database/DatabaseProxy'
 import { buildAgentTools } from '../services/agent/tools'
 
 type AgentQueryStreamEvent = {
@@ -32,7 +29,7 @@ type AgentQueryStreamEvent = {
 
 const activeAbortControllers = new Map<string, AbortController>()
 
-let workerConfig: { dbPath: string; userDataPath: string; cwd: string; providerToken?: string } | null = null
+let workerConfig: { userDataPath: string; cwd: string; providerToken?: string } | null = null
 
 function extractAssistantErrorMessage(message: unknown): string | null {
   if (!message || typeof message !== 'object') return null
@@ -246,17 +243,11 @@ function handleMessage(message: unknown): void {
   if (!message || typeof message !== 'object') return
   const msg = message as Record<string, unknown>
 
-  if (msg.type === 'db-response') {
-    handleDbResponse(msg as unknown as DbProxyResponse)
-    return
-  }
-
   const request = msg as unknown as AgentWorkerRequest
 
   switch (request.type) {
     case 'init':
       workerConfig = {
-        dbPath: request.dbPath,
         userDataPath: request.userDataPath,
         cwd: request.cwd,
         providerToken: request.providerToken ?? undefined,
@@ -279,5 +270,4 @@ function handleMessage(message: unknown): void {
   }
 }
 
-initDatabaseProxy((msg) => process.parentPort.postMessage(msg))
 process.parentPort.on('message', (event) => handleMessage(event.data))

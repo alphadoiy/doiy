@@ -1,6 +1,6 @@
 import { Type } from '@earendil-works/pi-ai'
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
-import { sanitizeWikiSlug, writeWikiPage } from '../../wiki'
+import { sanitizeWikiSlug, writeWikiPage } from '../../wiki/WikiStorageService'
 
 type WikiWriteDetails = {
   slug: string

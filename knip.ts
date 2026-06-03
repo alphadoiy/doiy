@@ -12,7 +12,11 @@ const config: KnipConfig = {
     'evals/**/*.ts',
   ],
   ignore: [],
-  ignoreDependencies: [],
+  ignoreDependencies: [
+    // Tailwind v4 is loaded from CSS with `@import "tailwindcss"`, which Knip
+    // does not count as a package edge.
+    'tailwindcss',
+  ],
   ignoreExportsUsedInFile: true,
   project: [
     'electron.vite.config.ts',

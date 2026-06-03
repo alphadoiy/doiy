@@ -1,7 +1,8 @@
 import type { App } from 'electron'
 import type { ChatPipelineMode } from '@/shared/ipc'
 import { loadChatModelSettings } from '../preferences/PreferenceService'
-import { resolvePipeline, type AgentQueryStreamEvent, type ChatModelMessage } from '../chat/pipelines'
+import { resolvePipeline } from '../chat/pipelines/PipelineRegistry'
+import type { AgentQueryStreamEvent, ChatModelMessage } from '../chat/pipelines/types'
 import type { AgentQueryResult } from './types'
 import type { DoiyAgentEvent, DoiyAgentState, DoiyApprovalRequest } from './runtime'
 

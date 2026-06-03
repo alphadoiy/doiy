@@ -2,8 +2,6 @@ import pino from 'pino'
 
 type LogData = Record<string, unknown>
 
-export type LogLevel = 'debug' | 'info' | 'warn' | 'error' | 'silent'
-
 interface Logger {
   debug: (data: LogData, msg: string) => void
   info: (data: LogData, msg: string) => void
@@ -20,10 +18,6 @@ const rootLogger = pino({
     asObject: true,
   },
 })
-
-export function setLogLevel(level: LogLevel): void {
-  rootLogger.level = level
-}
 
 export function getLogger(module: string): Logger {
   const scoped = rootLogger.child({ module })

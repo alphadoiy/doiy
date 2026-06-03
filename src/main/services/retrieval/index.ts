@@ -57,11 +57,6 @@ export function getHybridSearchService(): HybridSearchService {
   return hybridSearchService
 }
 
-export function getCitationBuilderService(): CitationBuilderService {
-  if (!citationBuilderService) throw new Error('Retrieval services not initialized')
-  return citationBuilderService
-}
-
 export async function computeDocumentContentVersion(documentId: string): Promise<string | null> {
   const document = getDocumentById(documentId)
   if (!document) return null

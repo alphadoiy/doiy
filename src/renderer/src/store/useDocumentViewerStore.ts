@@ -82,17 +82,11 @@ const initialState: DocumentViewerState = {
 
 // ── Selectors ─────────────────────────────────────────────────────────────────
 
-export const selectCurrentDocId = (s: DocumentViewerState): string | null =>
-  s.currentDocId;
-
 export const selectDocument = (s: DocumentViewerState): ViewerDocument | null =>
   s.document;
 
 export const selectContent = (s: DocumentViewerState): ArrayBuffer | string | null =>
   s.content;
-
-export const selectMimeType = (s: DocumentViewerState): string | null =>
-  s.mimeType;
 
 export const selectIsLoading = (s: DocumentViewerState): boolean =>
   s.isLoading;

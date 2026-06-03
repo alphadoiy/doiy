@@ -1,6 +1,6 @@
 import { Type } from '@earendil-works/pi-ai'
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
-import { readWikiPage } from '../../wiki'
+import { readWikiPage } from '../../wiki/WikiStorageService'
 
 type WikiReadDetails =
   | { found: false; slug: string }

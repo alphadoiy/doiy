@@ -246,11 +246,6 @@ export type DocumentWikiStatus = {
 }
 
 export type DocumentWikiStatusResult = { status: DocumentWikiStatus | null }
-export type DocumentWikiStatusChangedPayload = {
-  documentId: string
-  folderId: string | null
-  status: DocumentWikiStatus
-}
 export type DocumentPipelineThumbnailStatus = {
   status: 'pending' | 'generating' | 'ready' | 'failed'
   path: string | null
@@ -503,12 +498,6 @@ export type DocumentIndexStatus = {
 }
 
 export type DocumentIndexStatusResult = { status: DocumentIndexStatus | null }
-export type DocumentIndexStatusChangedPayload = {
-  documentId: string
-  folderId: string | null
-  status: DocumentIndexStatus
-}
-
 export type AgentTaskType =
   | 'query'
   | 'ingest'
@@ -611,8 +600,6 @@ export type CancelAgentJobResult = { success: boolean; jobId: string }
 export type AgentQueryResponseResult = { result: AgentQueryResult }
 
 export type AgentStreamLifecycleStage = 'start' | 'update' | 'complete'
-
-export type AgentStreamStatus = 'initializing' | 'streaming' | 'completed' | 'failed' | 'cancelled'
 
 export type StartAgentQueryStreamInput = {
   question: string

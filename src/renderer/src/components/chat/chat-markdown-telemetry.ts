@@ -1,7 +1,3 @@
-export type ChatMarkdownMeasureName =
-  | 'chat.markdown.runtime'
-  | 'chat.markdown.parser'
-
 export type ChatMarkdownRenderScope = 'message' | 'open' | 'final' | 'finalInStream'
 
 export type ChatMarkdownRenderMetric = {

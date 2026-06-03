@@ -309,10 +309,6 @@ export const useNotesStore = create<NotesState & NotesActions>((set, get) => ({
   },
 }))
 
-export const selectCurrentNote = (s: NotesState & NotesActions) => s.currentNote
-export const selectNotesList = (s: NotesState & NotesActions) => s.notes
-export const selectIsLoading = (s: NotesState & NotesActions) => s.isLoading
-export const selectNotesError = (s: NotesState & NotesActions) => s.error
 export const selectHasUnsavedChanges = (s: NotesState & NotesActions) => {
   if (!s.currentNote) return false
   if (!s.persistedNote) return true

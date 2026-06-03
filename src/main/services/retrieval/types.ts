@@ -26,19 +26,6 @@ export type ChunkRecord = RetrievalChunk & {
   updatedAt: number
 }
 
-export type EmbeddingRecord = {
-  chunkId: string
-  modelName: string
-  dimensions: number
-  vector: number[]
-  createdAt: number
-}
-
-export type SearchScope = {
-  mode: 'global' | 'focused'
-  contextDocumentIds?: string[]
-}
-
 export type SearchResult = {
   chunks: RetrievalChunk[]
   citations: Array<{

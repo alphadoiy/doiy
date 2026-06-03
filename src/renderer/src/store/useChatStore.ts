@@ -945,7 +945,5 @@ export const selectChatMessageById = (sessionId: string | null, messageId: strin
 export const selectIsChatMessageStreaming = (messageId: string) => (s: ChatState & ChatActions) =>
   Boolean(s.streamingMessageIds[messageId])
 export const selectChatIsSending = (s: ChatState & ChatActions) => s.isSending
-export const selectChatError = (s: ChatState & ChatActions) => s.error
-export const selectChatModel = (s: ChatState & ChatActions) => s.model
 export const selectChatPipelineMode = (s: ChatState & ChatActions) => s.pipelineMode
 export const selectWikiWritebackEnabled = (s: ChatState & ChatActions) => s.wikiWritebackEnabled

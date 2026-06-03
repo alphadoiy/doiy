@@ -10,7 +10,6 @@ import { NodeRuntimeProvider } from './providers/NodeRuntimeProvider'
 import { PythonRuntimeProvider } from './providers/PythonRuntimeProvider'
 import { PythonSandboxService } from './PythonSandboxService'
 import { resolveScriptPath } from './paths'
-import { registerRuntimeSandboxReadRoot } from './sandbox'
 import type { RuntimeProvisionResult, RuntimeStatusChangedPayload } from './types'
 
 const logger = getLogger('runtime')
@@ -61,8 +60,6 @@ export async function initRuntimeServices(app: App): Promise<void> {
   const runtimeStateRoot = isDev
     ? path.join(app.getAppPath(), '.doiy', 'runtime')
     : path.join(app.getPath('userData'), 'runtime')
-  registerRuntimeSandboxReadRoot(runtimeResourcesRoot)
-  registerRuntimeSandboxReadRoot(runtimeStateRoot)
   const bundledPython = new BundledPythonManager(runtimeResourcesRoot, app.getPath('userData'))
   const defaultVenvRoot = isDev
     ? path.join(runtimeStateRoot, 'venvs')

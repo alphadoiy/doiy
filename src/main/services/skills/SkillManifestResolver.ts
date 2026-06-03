@@ -378,12 +378,6 @@ export function resolveSkillRuntimeManifest(slug: string, skillDir: string): Ski
   return manifest
 }
 
-export function writeResolvedSkillRuntimeManifest(slug: string, skillDir: string): SkillResolvedRuntimeManifest {
-  const manifest = resolveSkillRuntimeManifest(slug, skillDir)
-  fs.writeFileSync(path.join(skillDir, RESOLVED_MANIFEST_FILE), `${JSON.stringify(manifest, null, 2)}\n`, 'utf8')
-  return manifest
-}
-
 export function readResolvedSkillRuntimeManifest(skillDir: string): SkillResolvedRuntimeManifest | undefined {
   const manifestPath = path.join(skillDir, RESOLVED_MANIFEST_FILE)
   if (!fs.existsSync(manifestPath)) return undefined

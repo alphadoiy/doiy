@@ -1,7 +1,6 @@
 import { create } from 'zustand'
 import type {
   AddAnnotationCommentInput,
-  Annotation,
   AnnotationThread,
   AnchorPayloadV1,
   CreateAnnotationFromSelectionInput,
@@ -314,20 +313,3 @@ export const useAnnotationsStore = create<AnnotationsState & AnnotationsActions>
 
 export const selectThreadsForCurrentNote = (noteId: string | null) => (state: AnnotationsState & AnnotationsActions) =>
   noteId ? state.threadsByNoteId[noteId] ?? EMPTY_THREADS : EMPTY_THREADS
-
-export const selectActiveAnnotation = (state: AnnotationsState & AnnotationsActions): Annotation | null => {
-  if (!state.activeAnnotationId) {
-    return null
-  }
-
-  for (const threads of Object.values(state.threadsByNoteId)) {
-    const match = threads.find((thread) => thread.annotation.id === state.activeAnnotationId)
-    if (match) {
-      return match.annotation
-    }
-  }
-
-  return null
-}
-
-export const selectAnnotationError = (state: AnnotationsState & AnnotationsActions) => state.error

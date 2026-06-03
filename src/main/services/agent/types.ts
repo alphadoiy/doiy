@@ -135,16 +135,3 @@ export interface WikiCleanupJobPayload {
   sourceRunId?: string
   modelId?: string
 }
-
-export interface AgentJobResult {
-  job: AgentJob
-}
-
-export interface AgentJobListResult {
-  jobs: AgentJob[]
-}
-
-export interface CancelAgentJobResult {
-  success: boolean
-  jobId: string
-}

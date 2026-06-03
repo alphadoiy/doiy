@@ -36,15 +36,6 @@ const MAX_LOG_LINES_PER_JOB = 100;
 let cleanupStatus: (() => void) | null = null;
 let cleanupLog: (() => void) | null = null;
 let cleanupRuntimeStatus: (() => void) | null = null;
-const EMPTY_RUNTIME_LIST: AgentRuntimeStatusSnapshot[] = [];
-const EMPTY_TOOL_CALLS: AgentRuntimeStatusSnapshot["activeToolCalls"] = {};
-const EMPTY_TOOL_CALL_LIST: AgentRuntimeStatusSnapshot["activeToolCalls"][string][] = [];
-
-type RuntimeListCache = {
-  ids: string[];
-  snapshotsById: Record<string, AgentRuntimeStatusSnapshot>;
-  result: AgentRuntimeStatusSnapshot[];
-};
 
 export type AgentRuntimeIndicatorState = {
   activeToolCount: number;
@@ -56,10 +47,7 @@ export type AgentRuntimeIndicatorState = {
   stepCount: number;
 };
 
-let activeRuntimeListCache: RuntimeListCache | null = null;
-let recentRuntimeListCache: RuntimeListCache | null = null;
 let primaryRuntimeIndicatorCache: AgentRuntimeIndicatorState | null = null;
-const toolCallListCache = new WeakMap<AgentRuntimeStatusSnapshot["activeToolCalls"], AgentRuntimeStatusSnapshot["activeToolCalls"][string][]>();
 
 function upsertJob(jobs: AgentJob[], next: AgentJob): AgentJob[] {
   const idx = jobs.findIndex((job) => job.id === next.id);
@@ -84,31 +72,6 @@ function sortRuntimeIds(ids: string[], snapshotsById: Record<string, AgentRuntim
   return uniqueIds(ids)
     .filter((id) => snapshotsById[id])
     .sort((a, b) => snapshotsById[b].updatedAt - snapshotsById[a].updatedAt);
-}
-
-function selectRuntimeList(
-  ids: string[],
-  snapshotsById: Record<string, AgentRuntimeStatusSnapshot>,
-  cache: RuntimeListCache | null,
-  setCache: (next: RuntimeListCache) => void,
-): AgentRuntimeStatusSnapshot[] {
-  if (ids.length === 0) return EMPTY_RUNTIME_LIST;
-  if (cache?.ids === ids && cache.snapshotsById === snapshotsById) return cache.result;
-
-  const result = ids.map((id) => snapshotsById[id]).filter((snapshot): snapshot is AgentRuntimeStatusSnapshot => Boolean(snapshot));
-  const next = { ids, snapshotsById, result };
-  setCache(next);
-  return result;
-}
-
-function selectToolCallList(toolCalls: AgentRuntimeStatusSnapshot["activeToolCalls"]): AgentRuntimeStatusSnapshot["activeToolCalls"][string][] {
-  if (toolCalls === EMPTY_TOOL_CALLS) return EMPTY_TOOL_CALL_LIST;
-  const cached = toolCallListCache.get(toolCalls);
-  if (cached) return cached;
-
-  const result = Object.values(toolCalls);
-  toolCallListCache.set(toolCalls, result);
-  return result;
 }
 
 function countActiveToolCalls(toolCalls: AgentRuntimeStatusSnapshot["activeToolCalls"]): number {
@@ -310,7 +273,6 @@ export const useAgentStore = create<AgentState & AgentActions>((set, get) => ({
   },
 }));
 
-export const selectAgentRuntimeSnapshots = (s: AgentState & AgentActions) => s.runtimeSnapshotsById;
 export const selectPrimaryActiveAgentRuntime = (s: AgentState & AgentActions) => {
   const id = s.activeRuntimeIds[0];
   return id ? s.runtimeSnapshotsById[id] ?? null : null;
@@ -346,18 +308,3 @@ export const selectPrimaryActiveAgentRuntimeIndicator = (s: AgentState & AgentAc
   primaryRuntimeIndicatorCache = next;
   return next;
 };
-export const selectActiveAgentRuntimes = (s: AgentState & AgentActions) =>
-  selectRuntimeList(s.activeRuntimeIds, s.runtimeSnapshotsById, activeRuntimeListCache, (next) => {
-    activeRuntimeListCache = next;
-  });
-export const selectRecentAgentRuntimes = (s: AgentState & AgentActions) =>
-  selectRuntimeList(s.recentRuntimeIds, s.runtimeSnapshotsById, recentRuntimeListCache, (next) => {
-    recentRuntimeListCache = next;
-  });
-export const selectHasRunningAgentRuntime = (s: AgentState & AgentActions) => s.activeRuntimeIds.length > 0;
-export const selectAgentRuntimeByJobId = (jobId: string) => (s: AgentState & AgentActions) =>
-  Object.values(s.runtimeSnapshotsById).find((snapshot) => snapshot.jobId === jobId) ?? null;
-export const selectAgentRuntimeActiveToolCalls = (operationId: string) => (s: AgentState & AgentActions) =>
-  selectToolCallList(s.runtimeSnapshotsById[operationId]?.activeToolCalls ?? EMPTY_TOOL_CALLS);
-export const selectAgentRuntimeWaitingForApproval = (s: AgentState & AgentActions) =>
-  Object.values(s.runtimeSnapshotsById).find((snapshot) => snapshot.status === "waiting_for_approval") ?? null;

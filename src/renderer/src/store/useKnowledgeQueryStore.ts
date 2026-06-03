@@ -346,5 +346,4 @@ export const useKnowledgeQueryStore = create<KnowledgeQueryState & KnowledgeQuer
 
 export const selectKnowledgeQueryMessages = (s: KnowledgeQueryState & KnowledgeQueryActions) => s.messages;
 export const selectKnowledgeQueryPanelExpanded = (s: KnowledgeQueryState & KnowledgeQueryActions) => s.panelExpanded;
-export const selectKnowledgeQueryIsStreaming = (s: KnowledgeQueryState & KnowledgeQueryActions) => s.isStreaming;
 export const selectKnowledgeQueryError = (s: KnowledgeQueryState & KnowledgeQueryActions) => s.error;

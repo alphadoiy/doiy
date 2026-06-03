@@ -52,13 +52,6 @@ export function detectFileType(filename: string): SupportedFileType | null {
 }
 
 /**
- * Check if a file type is supported.
- */
-export function isSupportedFile(filename: string): boolean {
-  return detectFileType(filename) !== null
-}
-
-/**
  * Generate a unique storage filename.
  */
 export function generateStorageName(fileType: SupportedFileType): string {
@@ -125,11 +118,4 @@ export function deleteFileFromStorage(storagePath: string): boolean {
  */
 export function getFullFilePath(storagePath: string): string {
   return path.join(getFilesPath(), storagePath)
-}
-
-/**
- * Check if a file exists in storage.
- */
-export function fileExistsInStorage(storagePath: string): boolean {
-  return fs.existsSync(getFullFilePath(storagePath))
 }
