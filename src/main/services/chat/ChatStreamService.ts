@@ -29,6 +29,12 @@ import { getNote } from '../notes/NoteService'
 import { buildSkillContextPrompt } from '../skills'
 import { classifyChatStreamError } from './streamErrorPolicy'
 import { ChatDebugLogService } from './ChatDebugLogService'
+import {
+  failIncompleteToolParts,
+  isIncompleteToolPart,
+  lastNonEmptyMessagePart,
+  shouldSuppressBoundaryTextDelta,
+} from './chatStreamIntegrityPolicy'
 
 export type EmitChatStreamEvent = (event: ChatStreamEvent) => void
 
@@ -992,6 +998,23 @@ export class ChatStreamService {
             const delta = String(event.payload.delta ?? '')
             if (!delta) return
             const partType = event.payload.partType === 'thinking' ? 'thinking' : 'text'
+            const beforeMessage = this.messageService.getMessage(active.messageId)
+            if (beforeMessage && shouldSuppressBoundaryTextDelta(beforeMessage.parts, delta, partType)) {
+              this.debugLogService.append(active.debugLogPath, {
+                type: 'message.delta.suppressed',
+                timestamp: Date.now(),
+                streamId: active.streamId,
+                sessionId,
+                messageId: active.messageId,
+                data: {
+                  partType,
+                  delta,
+                  reason: 'transient-boundary-text',
+                  previousPartType: lastNonEmptyMessagePart(beforeMessage.parts)?.type,
+                },
+              })
+              return
+            }
             this.messageService.appendTextDelta(active.messageId, delta, partType)
             const currentMessage = this.messageService.getMessage(active.messageId)
             this.debugLogService.append(active.debugLogPath, {
@@ -1125,6 +1148,42 @@ export class ChatStreamService {
           const citationParts = result.citations.slice(0, 8).map(toCitationPart)
           this.messageService.updateMessageParts(active.messageId, [...nonCitationParts, ...citationParts], 'streaming')
         }
+      }
+
+      const messageBeforeDone = this.messageService.getMessage(active.messageId)
+      const incompleteTools = (messageBeforeDone?.parts ?? []).filter(isIncompleteToolPart)
+      if (messageBeforeDone && incompleteTools.length > 0) {
+        const toolNames = incompleteTools.map((tool) => tool.toolName).join(', ')
+        const errorText = `模型在工具调用完成前停止，未完成的工具：${toolNames}。请重试，或换用工具调用更稳定的模型。`
+        const failedParts = failIncompleteToolParts(messageBeforeDone.parts, errorText, buildToolCallDisplay)
+        this.messageService.updateMessageParts(active.messageId, failedParts, 'streaming')
+        const errorMessage = this.messageService.markError(active.messageId, 'INCOMPLETE_TOOL_CALL', errorText)
+        this.debugLogService.append(active.debugLogPath, {
+          type: 'stream.incomplete_tools_guard',
+          timestamp: Date.now(),
+          streamId: active.streamId,
+          sessionId,
+          messageId: active.messageId,
+          data: {
+            incompleteTools: incompleteTools.map((tool) => ({
+              toolCallId: tool.toolCallId,
+              toolName: tool.toolName,
+              status: tool.status,
+            })),
+            errorText,
+          },
+        })
+        if (errorMessage) {
+          this.sessionService.touchSession(sessionId)
+          this.emit(active, 'chat.stream.error', 'complete', {
+            message: errorMessage,
+            error: {
+              code: 'INCOMPLETE_TOOL_CALL',
+              message: errorText,
+            },
+          })
+        }
+        return
       }
 
       const finalMessage = this.messageService.markDone(active.messageId)
