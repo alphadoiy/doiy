@@ -16,7 +16,7 @@ export class WikiPipeline implements ChatPipeline {
       thinkingEnabled: ctx.thinkingEnabled,
       writebackEnabled: ctx.wikiWriteback,
       abortSignal: ctx.abortSignal,
-      onEvent: ctx.onEvent,
+      onEvent: ctx.onEvent ?? (() => {}),
     })
   }
 }

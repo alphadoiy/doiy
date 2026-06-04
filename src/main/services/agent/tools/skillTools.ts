@@ -1,7 +1,7 @@
 import { Type } from '@earendil-works/pi-ai'
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import type { SkillDetail } from '@/shared/ipc'
-import { createSkill, getSkill, importSkillZip, listSkills, toggleSkill, updateSkill } from '../../skills'
+import { buildSkillInvocationPrompt, createSkill, findSkillByReference, getSkill, importSkillZip, listSkills, toggleSkill, updateSkill } from '../../skills'
 import { downloadResource, resolveGithubSkillDownloadSource, resolveWorkspacePath } from '../../resources/ResourceService'
 
 function summarizeSkill(skill: SkillDetail): Record<string, unknown> {
@@ -38,7 +38,7 @@ function summarizeSkill(skill: SkillDetail): Record<string, unknown> {
     files: skill.files.slice(0, 200),
     fileCount: skill.files.length,
     truncatedFiles: skill.files.length > 200,
-    guidance: 'Use normal read/glob tools for support files. Run any bundled scripts with shell according to SKILL.md, README, package manifest, or script --help output.',
+    guidance: 'Use skill_use to load SKILL.md as task instructions when this skill matches the user request. Use normal read/glob tools for support files. Run bundled scripts with shell according to SKILL.md, README, package manifest, or script --help output.',
   }
 }
 
@@ -48,6 +48,34 @@ function getRequiredSkill(slugInput?: string): SkillDetail {
   const skill = getSkill(slug)
   if (!skill) throw new Error(`Skill not found: ${slug}`)
   return skill
+}
+
+export function createSkillUseTool(): AgentTool {
+  return {
+    name: 'skill_use',
+    label: '使用 Skill',
+    description: 'Invoke an installed workspace skill by slug or exact name. Loads its SKILL.md as task instructions so the next model turn can follow it before using read/glob/rg/shell. Use this before answering or running shell when the user selected, mentioned, or clearly matched a skill.',
+    parameters: Type.Object({
+      skill: Type.String({ description: 'Skill slug or exact display name.' }),
+      args: Type.Optional(Type.String({ description: 'Optional user arguments or task-specific instruction to pass into the skill.' })),
+    }),
+    executionMode: 'sequential',
+    execute: async (_toolCallId, rawParams): Promise<AgentToolResult<any>> => {
+      const params = rawParams as { skill?: string; args?: string }
+      const skill = findSkillByReference(params.skill)
+      const text = buildSkillInvocationPrompt(skill, params.args)
+      return {
+        content: [{ type: 'text', text }],
+        details: {
+          slug: skill.slug,
+          name: skill.name,
+          path: skill.path,
+          runtimeManifest: skill.runtimeManifest,
+          guidance: 'Continue the task using the loaded Skill instructions. Use shell/read/glob/rg as needed.',
+        },
+      }
+    },
+  }
 }
 
 export function createSkillListTool(): AgentTool {

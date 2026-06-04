@@ -7,6 +7,7 @@ import type {
   ChatMessagePart,
   ChatMessageErrorPart,
   ChatToolApproval,
+  PiAgentStreamEvent,
   RichInputDocument,
   RichInputSubmitPayload,
   SkillMention,
@@ -151,6 +152,7 @@ function hasVisibleParts(message: ChatMessage): boolean {
     if (part.type === 'text' || part.type === 'thinking') {
       return part.text.trim().length > 0
     }
+    if (part.type === 'pipeline') return false
     if (part.type === 'input_document') return false
     return true
   })
@@ -160,6 +162,55 @@ function hasTextContent(message: ChatMessage): boolean {
   return message.parts.some((part) =>
     (part.type === 'text' || part.type === 'thinking') && part.text.trim().length > 0,
   )
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null
+}
+
+function readPiTextDelta(event: PiAgentStreamEvent): {
+  partType: 'text' | 'thinking'
+  delta: string
+  fullText?: string
+} | null {
+  if (event.type !== 'message_update') return null
+  const streamEvent = asRecord(event.assistantMessageEvent)
+  if (!streamEvent) return null
+  const type = streamEvent?.type
+  if (type !== 'text_delta' && type !== 'thinking_delta') return null
+  const delta = typeof streamEvent.delta === 'string' ? streamEvent.delta : ''
+  if (!delta) return null
+  const fullText = typeof streamEvent.fullText === 'string' ? streamEvent.fullText : undefined
+  return {
+    delta,
+    fullText,
+    partType: type === 'thinking_delta' ? 'thinking' : 'text',
+  }
+}
+
+function formatPiValue(value: unknown): string | undefined {
+  if (value === undefined || value === null) return undefined
+  if (typeof value === 'string') return value
+  try {
+    return JSON.stringify(value)
+  } catch {
+    return String(value)
+  }
+}
+
+function readPiToolOutput(result: unknown): string | undefined {
+  const record = asRecord(result)
+  const content = Array.isArray(record?.content) ? record.content : []
+  const text = content
+    .map((item) => {
+      const part = asRecord(item)
+      return part?.type === 'text' && typeof part.text === 'string' ? part.text : ''
+    })
+    .filter(Boolean)
+    .join('\n')
+  return text || formatPiValue(result)
 }
 
 function mergeMessagePreservingProgress(list: ChatMessage[], incoming: ChatMessage): ChatMessage[] {
@@ -267,6 +318,29 @@ function upsertToolPart(
   return next
 }
 
+function updateApprovalStatusInMessages(
+  messages: ChatMessage[],
+  approval: ChatToolApproval,
+  status: ChatToolApproval['status'],
+  output?: string,
+): ChatMessage[] {
+  return messages.map((message) => ({
+    ...message,
+    parts: message.parts.map((part) => {
+      if (part.type !== 'tool' || part.toolCallId !== approval.toolCallId) return part
+      return {
+        ...part,
+        approval: {
+          ...(part.approval ?? approval),
+          status,
+        },
+        output: output ?? part.output,
+        status: status === 'rejected' ? 'done' : part.status,
+      }
+    }),
+  }))
+}
+
 function findInputDocumentPart(message: ChatMessage): RichInputDocument | null {
   const part = message.parts.find((item) => item.type === 'input_document')
   return part?.type === 'input_document' ? part.document : null
@@ -336,87 +410,98 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         }
       }
 
-      if (event.kind === 'chat.stream.delta') {
-        const e = event as ChatStreamEvent<'chat.stream.delta'>
-        const idx = messages.findIndex((item) => item.id === event.messageId)
-        const target = idx >= 0
-          ? messages[idx]
-          : makeStreamingAssistantMessage(event.sessionId, event.messageId, event.timestamp)
-        const updated: ChatMessage = {
-          ...target,
-          status: 'streaming',
-          parts: replaceLastTypedPart(target.parts, e.payload.partType, e.payload.fullText, e.payload.delta),
-          updatedAt: event.timestamp,
-        }
-        const nextMessages = idx >= 0 ? [...messages] : [...messages, updated]
-        if (idx >= 0) {
-          nextMessages[idx] = updated
+      if (event.kind === 'chat.pi.event') {
+        const e = event as ChatStreamEvent<'chat.pi.event'>
+        const piDelta = readPiTextDelta(e.payload.event)
+        if (piDelta) {
+          const idx = messages.findIndex((item) => item.id === event.messageId)
+          const target = idx >= 0
+            ? messages[idx]
+            : makeStreamingAssistantMessage(event.sessionId, event.messageId, event.timestamp)
+          const updated: ChatMessage = {
+            ...target,
+            status: 'streaming',
+            parts: replaceLastTypedPart(target.parts, piDelta.partType, piDelta.fullText, piDelta.delta),
+            updatedAt: event.timestamp,
+          }
+          const nextMessages = idx >= 0 ? [...messages] : [...messages, updated]
+          if (idx >= 0) {
+            nextMessages[idx] = updated
+          }
+
+          return {
+            messagesBySession: {
+              ...state.messagesBySession,
+              [event.sessionId]: nextMessages,
+            },
+            isSending: true,
+          }
         }
 
-        return {
-          messagesBySession: {
-            ...state.messagesBySession,
-            [event.sessionId]: nextMessages,
-          },
-          isSending: true,
-        }
-      }
+        if (e.payload.event.type === 'tool_execution_start' || e.payload.event.type === 'tool_execution_end') {
+          const piEvent = e.payload.event
+          const idx = messages.findIndex((item) => item.id === event.messageId)
+          const target = idx >= 0
+            ? messages[idx]
+            : makeStreamingAssistantMessage(event.sessionId, event.messageId, event.timestamp)
+          const updated: ChatMessage = {
+            ...target,
+            status: 'streaming',
+            parts: upsertToolPart(target.parts, {
+              toolCallId: piEvent.toolCallId,
+              toolName: piEvent.toolName,
+              status: piEvent.type === 'tool_execution_end'
+                ? (piEvent.isError ? 'error' : 'done')
+                : 'running',
+              input: piEvent.type === 'tool_execution_start' ? formatPiValue(piEvent.args) : undefined,
+              output: piEvent.type === 'tool_execution_end' ? readPiToolOutput(piEvent.result) : undefined,
+            }),
+            updatedAt: event.timestamp,
+          }
+          const nextMessages = idx >= 0 ? [...messages] : [...messages, updated]
+          if (idx >= 0) {
+            nextMessages[idx] = updated
+          }
 
-      if (event.kind === 'chat.stream.tool') {
-        const e = event as ChatStreamEvent<'chat.stream.tool'>
-        const idx = messages.findIndex((item) => item.id === event.messageId)
-        const target = idx >= 0
-          ? messages[idx]
-          : makeStreamingAssistantMessage(event.sessionId, event.messageId, event.timestamp)
-        const updated: ChatMessage = {
-          ...target,
-          status: 'streaming',
-          parts: upsertToolPart(target.parts, e.payload),
-          updatedAt: event.timestamp,
-        }
-        const nextMessages = idx >= 0 ? [...messages] : [...messages, updated]
-        if (idx >= 0) {
-          nextMessages[idx] = updated
-        }
-
-        return {
-          messagesBySession: {
-            ...state.messagesBySession,
-            [event.sessionId]: nextMessages,
-          },
-          isSending: true,
-        }
-      }
-
-      if (event.kind === 'chat.stream.approval') {
-        const e = event as ChatStreamEvent<'chat.stream.approval'>
-        const idx = messages.findIndex((item) => item.id === event.messageId)
-        const target = idx >= 0
-          ? messages[idx]
-          : makeStreamingAssistantMessage(event.sessionId, event.messageId, event.timestamp)
-        const updated: ChatMessage = {
-          ...target,
-          status: 'streaming',
-          parts: upsertToolPart(target.parts, {
-            approval: e.payload.approval,
-            input: e.payload.inputPreview,
-            status: e.payload.approval.status === 'rejected' ? 'done' : 'running',
-            toolCallId: e.payload.approval.toolCallId,
-            toolName: e.payload.approval.toolName,
-          }),
-          updatedAt: event.timestamp,
-        }
-        const nextMessages = idx >= 0 ? [...messages] : [...messages, updated]
-        if (idx >= 0) {
-          nextMessages[idx] = updated
+          return {
+            messagesBySession: {
+              ...state.messagesBySession,
+              [event.sessionId]: nextMessages,
+            },
+            isSending: true,
+          }
         }
 
-        return {
-          messagesBySession: {
-            ...state.messagesBySession,
-            [event.sessionId]: nextMessages,
-          },
-          isSending: true,
+        if (e.payload.event.type === 'tool_approval_required') {
+          const piEvent = e.payload.event
+          const idx = messages.findIndex((item) => item.id === event.messageId)
+          const target = idx >= 0
+            ? messages[idx]
+            : makeStreamingAssistantMessage(event.sessionId, event.messageId, event.timestamp)
+          const updated: ChatMessage = {
+            ...target,
+            status: 'streaming',
+            parts: upsertToolPart(target.parts, {
+              approval: piEvent.approval,
+              input: piEvent.inputPreview,
+              status: piEvent.approval.status === 'rejected' ? 'done' : 'running',
+              toolCallId: piEvent.approval.toolCallId,
+              toolName: piEvent.approval.toolName,
+            }),
+            updatedAt: event.timestamp,
+          }
+          const nextMessages = idx >= 0 ? [...messages] : [...messages, updated]
+          if (idx >= 0) {
+            nextMessages[idx] = updated
+          }
+
+          return {
+            messagesBySession: {
+              ...state.messagesBySession,
+              [event.sessionId]: nextMessages,
+            },
+            isSending: true,
+          }
         }
       }
 
@@ -794,6 +879,8 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         sessionId: result.data.session.id,
         streamId: result.data.streamId,
         model: get().model,
+        mode: get().pipelineMode,
+        debugLogPath: result.data.debugLogPath,
       }, 'chat.send.started')
     },
 
@@ -824,6 +911,17 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         logger.error({ error: getErrorMessage(result.error, '授权失败') }, 'chat.tool.approve.failed')
         return false
       }
+      if (result.data.success) {
+        const sessionId = get().activeStream?.sessionId
+        if (sessionId) {
+          set((state) => ({
+            messagesBySession: {
+              ...state.messagesBySession,
+              [sessionId]: updateApprovalStatusInMessages(state.messagesBySession[sessionId] ?? [], approval, 'approved'),
+            },
+          }))
+        }
+      }
       return result.data.success
     },
 
@@ -840,6 +938,22 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       if (!result.ok) {
         logger.error({ error: getErrorMessage(result.error, '拒绝失败') }, 'chat.tool.reject.failed')
         return false
+      }
+      if (result.data.success) {
+        const sessionId = get().activeStream?.sessionId
+        if (sessionId) {
+          set((state) => ({
+            messagesBySession: {
+              ...state.messagesBySession,
+              [sessionId]: updateApprovalStatusInMessages(
+                state.messagesBySession[sessionId] ?? [],
+                approval,
+                'rejected',
+                reason?.trim() || '已拒绝执行工具。',
+              ),
+            },
+          }))
+        }
       }
       return result.data.success
     },

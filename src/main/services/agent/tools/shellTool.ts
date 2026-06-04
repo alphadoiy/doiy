@@ -71,16 +71,27 @@ function appendOutput(current: string, chunk: Buffer): string {
 
 function buildShellResult(record: ShellProcessRecord, roots: string[], timedOut = false): Record<string, unknown> {
   const completed = record.status !== 'running' && record.status !== 'terminating'
+  const failed = completed && (record.status === 'failed' || record.status === 'terminated' || (record.exitCode ?? 0) !== 0)
   return {
     command: record.command,
     processId: record.id,
     pid: record.child.pid,
     status: record.status,
+    ok: completed ? !failed : undefined,
+    failed,
     timedOut,
     exitCode: record.exitCode,
     signal: record.signalCode,
     stdout: record.stdout,
     stderr: record.stderr,
+    errorSummary: failed
+      ? [
+          record.status === 'failed' ? 'process failed to start or crashed' : null,
+          record.status === 'terminated' ? `process terminated${record.signalCode ? ` by ${record.signalCode}` : ''}` : null,
+          (record.exitCode ?? 0) !== 0 ? `exit code ${record.exitCode}` : null,
+          record.stderr.trim() ? record.stderr.trim().split(/\r?\n/).slice(-4).join('\n') : null,
+        ].filter(Boolean).join('\n')
+      : undefined,
     artifacts: completed
       ? diffArtifacts(record.beforeArtifacts, scanArtifactCandidateRoots(record.cwd, roots), record.toolCallId)
       : [],

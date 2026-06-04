@@ -10,6 +10,7 @@ import type {
   AgentRuntimeStatusListResult,
   AgentStreamEventKind,
   AgentStreamEventPayloadMap,
+  PiAgentStreamEvent,
 } from '@/shared/ipc'
 import { appendLogLine, finishRun, markRunningRunsInterrupted, startRun } from './AgentRunLogger'
 import { AgentIdempotencyRepository } from './repository/AgentIdempotencyRepository'
@@ -17,7 +18,6 @@ import { AgentJobRepository } from './repository/AgentJobRepository'
 import { WikiCompilerService } from '../wiki/WikiCompilerService'
 import { getLogger } from '../logging/LoggerService'
 import { executePipelineQueryTask } from './queryTaskPipelineExecutor'
-import type { DoiyAgentEvent } from './runtime'
 import type {
   AgentJob,
   AgentQueryRequest,
@@ -268,7 +268,7 @@ export class AgentOrchestrator {
 
     try {
       const result = await this.queryEngine.execute(request, run.runId, {
-        onRuntimeEvent: (event) => this.runtimeStatusRegistry.handleEvent({
+        onPiEvent: (event) => this.runtimeStatusRegistry.handlePiEvent({
           jobId: run.jobId,
           operationId: run.runId,
           runId: run.runId,
@@ -374,7 +374,13 @@ export class AgentOrchestrator {
           payload: update.payload,
         })
       }, (event) => {
-        this.runtimeStatusRegistry.handleEvent({
+        this.emitQueryStreamUpdate({
+          jobId: job.id,
+          runId: run.runId,
+          kind: 'agent.query.pi.event',
+          payload: { event },
+        })
+        this.runtimeStatusRegistry.handlePiEvent({
           jobId: job.id,
           metadata: { traceId: job.traceId },
           operationId: run.runId,
@@ -446,7 +452,7 @@ export class AgentOrchestrator {
     traceId: string,
     abortSignal?: AbortSignal,
     onEvent?: (event: AgentEngineEvent) => void,
-    onRuntimeEvent?: (event: DoiyAgentEvent) => void,
+    onPiEvent?: (event: PiAgentStreamEvent) => void,
   ): Promise<Record<string, unknown>> {
     switch (taskType) {
       case 'query': {
@@ -456,7 +462,7 @@ export class AgentOrchestrator {
           runId,
           abortSignal,
           onEvent,
-          onRuntimeEvent,
+          onPiEvent,
         })
         if (pipelineResult) {
           return pipelineResult as unknown as Record<string, unknown>
@@ -472,7 +478,7 @@ export class AgentOrchestrator {
         const result = await this.queryEngine.execute(request, runId, {
           abortSignal,
           onEvent,
-          onRuntimeEvent,
+          onPiEvent,
         })
         return result as unknown as Record<string, unknown>
       }

@@ -9,12 +9,24 @@ interface RuntimeIdPayload {
   runtimeId: string
 }
 
+let pythonSandboxSubscribed = false
+
+function subscribePythonSandboxIfReady(): void {
+  if (pythonSandboxSubscribed) return
+  try {
+    getPythonSandboxService().subscribe((payload) => {
+      for (const win of BrowserWindow.getAllWindows()) {
+        win.webContents.send(IPC_CHANNELS.pythonSandboxChanged, payload)
+      }
+    })
+    pythonSandboxSubscribed = true
+  } catch {
+    // Runtime services are initialized in the background during startup.
+  }
+}
+
 export function registerRuntimeHandlers(ipcMain: IpcMain): void {
-  getPythonSandboxService().subscribe((payload) => {
-    for (const win of BrowserWindow.getAllWindows()) {
-      win.webContents.send(IPC_CHANNELS.pythonSandboxChanged, payload)
-    }
-  })
+  subscribePythonSandboxIfReady()
   ipcMain.handle(IPC_CHANNELS.runtimeGetStatus, async (_event) => {
     try {
       subscribeRuntimeStatusChanges(_event.sender)
@@ -70,6 +82,7 @@ export function registerRuntimeHandlers(ipcMain: IpcMain): void {
 
   ipcMain.handle(IPC_CHANNELS.pythonSandboxGet, async () => {
     try {
+      subscribePythonSandboxIfReady()
       return ok({ snapshot: await getPythonSandboxService().snapshot() })
     } catch (error) {
       return fail('PYTHON_SANDBOX_GET_FAILED', error instanceof Error ? error.message : 'Unknown error')
@@ -79,6 +92,7 @@ export function registerRuntimeHandlers(ipcMain: IpcMain): void {
   ipcMain.handle(IPC_CHANNELS.pythonSandboxPreviewInstall, async (_event, payload?: { packages?: string[]; allowNetwork?: boolean }) => {
     if (!payload?.packages?.length) return fail('INVALID_PAYLOAD', 'packages are required.')
     try {
+      subscribePythonSandboxIfReady()
       return ok({ preview: await getPythonSandboxService().previewInstall(payload.packages, payload.allowNetwork === true) })
     } catch (error) {
       return fail('PYTHON_SANDBOX_PREVIEW_FAILED', error instanceof Error ? error.message : 'Unknown error')
@@ -88,6 +102,7 @@ export function registerRuntimeHandlers(ipcMain: IpcMain): void {
   ipcMain.handle(IPC_CHANNELS.pythonSandboxMutate, async (_event, payload?: PythonSandboxMutationInput) => {
     if (!payload?.kind) return fail('INVALID_PAYLOAD', 'mutation kind is required.')
     try {
+      subscribePythonSandboxIfReady()
       return ok({ snapshot: await getPythonSandboxService().mutate(payload) })
     } catch (error) {
       return fail('PYTHON_SANDBOX_MUTATION_FAILED', error instanceof Error ? error.message : 'Unknown error')
@@ -97,6 +112,7 @@ export function registerRuntimeHandlers(ipcMain: IpcMain): void {
   ipcMain.handle(IPC_CHANNELS.pythonSandboxClear, async (_event, payload?: PythonSandboxClearInput) => {
     if (!payload?.category) return fail('INVALID_PAYLOAD', 'storage category is required.')
     try {
+      subscribePythonSandboxIfReady()
       return ok({ snapshot: await getPythonSandboxService().clear(payload) })
     } catch (error) {
       return fail('PYTHON_SANDBOX_CLEAR_FAILED', error instanceof Error ? error.message : 'Unknown error')
@@ -105,6 +121,7 @@ export function registerRuntimeHandlers(ipcMain: IpcMain): void {
 
   ipcMain.handle(IPC_CHANNELS.pythonSandboxReset, async () => {
     try {
+      subscribePythonSandboxIfReady()
       return ok({ snapshot: await getPythonSandboxService().reset() })
     } catch (error) {
       return fail('PYTHON_SANDBOX_RESET_FAILED', error instanceof Error ? error.message : 'Unknown error')

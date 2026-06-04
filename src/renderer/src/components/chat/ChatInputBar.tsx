@@ -1,6 +1,11 @@
 import { useEffect, useRef } from 'react'
 import AgentInputComposer from '../ui/AgentInputComposer'
-import { useChatStore, selectChatIsSending } from '../../store/useChatStore'
+import {
+  useChatStore,
+  selectChatIsSending,
+  selectChatPipelineMode,
+  selectWikiWritebackEnabled,
+} from '../../store/useChatStore'
 import ModeSelector from './ModeSelector'
 import type { RichInputSubmitPayload } from '@/shared/ipc'
 
@@ -10,6 +15,8 @@ interface ChatInputBarProps {
 
 export default function ChatInputBar({ onHeightChange }: ChatInputBarProps) {
   const isSending = useChatStore(selectChatIsSending)
+  const pipelineMode = useChatStore(selectChatPipelineMode)
+  const wikiWritebackEnabled = useChatStore(selectWikiWritebackEnabled)
   const sendMessage = useChatStore((s) => s.sendMessage)
   const cancelActiveStream = useChatStore((s) => s.cancelActiveStream)
   const inputDraftRequest = useChatStore((s) => s.inputDraftRequest)
@@ -32,12 +39,22 @@ export default function ChatInputBar({ onHeightChange }: ChatInputBarProps) {
     void sendMessage(payload, { source: 'chat' })
   }
 
+  const placeholder = isSending
+    ? 'AI 正在回复…'
+    : pipelineMode === 'wiki'
+      ? wikiWritebackEnabled
+        ? '询问 Wiki，回答后可写回'
+        : '询问 Wiki，仅基于已有页面'
+      : pipelineMode === 'knowledge'
+        ? '基于知识库提问，Enter 发送'
+        : '输入消息，Enter 发送'
+
   return (
     <div ref={rootRef} className="shrink-0 px-6 pb-5 pt-2">
       <div className="max-w-[800px] mx-auto w-full">
         <AgentInputComposer
           variant="chat"
-          placeholder={isSending ? 'AI 正在回复…' : '输入消息，Enter 发送'}
+          placeholder={placeholder}
           autoFocus
           isSending={isSending}
           replaceTextRequest={inputDraftRequest ?? undefined}

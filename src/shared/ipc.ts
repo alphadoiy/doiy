@@ -759,47 +759,11 @@ export type AgentStreamEventPayloadMap = {
     mode: 'global' | 'focused'
     contextDocumentIds?: string[]
   }
-  'agent.query.delta': {
-    delta: string
-    fullText?: string
-    partType?: 'text' | 'thinking'
-  }
-  'agent.query.tool.start': {
-    toolCallId: string
-    toolName: string
-    state: 'input-streaming' | 'input-available'
-    inputPreview?: string
-    startedAt?: number
-  }
-  'agent.query.tool.delta': {
-    toolCallId: string
-    toolName: string
-    state: 'input-streaming'
-    delta: string
-    inputPreview?: string
-    startedAt?: number
-  }
-  'agent.query.tool.complete': {
-    toolCallId: string
-    toolName: string
-    state: 'result'
-    inputPreview?: string
-    outputPreview?: string
-    result?: unknown
-    startedAt?: number
-    finishedAt?: number
-  }
-  'agent.query.tool.error': {
-    toolCallId: string
-    toolName: string
-    state: 'error'
-    inputPreview?: string
-    error: IpcError
-    startedAt?: number
-    finishedAt?: number
-  }
   'agent.query.meta': {
     citations: AgentCitation[]
+  }
+  'agent.query.pi.event': {
+    event: PiAgentStreamEvent
   }
   'agent.query.complete': {
     final?: AgentQueryResult
@@ -854,6 +818,17 @@ export type ChatToolApproval = {
   details?: unknown
 }
 
+export type PiToolApprovalRequest = {
+  approvalId: string
+  kind: 'tool-call'
+  reason: string
+  riskLevel: 'safe' | 'review' | 'dangerous'
+  toolCallId: string
+  toolName: string
+  args: unknown
+  details?: unknown
+}
+
 export type ChatMessageToolPart = {
   type: 'tool'
   toolCallId: string
@@ -894,6 +869,12 @@ export type ChatMessageInputDocumentPart = {
   document: RichInputDocument
 }
 
+export type ChatMessagePipelinePart = {
+  type: 'pipeline'
+  mode: ChatPipelineMode
+  wikiWriteback?: boolean
+}
+
 export type ChatMessagePart =
   | ChatMessageTextPart
   | ChatMessageThinkingPart
@@ -902,6 +883,7 @@ export type ChatMessagePart =
   | ChatMessageArtifactPart
   | ChatMessageErrorPart
   | ChatMessageInputDocumentPart
+  | ChatMessagePipelinePart
 
 export type ChatSession = {
   id: string
@@ -1179,31 +1161,39 @@ export type ChatStreamEventBase = {
   clientViewId?: string
 }
 
+export type PiAgentMessageSnapshot = {
+  role: string
+  content?: unknown
+  timestamp?: number
+  [key: string]: unknown
+}
+
+export type PiAssistantMessageStreamEvent = {
+  type: string
+  [key: string]: unknown
+}
+
+export type PiAgentStreamEvent =
+  | { type: 'agent_start' }
+  | { type: 'agent_end'; messages: PiAgentMessageSnapshot[] }
+  | { type: 'turn_start' }
+  | { type: 'turn_end'; message: PiAgentMessageSnapshot; toolResults: PiAgentMessageSnapshot[] }
+  | { type: 'message_start'; message: PiAgentMessageSnapshot }
+  | { type: 'message_update'; message: PiAgentMessageSnapshot; assistantMessageEvent: PiAssistantMessageStreamEvent }
+  | { type: 'message_end'; message: PiAgentMessageSnapshot }
+  | { type: 'tool_execution_start'; toolCallId: string; toolName: string; args: unknown }
+  | { type: 'tool_execution_update'; toolCallId: string; toolName: string; args: unknown; partialResult: unknown }
+  | { type: 'tool_execution_end'; toolCallId: string; toolName: string; result: unknown; isError: boolean }
+  | { type: 'tool_approval_required'; approval: ChatToolApproval; inputPreview?: string }
+
 export type ChatStreamEventPayloadMap = {
   'chat.stream.started': {
     session: ChatSession
     userMessage: ChatMessage
     assistantMessage: ChatMessage
   }
-  'chat.stream.delta': {
-    partType: 'text' | 'thinking'
-    delta: string
-    fullText?: string
-  }
-  'chat.stream.tool': {
-    toolCallId: string
-    toolName: string
-    status: 'running' | 'done' | 'error'
-    state?: 'input-streaming' | 'input-available' | 'running' | 'result' | 'error'
-    inputDelta?: string
-    input?: string
-    output?: string
-    display?: ToolCallDisplay
-    approval?: ChatToolApproval
-  }
-  'chat.stream.approval': {
-    approval: ChatToolApproval
-    inputPreview?: string
+  'chat.pi.event': {
+    event: PiAgentStreamEvent
   }
   'chat.stream.meta': {
     model?: string

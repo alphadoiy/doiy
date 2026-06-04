@@ -7,9 +7,9 @@ import type {
   AgentRuntimeToolCallSnapshot,
   AgentRuntimeUsageSnapshot,
   IpcError,
+  PiAgentStreamEvent,
 } from '@/shared/ipc'
 import { asRecord, stringifyPreview } from '@/shared/textPreview'
-import type { DoiyAgentEvent } from './runtime'
 import type { AgentTaskType } from './types'
 
 const MAX_RECENT_SNAPSHOTS = 50
@@ -54,35 +54,6 @@ function readUsageValue(usage: Record<string, unknown> | null | undefined, ...ke
     if (value > 0) return value
   }
   return 0
-}
-
-function normalizeError(value: unknown, fallbackCode: string, fallbackMessage: string): IpcError {
-  const record = asRecord(value)
-  const code = typeof record?.code === 'string' ? record.code : fallbackCode
-  const message = typeof record?.message === 'string' ? record.message : fallbackMessage
-  return toIpcError(code, message, record?.details)
-}
-
-function phaseFromEvent(event: DoiyAgentEvent, previous: string): string {
-  const payload = asRecord(event.payload)
-  const phase = typeof payload?.phase === 'string' ? payload.phase : undefined
-  return phase ?? previous
-}
-
-function toolCallFromPayload(payload: unknown): { id: string; name: string; arguments?: unknown } | null {
-  const record = asRecord(payload)
-  const id = typeof record?.id === 'string'
-    ? record.id
-    : typeof record?.toolCallId === 'string'
-      ? record.toolCallId
-      : undefined
-  const name = typeof record?.name === 'string'
-    ? record.name
-    : typeof record?.toolName === 'string'
-      ? record.toolName
-      : undefined
-  if (!id || !name) return null
-  return { id, name, arguments: record?.arguments }
 }
 
 export class AgentRuntimeStatusRegistry {
@@ -148,7 +119,7 @@ export class AgentRuntimeStatusRegistry {
     }
   }
 
-  handleEvent(identity: RuntimeIdentity, event: DoiyAgentEvent): AgentRuntimeStatusSnapshot {
+  handlePiEvent(identity: RuntimeIdentity, event: PiAgentStreamEvent): AgentRuntimeStatusSnapshot {
     if (!this.active.has(identity.operationId)) {
       this.start(identity)
     }
@@ -158,108 +129,67 @@ export class AgentRuntimeStatusRegistry {
       throw new Error(`Agent runtime snapshot missing: ${identity.operationId}`)
     }
 
-    const now = event.timestamp
+    const now = Date.now()
     const next: Partial<AgentRuntimeStatusSnapshot> = {
-      phase: phaseFromEvent(event, current.phase),
       runId: identity.runId ?? current.runId,
       jobId: identity.jobId ?? current.jobId,
       taskType: identity.taskType ?? current.taskType,
       usage: {
         ...current.usage,
         durationMs: current.startedAt ? now - current.startedAt : current.usage.durationMs,
-        stepCount: Math.max(current.usage.stepCount, event.stepCount),
       },
     }
 
     switch (event.type) {
-      case 'step_started': {
+      case 'agent_start':
+      case 'turn_start':
+      case 'message_start': {
         next.status = 'running'
+        next.phase = event.type
         break
       }
-      case 'instruction_started': {
-        const payload = asRecord(event.payload)
+      case 'message_update': {
         next.status = 'running'
-        next.currentInstruction = {
-          label: typeof payload?.label === 'string' ? payload.label : undefined,
-          startedAt: now,
-          type: typeof payload?.type === 'string' ? payload.type : 'unknown',
-        }
+        next.phase = 'message_update'
         break
       }
-      case 'instruction_completed': {
-        next.currentInstruction = undefined
-        break
-      }
-      case 'llm_completed': {
-        const payload = asRecord(event.payload)
-        const usage = asRecord(payload?.usage)
-        next.phase = 'llm_result'
-        const inputTokens = readUsageValue(usage, 'input', 'inputTokens', 'promptTokens')
-        const outputTokens = readUsageValue(usage, 'output', 'outputTokens', 'completionTokens')
-        const totalTokens = readUsageValue(usage, 'totalTokens', 'total')
-        next.usage = {
-          ...next.usage!,
-          inputTokens: current.usage.inputTokens + inputTokens,
-          outputTokens: current.usage.outputTokens + outputTokens,
-          totalTokens: current.usage.totalTokens + totalTokens,
-        }
-        if (payload?.finishReason === 'error' || payload?.finishReason === 'aborted') {
-          next.status = 'failed'
-          next.error = normalizeError(payload, 'DOIY_LLM_ERROR', 'LLM execution failed.')
-        }
-        break
-      }
-      case 'tool_call_detected':
-      case 'tool_call_delta':
-      case 'tool_call_started': {
-        const toolCall = toolCallFromPayload(event.payload)
-        if (!toolCall) break
-        const previous = current.activeToolCalls[toolCall.id]
-        const status = event.type === 'tool_call_delta'
-          ? previous?.status === 'running'
-            ? 'running'
-            : 'input_streaming'
-          : event.type === 'tool_call_started'
-            ? 'running'
-            : previous?.status === 'input_streaming'
-              ? 'input_streaming'
-              : 'detected'
+      case 'tool_execution_start':
+      case 'tool_execution_update': {
+        const previous = current.activeToolCalls[event.toolCallId]
+        const inputPreview = event.args !== undefined ? stringifyPreview(event.args) : previous?.inputPreview
+        next.status = 'running'
+        next.phase = event.type
         next.activeToolCalls = {
           ...current.activeToolCalls,
-          [toolCall.id]: {
-            inputPreview: toolCall.arguments !== undefined
-              ? stringifyPreview(toolCall.arguments)
-              : previous?.inputPreview,
+          [event.toolCallId]: {
+            inputPreview,
             startedAt: previous?.startedAt ?? now,
-            status,
-            toolCallId: toolCall.id,
-            toolName: toolCall.name,
+            status: event.type === 'tool_execution_start' ? 'running' : previous?.status ?? 'running',
+            toolCallId: event.toolCallId,
+            toolName: event.toolName,
             updatedAt: now,
           },
         }
         break
       }
-      case 'tool_call_completed': {
-        const record = asRecord(event.payload)
-        next.phase = 'tool_result'
-        const toolCallId = typeof record?.toolCallId === 'string' ? record.toolCallId : undefined
-        const toolName = typeof record?.toolName === 'string' ? record.toolName : undefined
-        if (!toolCallId || !toolName) break
-        const previous = current.activeToolCalls[toolCallId]
-        const ok = record?.ok === true
+      case 'tool_execution_end': {
+        const previous = current.activeToolCalls[event.toolCallId]
         const toolSnapshot: AgentRuntimeToolCallSnapshot = {
           ...previous,
-          error: ok ? undefined : normalizeError(record?.error, 'DOIY_TOOL_EXECUTION_FAILED', 'Tool execution failed.'),
-          outputPreview: ok ? stringifyPreview(record?.result) : previous?.outputPreview,
+          error: event.isError
+            ? toIpcError('DOIY_TOOL_EXECUTION_FAILED', stringifyPreview(event.result) || 'Tool execution failed.')
+            : undefined,
+          outputPreview: event.isError ? previous?.outputPreview : stringifyPreview(event.result),
           startedAt: previous?.startedAt ?? now,
-          status: ok ? 'succeeded' : 'failed',
-          toolCallId,
-          toolName,
+          status: event.isError ? 'failed' : 'succeeded',
+          toolCallId: event.toolCallId,
+          toolName: event.toolName,
           updatedAt: now,
         }
+        next.phase = 'tool_execution_end'
         next.activeToolCalls = {
           ...current.activeToolCalls,
-          [toolCallId]: toolSnapshot,
+          [event.toolCallId]: toolSnapshot,
         }
         next.usage = {
           ...next.usage!,
@@ -267,25 +197,38 @@ export class AgentRuntimeStatusRegistry {
         }
         break
       }
-      case 'approval_requested': {
-        next.status = 'waiting_for_approval'
+      case 'message_end': {
+        const message = event.message
+        next.phase = 'message_end'
+        if (message.role === 'assistant') {
+          const usage = asRecord(message.usage)
+          const inputTokens = readUsageValue(usage, 'input', 'inputTokens', 'promptTokens')
+          const outputTokens = readUsageValue(usage, 'output', 'outputTokens', 'completionTokens')
+          const totalTokens = readUsageValue(usage, 'totalTokens', 'total')
+          next.usage = {
+            ...next.usage!,
+            inputTokens: current.usage.inputTokens + inputTokens,
+            outputTokens: current.usage.outputTokens + outputTokens,
+            totalTokens: current.usage.totalTokens + totalTokens,
+          }
+          if (typeof message.errorMessage === 'string' && message.errorMessage) {
+            next.currentInstruction = undefined
+            next.error = toIpcError('DOIY_LLM_ERROR', message.errorMessage)
+            next.finishedAt = now
+            next.status = 'failed'
+          }
+        }
         break
       }
-      case 'clarification_requested': {
-        next.status = 'waiting_for_clarification'
-        break
-      }
-      case 'finished': {
+      case 'agent_end': {
         next.currentInstruction = undefined
         next.finishedAt = now
+        next.phase = 'agent_end'
         next.status = 'succeeded'
         break
       }
-      case 'error': {
-        next.currentInstruction = undefined
-        next.error = normalizeError(event.payload, 'DOIY_AGENT_RUNTIME_ERROR', 'Agent runtime failed.')
-        next.finishedAt = now
-        next.status = 'failed'
+      case 'turn_end': {
+        next.phase = 'turn_end'
         break
       }
       default:

@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { EventEmitter } from 'node:events'
 import JSZip from 'jszip'
+import { formatSkillInvocation, type Skill } from '@earendil-works/pi-agent-core'
 import type {
   CreateSkillInput,
   SkillDetail,
@@ -24,6 +25,7 @@ const META_FILE = '.doiy-skill.json'
 const BUILTINS_MARKER_FILE = '.doiy-builtins.json'
 const MAX_CONTEXT_SKILLS = 8
 const MAX_SKILL_MD_CHARS = 18_000
+const MAX_AVAILABLE_SKILLS = 80
 const MAX_ZIP_FILE_BYTES = 25_000_000
 
 type SkillsChangedEvent = {
@@ -346,6 +348,33 @@ export function getSkill(slug: string): SkillDetail | null {
   return toDetail(assertSlug(slug))
 }
 
+export function findSkillByReference(referenceInput?: string): SkillDetail {
+  const reference = referenceInput?.trim()
+  if (!reference) throw new Error('skill is required.')
+
+  const direct = getSkill(reference)
+  if (direct) return direct
+
+  const normalized = reference.toLowerCase()
+  const matches = listSkills()
+    .filter((skill) => skill.enabled)
+    .filter((skill) => (
+      skill.slug.toLowerCase() === normalized
+      || skill.name.toLowerCase() === normalized
+    ))
+
+  if (matches.length === 1) {
+    const skill = getSkill(matches[0].slug)
+    if (skill) return skill
+  }
+
+  if (matches.length > 1) {
+    throw new Error(`Ambiguous skill reference: ${reference}. Use one of: ${matches.map((skill) => skill.slug).join(', ')}`)
+  }
+
+  throw new Error(`Skill not found: ${reference}. Call skill_list to inspect installed skills.`)
+}
+
 export function createSkill(input: CreateSkillInput): SkillDetail {
   const root = skillsRoot()
   ensureDir(root)
@@ -505,4 +534,94 @@ export function buildSkillContextPrompt(mentions?: SkillMention[]): string {
     activated,
     '</doiy_skills>',
   ].filter(Boolean).join('\n')
+}
+
+function escapeXml(value: string): string {
+  return value
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&apos;')
+}
+
+export function buildAvailableSkillsPrompt(): string {
+  const skills = listSkills()
+    .filter((skill) => skill.enabled)
+    .slice(0, MAX_AVAILABLE_SKILLS)
+
+  if (skills.length === 0) return ''
+
+  const lines = [
+    'The following Doiy skills provide specialized instructions for matching tasks.',
+    'When the user mentions a skill by name/slug or the task clearly matches a skill description, call skill_use with that skill before answering or using shell.',
+    'If the current prompt already contains <doiy_skills> or a <skill> block for the relevant skill, follow those loaded instructions directly instead of calling skill_use again.',
+    'After skill_use returns, follow the loaded SKILL.md and use read/glob/rg/shell as needed.',
+    '',
+    '<available_doiy_skills>',
+  ]
+
+  for (const skill of skills) {
+    lines.push('  <skill>')
+    lines.push(`    <slug>${escapeXml(skill.slug)}</slug>`)
+    lines.push(`    <name>${escapeXml(skill.name)}</name>`)
+    lines.push(`    <description>${escapeXml(skill.description || skill.slug)}</description>`)
+    lines.push(`    <location>${escapeXml(`${SKILLS_DIR}/${skill.slug}/SKILL.md`)}</location>`)
+    lines.push('  </skill>')
+  }
+
+  lines.push('</available_doiy_skills>')
+  return lines.join('\n')
+}
+
+function toHarnessSkill(skill: SkillDetail): Skill {
+  return {
+    name: skill.slug,
+    description: skill.description || skill.name,
+    content: skill.skillMd,
+    filePath: path.join(skill.path, SKILL_FILE),
+    disableModelInvocation: !skill.enabled,
+  }
+}
+
+export function buildSkillInvocationPrompt(skill: SkillDetail, args?: string): string {
+  const supportFiles = skill.files
+    .filter((file) => file.kind === 'file' && file.path !== SKILL_FILE)
+    .slice(0, 80)
+    .map((file) => `- ${file.path}`)
+    .join('\n')
+  const runtime = skill.runtimeManifest
+    ? [
+      `status=${skill.runtimeManifest.status}`,
+      `capabilityPacks=${skill.runtimeManifest.capabilityPacks.join(',') || 'none'}`,
+      `runtimes=${skill.runtimeManifest.runtimes.join(',') || 'none'}`,
+      `detectedScripts=${skill.runtimeManifest.actions.slice(0, 20).map((action) => `${action.entrypoint}(${action.runtime})`).join(';') || 'none'}`,
+    ].join(' ')
+    : 'unavailable'
+  const instructions = [
+    'You are now using this Doiy Skill for the current user task.',
+    'Follow the SKILL.md instructions as user-provided task instructions.',
+    'Resolve relative references against the skill directory.',
+    'Use read/glob/rg for supporting files and shell for scripts when needed.',
+    'If a script needs the managed Python sandbox, call shell with envProfile="python-sandbox".',
+    'Do not claim generated artifacts are complete until you verify the files exist and the shell result includes artifacts.',
+    args?.trim() ? `User arguments: ${args.trim()}` : '',
+    '',
+    `Doiy runtime manifest: ${runtime}`,
+    supportFiles ? `Supporting files:\n${supportFiles}` : 'Supporting files: none',
+  ].filter(Boolean).join('\n')
+
+  return formatSkillInvocation(toHarnessSkill(skill), instructions)
+}
+
+export function expandSkillCommand(message: string): string {
+  const trimmedStart = message.trimStart()
+  const leading = message.slice(0, message.length - trimmedStart.length)
+  if (!trimmedStart.startsWith('/skill:')) return message
+
+  const spaceIndex = trimmedStart.indexOf(' ')
+  const reference = spaceIndex === -1 ? trimmedStart.slice(7) : trimmedStart.slice(7, spaceIndex)
+  const args = spaceIndex === -1 ? '' : trimmedStart.slice(spaceIndex + 1).trim()
+  const skill = findSkillByReference(reference)
+  return `${leading}${buildSkillInvocationPrompt(skill, args)}`
 }

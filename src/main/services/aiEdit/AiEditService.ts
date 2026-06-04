@@ -1,7 +1,7 @@
 import type { App } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Message, UserMessage as PiUserMessage } from '@earendil-works/pi-ai'
+import type { Message } from '@earendil-works/pi-ai'
 import { Agent } from '@earendil-works/pi-agent-core'
 import type { AgentEvent } from '@earendil-works/pi-agent-core'
 import { getLogger } from '../logging/LoggerService'
@@ -409,16 +409,8 @@ async function runAgentSession(
     docLength: request.docMarkdown.length,
   }, 'ai-edit agent config')
 
-  const piMessages: Message[] = [
-    {
-      role: 'user',
-      content: userContent,
-      timestamp: Date.now(),
-    } satisfies PiUserMessage,
-  ]
-
   const agent = new Agent({
-    initialState: { systemPrompt, model, tools, messages: piMessages },
+    initialState: { systemPrompt, model, tools, messages: [] },
     convertToLlm: (agentMessages) => {
       return agentMessages.filter(
         (m): m is Message =>
@@ -470,7 +462,7 @@ async function runAgentSession(
   logger.info({ streamId }, 'agent loop starting')
   const agentStartTime = Date.now()
   try {
-    await agent.continue()
+    await agent.prompt(userContent)
     await agent.waitForIdle()
   } finally {
     if (abortHandler) session.controller.signal.removeEventListener('abort', abortHandler)

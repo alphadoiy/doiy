@@ -11,8 +11,8 @@ import {
 
 const PIPELINE_MODES = [
   { id: 'default', label: '默认模式', description: '纯 Agent 对话', icon: 'MessageSquare' },
-  { id: 'knowledge', label: '知识库模式', description: '基于本地文档检索增强回答', icon: 'BookOpen' },
-  { id: 'wiki', label: 'Wiki 模式', description: '综合知识、交叉引用、自动更新知识库', icon: 'BrainCircuit' },
+  { id: 'knowledge', label: '知识库模式', description: '检索本地文档并附带引用', icon: 'BookOpen' },
+  { id: 'wiki', label: 'Wiki 模式', description: '只基于 Wiki 页面，可选写回', icon: 'BrainCircuit' },
 ] as const satisfies readonly ChatPipelineModeConfig[]
 
 const MODE_ICONS: Record<string, LucideIcon> = {

@@ -5,7 +5,7 @@ import type {
   DoiyToolDisplay,
   DoiyToolExecutionScope,
   DoiyToolRiskLevel,
-} from '../runtime/types'
+} from '../types'
 import type { HybridSearchService } from '../../retrieval/HybridSearchService'
 
 export interface DoiyToolFactoryContext {

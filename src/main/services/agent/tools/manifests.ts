@@ -8,7 +8,7 @@ import { createReadTool } from './readTool'
 import { createRgTool } from './rgTool'
 import { createArchiveInspectTool, createResourceDownloadTool } from './resourceTools'
 import { createShellTool } from './shellTool'
-import { createSkillCreateTool, createSkillImportZipTool, createSkillInstallFromUrlTool, createSkillListTool, createSkillReadTool, createSkillToggleTool, createSkillUpdateTool } from './skillTools'
+import { createSkillCreateTool, createSkillImportZipTool, createSkillInstallFromUrlTool, createSkillListTool, createSkillReadTool, createSkillToggleTool, createSkillUpdateTool, createSkillUseTool } from './skillTools'
 import { createWebFetchTool } from './webFetchTool'
 import { createWikiDeleteTool } from './wikiDeleteTool'
 import { createWikiListTool } from './wikiListTool'
@@ -184,6 +184,18 @@ export const doiyToolManifests: DoiyToolManifest[] = [
     name: 'skill_read',
     riskLevel: 'safe',
     title: '读取 Skill',
+  }),
+  createToolManifest({
+    category: 'memory',
+    create: () => createSkillUseTool(),
+    description: 'Invoke an installed workspace skill by loading its SKILL.md as task instructions before continuing with normal tools.',
+    display: { title: '使用 Skill', variant: 'read' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'skill_use',
+    riskLevel: 'safe',
+    title: '使用 Skill',
   }),
   createToolManifest({
     category: 'write',

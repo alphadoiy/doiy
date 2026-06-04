@@ -1,11 +1,22 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ChatStreamEvent } from '@/shared/ipc'
+import { getLogger } from '../logging/LoggerService'
 
 const CHAT_LOG_ROOT = path.resolve('.doiy', 'runtime', 'chat-logs')
 const MAX_STRING_LENGTH = 20_000
 const MAX_ARRAY_LENGTH = 200
 const ENABLED_VALUES = new Set(['1', 'true', 'yes', 'on'])
+const DISABLED_VALUES = new Set(['0', 'false', 'no', 'off'])
+const CONSOLE_ALL_VALUES = new Set(['1', 'true', 'yes', 'on', 'all'])
+const CONSOLE_SUMMARY_VALUES = new Set(['summary', 'summaries'])
+const VERBOSE_ENTRY_TYPES = new Set([
+  'agent.pi_event.raw',
+  'message.delta.appended',
+  'message.delta.suppressed',
+  'stream.event',
+])
+const logger = getLogger('chat.debug')
 
 type ChatDebugLogEntry = {
   type: string
@@ -25,7 +36,25 @@ function safeFileName(value: string): string {
 }
 
 function chatDebugLogsEnabled(): boolean {
-  return ENABLED_VALUES.has(String(process.env.DOIY_CHAT_DEBUG_LOGS ?? '').trim().toLowerCase())
+  const configured = String(process.env.DOIY_CHAT_DEBUG_LOGS ?? '').trim().toLowerCase()
+  if (DISABLED_VALUES.has(configured)) return false
+  if (ENABLED_VALUES.has(configured)) return true
+  return true
+}
+
+function chatDebugConsoleMode(): 'off' | 'summary' | 'all' {
+  const configured = String(process.env.DOIY_CHAT_DEBUG_CONSOLE ?? '').trim().toLowerCase()
+  if (DISABLED_VALUES.has(configured)) return 'off'
+  if (CONSOLE_ALL_VALUES.has(configured)) return 'all'
+  if (CONSOLE_SUMMARY_VALUES.has(configured)) return 'summary'
+  return 'summary'
+}
+
+function shouldMirrorToConsole(entry: ChatDebugLogEntry): boolean {
+  const mode = chatDebugConsoleMode()
+  if (mode === 'off') return false
+  if (mode === 'all') return true
+  return !VERBOSE_ENTRY_TYPES.has(entry.type)
 }
 
 function truncateString(value: string): string {
@@ -53,6 +82,10 @@ function sanitizeForLog(value: unknown, depth = 0): unknown {
 }
 
 export class ChatDebugLogService {
+  isEnabled(): boolean {
+    return chatDebugLogsEnabled()
+  }
+
   createStreamLog(input: {
     streamId: string
     sessionId: string
@@ -61,6 +94,9 @@ export class ChatDebugLogService {
     model: string
     mode: string
     selectedSkillSlugs: string[]
+    clientViewId?: string
+    thinkingEnabled?: boolean
+    wikiWriteback?: boolean
   }): string | undefined {
     if (!chatDebugLogsEnabled()) return undefined
 
@@ -79,6 +115,9 @@ export class ChatDebugLogService {
         userMessageId: input.userMessageId,
         model: input.model,
         mode: input.mode,
+        wikiWriteback: input.wikiWriteback,
+        thinkingEnabled: input.thinkingEnabled === true,
+        clientViewId: input.clientViewId,
         selectedSkillSlugs: input.selectedSkillSlugs,
         logPath: filePath,
       },
@@ -87,6 +126,16 @@ export class ChatDebugLogService {
   }
 
   append(filePath: string | undefined, entry: ChatDebugLogEntry): void {
+    if (shouldMirrorToConsole(entry)) {
+      logger.debug({
+        streamId: entry.streamId,
+        sessionId: entry.sessionId,
+        messageId: entry.messageId,
+        eventType: entry.type,
+        data: sanitizeForLog(entry.data),
+      }, `chat debug: ${entry.type}`)
+    }
+
     if (!filePath) return
     try {
       fs.mkdirSync(path.dirname(filePath), { recursive: true })

@@ -1,7 +1,11 @@
 export {
   buildSkillContextPrompt,
+  buildAvailableSkillsPrompt,
+  buildSkillInvocationPrompt,
   createSkill,
   deleteSkill,
+  expandSkillCommand,
+  findSkillByReference,
   getSkill,
   importSkillZip,
   listSkills,

@@ -1,6 +1,6 @@
 import { Agent } from '@earendil-works/pi-agent-core'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { Message, UserMessage as PiUserMessage } from '@earendil-works/pi-ai'
+import type { Message } from '@earendil-works/pi-ai'
 import type { App } from 'electron'
 import { resolveModelConfig } from '../agent/PiModelResolver'
 import { getLogger } from '../logging/LoggerService'
@@ -104,16 +104,12 @@ export class RerankService {
 
     const userPrompt = buildRerankPrompt(question, candidates)
 
-    const messages: Message[] = [
-      { role: 'user', content: userPrompt, timestamp: Date.now() } satisfies PiUserMessage,
-    ]
-
     const agent = new Agent({
       initialState: {
         systemPrompt,
         model,
         tools: [],
-        messages,
+        messages: [],
       },
       convertToLlm: (agentMessages: AgentMessage[]): Message[] => {
         return agentMessages.filter((message): message is Message =>
@@ -135,7 +131,7 @@ export class RerankService {
     })
 
     await withTimeout((async () => {
-      await agent.continue()
+      await agent.prompt(userPrompt)
       await agent.waitForIdle()
     })(), RERANK_TIMEOUT_MS)
 

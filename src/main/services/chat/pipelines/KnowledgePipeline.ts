@@ -21,8 +21,7 @@ export class KnowledgePipeline implements ChatPipeline {
         onApprovalRequired: ctx.onApprovalRequired,
         modelMessages,
         onEvent: ctx.onEvent,
-        onRuntimeEvent: ctx.onRuntimeEvent,
-        approvalResume: ctx.approvalResume,
+        onPiEvent: ctx.onPiEvent,
         initialActivatedSkills: ctx.initialActivatedSkills,
       },
     )

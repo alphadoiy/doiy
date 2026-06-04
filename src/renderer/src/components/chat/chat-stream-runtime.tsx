@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, CheckCircle2, FileText, Pause, Play, RotateCcw, SkipForward } from 'lucide-react'
-import type { ChatStreamEvent, ChatStreamEventKind, ChatStreamEventPayloadMap, WorkbenchApi } from '@/shared/ipc'
+import type { ChatStreamEvent, ChatStreamEventKind, ChatStreamEventPayloadMap, PiAgentStreamEvent, WorkbenchApi } from '@/shared/ipc'
 import { useShallow } from 'zustand/react/shallow'
 import {
   selectChatIsSending,
@@ -258,21 +258,37 @@ function StreamDebuggerRuntime({
 
   const dispatchScriptItem = useCallback((item: StreamScenario['script'][number]) => {
     if (item.kind === 'delta') {
-      emitEvent('chat.stream.delta', 'update', {
-        partType: item.partType,
-        delta: item.text,
-      })
+      const event: PiAgentStreamEvent = {
+        type: 'message_update',
+        message: {
+          role: 'assistant',
+          content: [{ type: item.partType, text: item.text }],
+          timestamp: Date.now(),
+        },
+        assistantMessageEvent: {
+          type: item.partType === 'thinking' ? 'thinking_delta' : 'text_delta',
+          delta: item.text,
+        },
+      }
+      emitEvent('chat.pi.event', 'update', { event })
       return
     }
 
-    emitEvent('chat.stream.tool', 'update', {
-      toolCallId: item.part.toolCallId,
-      toolName: item.part.toolName,
-      status: item.part.status,
-      input: item.part.input,
-      output: item.part.output,
-      display: item.part.display,
-    })
+    const event: PiAgentStreamEvent = item.part.status === 'running'
+      ? {
+          type: 'tool_execution_start',
+          args: item.part.input,
+          toolCallId: item.part.toolCallId,
+          toolName: item.part.toolName,
+        }
+      : {
+          type: 'tool_execution_end',
+          isError: item.part.status === 'error',
+          result: item.part.output,
+          toolCallId: item.part.toolCallId,
+          toolName: item.part.toolName,
+        }
+    emitEvent('chat.pi.event', 'update', { event })
   }, [emitEvent])
 
   const resetRuntimeState = useCallback((options: {

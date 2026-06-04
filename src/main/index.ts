@@ -44,7 +44,6 @@ app.whenReady().then(async () => {
     initFileStorage(app)
     initWikiStorage(app)
     initThumbnailService(app)
-    await initRuntimeServices(app)
     initAgentServices(app)
     initWorkers(app)
     ensureDefaultFolders()
@@ -56,6 +55,10 @@ app.whenReady().then(async () => {
       onLoadFailure: (error) => showStartupFailure(startupWindow, error),
     })
     registerIpc(ipcMain, app)
+
+    void initRuntimeServices(app).catch((error) => {
+      logger.error({ error }, 'runtime services initialization failed')
+    })
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {

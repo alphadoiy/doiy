@@ -7,7 +7,7 @@
 
 import fs from 'node:fs'
 import path from 'node:path'
-import type { AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core'
+import type { AfterToolCallResult, AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core'
 import { Agent } from '@earendil-works/pi-agent-core'
 import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as PiUserMessage } from '@earendil-works/pi-ai'
 import type {
@@ -15,10 +15,11 @@ import type {
   AgentWorkerResponse,
   AgentWorkerQueryParams,
 } from '@/shared/worker-protocol'
-import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
+import type { AgentStreamEventKind, AgentStreamEventPayloadMap, PiAgentMessageSnapshot, PiAgentStreamEvent } from '@/shared/ipc'
 import { resolveModelFromSettings } from '@/shared/model/resolveModel'
 import { stringifyPreview } from '@/shared/textPreview'
 import { buildAgentTools } from '../services/agent/tools'
+import { buildAvailableSkillsPrompt, expandSkillCommand } from '../services/skills'
 
 type AgentQueryStreamEvent = {
   [K in AgentStreamEventKind]: {
@@ -31,12 +32,106 @@ const activeAbortControllers = new Map<string, AbortController>()
 
 let workerConfig: { userDataPath: string; cwd: string; providerToken?: string } | null = null
 
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null
+}
+
+function shellResultFailure(details: unknown): string | null {
+  const record = asRecord(details)
+  if (!record) return null
+  if (record.failed === true || record.ok === false) {
+    return typeof record.errorSummary === 'string' && record.errorSummary.trim()
+      ? record.errorSummary.trim()
+      : 'shell command failed'
+  }
+  const status = typeof record.status === 'string' ? record.status : ''
+  const exitCode = typeof record.exitCode === 'number' ? record.exitCode : null
+  if (status === 'failed' || status === 'terminated' || (exitCode !== null && exitCode !== 0)) {
+    const stderr = typeof record.stderr === 'string' ? record.stderr.trim() : ''
+    return [
+      status === 'failed' ? 'process failed to start or crashed' : null,
+      status === 'terminated' ? 'process terminated' : null,
+      exitCode !== null && exitCode !== 0 ? `exit code ${exitCode}` : null,
+      stderr ? stderr.split(/\r?\n/).slice(-4).join('\n') : null,
+    ].filter(Boolean).join('\n')
+  }
+  return null
+}
+
+function shellFailureAfterToolCall(toolName: string, result: unknown): AfterToolCallResult | undefined {
+  if (toolName !== 'shell') return undefined
+  const toolResult = asRecord(result)
+  const details = toolResult?.details
+  const errorSummary = shellResultFailure(details)
+  if (!errorSummary) return undefined
+  const detailsRecord = asRecord(details)
+  const patchedDetails = detailsRecord
+    ? { ...detailsRecord, ok: false, failed: true, errorSummary }
+    : { ok: false, failed: true, errorSummary }
+  return {
+    details: patchedDetails,
+    isError: true,
+    content: [{ type: 'text', text: JSON.stringify(patchedDetails) }],
+  }
+}
+
 function extractAssistantErrorMessage(message: unknown): string | null {
   if (!message || typeof message !== 'object') return null
   if (!('role' in message) || message.role !== 'assistant') return null
   if (!('errorMessage' in message) || typeof message.errorMessage !== 'string') return null
   const text = message.errorMessage.trim()
   return text || null
+}
+
+function toPiMessageSnapshot(message: AgentMessage): PiAgentMessageSnapshot {
+  return message as unknown as PiAgentMessageSnapshot
+}
+
+function toPiMessageSnapshots(messages: AgentMessage[]): PiAgentMessageSnapshot[] {
+  return messages.map(toPiMessageSnapshot)
+}
+
+function toPiAgentStreamEvent(event: AgentEvent): PiAgentStreamEvent {
+  switch (event.type) {
+    case 'agent_start':
+      return { type: 'agent_start' }
+    case 'agent_end':
+      return { type: 'agent_end', messages: toPiMessageSnapshots(event.messages) }
+    case 'turn_start':
+      return { type: 'turn_start' }
+    case 'turn_end':
+      return { type: 'turn_end', message: toPiMessageSnapshot(event.message), toolResults: toPiMessageSnapshots(event.toolResults) }
+    case 'message_start':
+      return { type: 'message_start', message: toPiMessageSnapshot(event.message) }
+    case 'message_update':
+      return {
+        type: 'message_update',
+        assistantMessageEvent: event.assistantMessageEvent as unknown as { type: string; [key: string]: unknown },
+        message: toPiMessageSnapshot(event.message),
+      }
+    case 'message_end':
+      return { type: 'message_end', message: toPiMessageSnapshot(event.message) }
+    case 'tool_execution_start':
+      return { type: 'tool_execution_start', args: event.args, toolCallId: event.toolCallId, toolName: event.toolName }
+    case 'tool_execution_update':
+      return {
+        type: 'tool_execution_update',
+        args: event.args,
+        partialResult: event.partialResult,
+        toolCallId: event.toolCallId,
+        toolName: event.toolName,
+      }
+    case 'tool_execution_end':
+      return {
+        type: 'tool_execution_end',
+        isError: event.isError,
+        result: event.result,
+        toolCallId: event.toolCallId,
+        toolName: event.toolName,
+      }
+  }
 }
 
 function send(msg: AgentWorkerResponse): void {
@@ -97,7 +192,10 @@ async function executeQuery(id: string, params: AgentWorkerQueryParams): Promise
       hasWriteTools
         ? '你可以使用写入或命令工具，但必须谨慎操作并确认用户意图。'
         : '当前只提供只读工具；不要声称已经写入文件、创建知识或执行命令。',
+      'Skill 链路规则：Skill 是本地文件夹。若用户点名或任务明显匹配某个 Skill，必须先调用 skill_use 加载该 Skill；如果当前 prompt 已包含 <doiy_skills> 或 <skill> 块，则说明 Skill 已加载，直接依据其中的 SKILL.md 使用 read/glob/rg/shell 等普通工具继续。',
+      '若 shell 结果 ok=false、failed=true 或 exitCode 非 0，必须把该步骤视为失败。交付文件前必须验证目标文件真实存在、大小合理；如果 PDF 没生成，不要声称完成 PDF。',
       '回答尽量简洁，中文输出。',
+      buildAvailableSkillsPrompt(),
     ].join('\n')
 
     const modelId = params.modelId?.trim() || prefs.chatModel
@@ -115,9 +213,23 @@ async function executeQuery(id: string, params: AgentWorkerQueryParams): Promise
       ? params.modelMessages
       : [{ role: 'user', content: `问题：${params.question}` }]
 
+    const promptIndex = (() => {
+      for (let index = messages.length - 1; index >= 0; index -= 1) {
+        if (messages[index]?.role === 'user') return index
+      }
+      return -1
+    })()
+    const rawPromptContent = promptIndex >= 0 ? messages[promptIndex].content : params.question
+    let promptContent = rawPromptContent
+    try {
+      promptContent = expandSkillCommand(rawPromptContent)
+    } catch {
+      promptContent = rawPromptContent
+    }
+    const seedMessages = promptIndex >= 0 ? messages.filter((_, index) => index !== promptIndex) : messages
     const piMessages: Message[] = []
     let syntheticTs = Date.now()
-    for (const msg of messages) {
+    for (const msg of seedMessages) {
       if (msg.role === 'system') continue
       if (msg.role === 'user') {
         piMessages.push({ role: 'user', content: msg.content, timestamp: syntheticTs++ } satisfies PiUserMessage)
@@ -136,6 +248,7 @@ async function executeQuery(id: string, params: AgentWorkerQueryParams): Promise
     }
 
     const agent = new Agent({
+      afterToolCall: async ({ toolCall, result }) => shellFailureAfterToolCall(toolCall.name, result),
       initialState: { systemPrompt, model, tools: agentTools, messages: piMessages },
       convertToLlm: (agentMessages: AgentMessage[]): Message[] => {
         return agentMessages.filter((m): m is Message =>
@@ -148,7 +261,6 @@ async function executeQuery(id: string, params: AgentWorkerQueryParams): Promise
     })
 
     let fullText = ''
-    const toolTimestamps = new Map<string, number>()
     let hasToolEvent = false
     let modelErrorMessage: string | null = null
 
@@ -157,44 +269,19 @@ async function executeQuery(id: string, params: AgentWorkerQueryParams): Promise
     }
 
     agent.subscribe((event: AgentEvent) => {
+      emitEvent({ kind: 'agent.query.pi.event', payload: { event: toPiAgentStreamEvent(event) } })
       switch (event.type) {
         case 'message_update': {
           const aEvent = event.assistantMessageEvent
           if (aEvent.type === 'text_delta') {
             fullText += aEvent.delta
-            emitEvent({ kind: 'agent.query.delta', payload: { delta: aEvent.delta, fullText } })
-          } else if (aEvent.type === 'toolcall_start') {
+          } else if (aEvent.type === 'toolcall_start' || aEvent.type === 'toolcall_delta' || aEvent.type === 'toolcall_end') {
             hasToolEvent = true
-            const partialCall = aEvent.partial.content[aEvent.contentIndex]
-            const toolName = partialCall?.type === 'toolCall' ? partialCall.name : 'unknown'
-            const toolCallId = partialCall?.type === 'toolCall' ? partialCall.id : `idx-${aEvent.contentIndex}`
-            toolTimestamps.set(toolCallId, Date.now())
-            emitEvent({ kind: 'agent.query.tool.start', payload: { toolCallId, toolName, state: 'input-streaming', inputPreview: '', startedAt: Date.now() } })
-          } else if (aEvent.type === 'toolcall_delta') {
-            hasToolEvent = true
-            const partialCall = aEvent.partial.content[aEvent.contentIndex]
-            const toolName = partialCall?.type === 'toolCall' ? partialCall.name : 'unknown'
-            const toolCallId = partialCall?.type === 'toolCall' ? partialCall.id : `idx-${aEvent.contentIndex}`
-            const argsPreview = partialCall?.type === 'toolCall' ? stringifyPreview(partialCall.arguments ?? {}) : ''
-            emitEvent({ kind: 'agent.query.tool.delta', payload: { toolCallId, toolName, state: 'input-streaming', delta: aEvent.delta, inputPreview: argsPreview, startedAt: toolTimestamps.get(toolCallId) } })
-          } else if (aEvent.type === 'toolcall_end') {
-            hasToolEvent = true
-            const call = aEvent.toolCall
-            emitEvent({ kind: 'agent.query.tool.start', payload: { toolCallId: call.id, toolName: call.name, state: 'input-available', inputPreview: stringifyPreview(call.arguments), startedAt: toolTimestamps.get(call.id) } })
           }
           break
         }
         case 'tool_execution_end': {
           hasToolEvent = true
-          const startedAt = toolTimestamps.get(event.toolCallId)
-          const finishedAt = Date.now()
-          if (event.isError) {
-            const errorMessage = event.result?.content?.[0]?.type === 'text' ? event.result.content[0].text : 'Tool execution failed'
-            emitEvent({ kind: 'agent.query.tool.error', payload: { toolCallId: event.toolCallId, toolName: event.toolName, state: 'error', inputPreview: '', error: { code: 'AGENT_TOOL_FAILED', message: errorMessage }, startedAt, finishedAt } })
-          } else {
-            const outputPreview = event.result?.content?.[0]?.type === 'text' ? stringifyPreview(event.result.content[0].text) : ''
-            emitEvent({ kind: 'agent.query.tool.complete', payload: { toolCallId: event.toolCallId, toolName: event.toolName, state: 'result', inputPreview: '', outputPreview, result: event.result, startedAt, finishedAt } })
-          }
           break
         }
         case 'message_end':
@@ -210,7 +297,7 @@ async function executeQuery(id: string, params: AgentWorkerQueryParams): Promise
     abortController.signal.addEventListener('abort', abortHandler, { once: true })
 
     try {
-      await agent.continue()
+      await agent.prompt(promptContent)
       await agent.waitForIdle()
     } finally {
       abortController.signal.removeEventListener('abort', abortHandler)

@@ -12,6 +12,7 @@ import {
   HardDrive,
   Package,
   Plus,
+  RefreshCw,
   RotateCcw,
   Save,
   Scale,
@@ -281,13 +282,24 @@ function PythonSandboxPanel() {
 
   const packages = snapshot?.packages.filter((item) => item.name.toLowerCase().includes(query.trim().toLowerCase())) ?? []
   const actionClass = 'inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-[var(--kb-border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--on-surface)] transition-colors hover:bg-[var(--kb-hover)] disabled:cursor-not-allowed disabled:opacity-45'
+  const operationLabel = snapshot?.operation
+    ? `${snapshot.operation.label} · ${formatSavedAt(snapshot.operation.startedAt)}`
+    : null
 
   return (
     <Section title="Python 沙箱" description="Skill 脚本共享一个受控 Python 环境。包变更经过确认，能力包按需安装。" icon={<HardDrive size={20} strokeWidth={1.8} />}>
       <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--kb-border)] pb-4">
         <div>
-          <p className="text-sm font-semibold text-[var(--on-surface)]">{snapshot?.healthy ? '运行正常' : loading ? '正在读取' : '需要检查'}</p>
+          <p className="text-sm font-semibold text-[var(--on-surface)]">
+            {operationLabel ? '正在处理' : snapshot?.healthy ? '运行正常' : loading ? '正在读取' : '需要检查'}
+          </p>
           <p className="mt-1 text-xs text-[var(--on-surface-variant)]">{snapshot?.pythonVersion ?? '尚未检测到 Python venv'} · {formatBytes(snapshot?.totalBytes ?? 0)}</p>
+          {operationLabel ? (
+            <p className="mt-1 inline-flex items-center gap-1 text-xs text-[var(--on-surface-variant)]">
+              <RefreshCw size={12} className="animate-spin" />
+              {operationLabel}
+            </p>
+          ) : null}
         </div>
         <button type="button" className={actionClass} disabled={busy} onClick={() => {
           if (window.confirm('重建 Python 沙箱？用户安装包和能力包会被移除。')) void reset()

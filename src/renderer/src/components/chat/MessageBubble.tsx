@@ -15,6 +15,9 @@ import {
   Table,
   Archive,
   File,
+  MessageSquare,
+  BookOpen,
+  BrainCircuit,
 } from 'lucide-react'
 import type {
   ChatMessage,
@@ -25,6 +28,7 @@ import type {
   ChatMessageCitationPart,
   ChatMessageArtifactPart,
   ChatMessageErrorPart,
+  ChatMessagePipelinePart,
 } from '@/shared/ipc'
 import { isToolResultThinkingPlaceholder } from '@/shared/chatThinking'
 import { useChatStore } from '../../store/useChatStore'
@@ -139,7 +143,28 @@ function visibleMessageParts(parts: ChatMessagePart[]): VisibleMessagePart[] {
   return parts
     .map((part, rawIndex) => ({ part, rawIndex }))
     .filter(({ part }) => part.type !== 'input_document')
+    .filter(({ part }) => part.type !== 'pipeline')
     .filter(({ part }) => part.type !== 'text' || !isStreamingMarkdownTextArtifact(part.text))
+}
+
+function getPipelinePart(parts: ChatMessagePart[]): ChatMessagePipelinePart | null {
+  return parts.find((part): part is ChatMessagePipelinePart => part.type === 'pipeline') ?? null
+}
+
+function PipelineBadge({ part }: { part: ChatMessagePipelinePart }) {
+  const config = part.mode === 'knowledge'
+    ? { label: '知识库', Icon: BookOpen }
+    : part.mode === 'wiki'
+      ? { label: part.wikiWriteback === false ? 'Wiki' : 'Wiki 写回', Icon: BrainCircuit }
+      : { label: '默认', Icon: MessageSquare }
+  const Icon = config.Icon
+
+  return (
+    <span className="inline-flex h-5 items-center gap-1 rounded-md border border-[var(--kb-border)] bg-[var(--kb-card)] px-1.5 text-[10px] leading-none text-[var(--on-surface-variant)]">
+      <Icon size={10} strokeWidth={1.8} />
+      <span>{config.label}</span>
+    </span>
+  )
 }
 
 function CitationPartView({
@@ -294,6 +319,8 @@ export default memo(function MessageBubble({
     setIsVisuallyStreaming(false)
   }, [message.id])
   const displayParts = useMemo(() => visibleMessageParts(message.parts), [message.parts])
+  const pipelinePart = useMemo(() => getPipelinePart(message.parts), [message.parts])
+  const shouldShowPipelineBadge = isAssistant && pipelinePart && pipelinePart.mode !== 'default'
   const lastStreamablePartIndex = displayParts.reduce(
     (lastIndex, item, index) =>
       item.part.type === 'text' || item.part.type === 'thinking' ? index : lastIndex,
@@ -396,6 +423,12 @@ export default memo(function MessageBubble({
           isUser ? 'items-end max-w-[75%]' : 'flex-1 max-w-full'
         }`}
       >
+        {shouldShowPipelineBadge && (
+          <div className="flex justify-start -mb-1">
+            <PipelineBadge part={pipelinePart} />
+          </div>
+        )}
+
         {/* Message body */}
         <div
           className={`rounded-2xl ${
