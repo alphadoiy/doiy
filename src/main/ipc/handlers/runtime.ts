@@ -2,7 +2,14 @@ import type { IpcMain } from 'electron'
 import { IPC_CHANNELS } from '../channels'
 import { fail, ok } from '../response'
 import { BrowserWindow } from 'electron'
-import { getPythonSandboxService, getRuntimeRegistry, provisionManagedRuntime, subscribeRuntimeStatusChanges } from '../../services/runtime'
+import {
+  getPythonSandboxService,
+  getRuntimeProvisionProgress,
+  getRuntimeRegistry,
+  provisionManagedRuntime,
+  subscribeRuntimeProvisionProgressChanges,
+  subscribeRuntimeStatusChanges,
+} from '../../services/runtime'
 import type { PythonSandboxClearInput, PythonSandboxMutationInput, RuntimeProvisionInput } from '@/shared/ipc'
 
 interface RuntimeIdPayload {
@@ -77,6 +84,16 @@ export function registerRuntimeHandlers(ipcMain: IpcMain): void {
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Unknown error'
       return fail('RUNTIME_PROVISION_FAILED', message)
+    }
+  })
+
+  ipcMain.handle(IPC_CHANNELS.runtimeProvisionProgressGet, async (_event) => {
+    try {
+      subscribeRuntimeProvisionProgressChanges(_event.sender)
+      return ok({ progress: getRuntimeProvisionProgress() })
+    } catch (error) {
+      const message = error instanceof Error ? error.message : 'Unknown error'
+      return fail('RUNTIME_PROVISION_PROGRESS_FAILED', message)
     }
   })
 

@@ -142,6 +142,7 @@ export class PythonSandboxService {
     private readonly resourcesRoot: string,
     private readonly bundledPython: BundledPythonManager,
     private readonly baseRequirementsPath: string,
+    private readonly runExclusive: <T>(operation: () => Promise<T>) => Promise<T> = (operation) => operation(),
   ) {}
 
   private get venvRoot(): string {
@@ -411,7 +412,7 @@ export class PythonSandboxService {
       if (input.kind === 'uninstall-pack') {
         ledger.capabilityPacks = ledger.capabilityPacks.filter((id) => id !== input.packId)
       }
-      await this.rebuild(ledger, 'allowNetwork' in input ? input.allowNetwork : false)
+      await this.runExclusive(() => this.rebuild(ledger, 'allowNetwork' in input ? input.allowNetwork : false))
       if (input.kind === 'uninstall-pack') await fs.rm(this.packRoot(input.packId), { recursive: true, force: true })
     } catch (error) {
       this.lastError = error instanceof Error ? error.message : String(error)
@@ -428,14 +429,13 @@ export class PythonSandboxService {
       downloads: this.downloadsRoot,
       'pip-cache': path.join(this.runtimeStateRoot, 'cache', 'pip'),
       temp: path.join(this.runtimeStateRoot, 'tmp'),
-      'skill-artifacts': path.resolve('.doiy', 'runtime', 'artifacts', 'skills'),
     }
     await fs.rm(roots[input.category], { recursive: true, force: true })
     return this.publish()
   }
 
   async reset(): Promise<PythonSandboxSnapshot> {
-    await this.rebuild({ ...DEFAULT_LEDGER }, false)
+    await this.runExclusive(() => this.rebuild({ ...DEFAULT_LEDGER }, false))
     for (const pack of PACKS) await fs.rm(this.packRoot(pack.id), { recursive: true, force: true })
     return this.publish()
   }
@@ -473,7 +473,6 @@ export class PythonSandboxService {
       ['downloads', '下载缓存', this.downloadsRoot, true],
       ['pip-cache', 'pip 缓存', path.join(this.runtimeStateRoot, 'cache', 'pip'), true],
       ['temp', '临时文件', path.join(this.runtimeStateRoot, 'tmp'), true],
-      ['skill-artifacts', 'Skill 产物', path.resolve('.doiy', 'runtime', 'artifacts', 'skills'), true],
       ['bundled-readonly', '应用内置资源', path.join(this.resourcesRoot, 'runtime'), false],
     ].map(([category, label, root, clearable]) => ({ category, label, root, bytes: 0, clearable }) as PythonSandboxStorageItem & { root: string })
     for (const item of storageItems) {
@@ -494,7 +493,9 @@ export class PythonSandboxService {
     return {
       healthy: Boolean(pythonVersion) && !this.lastError,
       pythonVersion,
-      totalBytes: storage.reduce((sum, item) => sum + item.bytes, 0),
+      totalBytes: storage
+        .filter((item) => item.category !== 'bundled-readonly')
+        .reduce((sum, item) => sum + item.bytes, 0),
       storage,
       packages: packages.sort((a, b) => a.name.localeCompare(b.name)),
       capabilityPacks,

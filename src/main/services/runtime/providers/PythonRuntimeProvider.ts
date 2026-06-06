@@ -64,6 +64,28 @@ function applySandbox(spec: CommandSpec, request: RuntimeExecRequest): CommandSp
     : spec
 }
 
+async function packageInstallDetail(packages: string[]): Promise<string> {
+  const requirementIndex = packages.findIndex((item) => item === '-r' || item === '--requirement')
+  if (requirementIndex >= 0 && packages[requirementIndex + 1]) {
+    try {
+      const requirementsPath = packages[requirementIndex + 1]
+      const requirements = (await fs.readFile(requirementsPath, 'utf8'))
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter((line) => line && !line.startsWith('#'))
+        .map((line) => line.split(/[=<>~! ]/)[0])
+        .filter(Boolean)
+      if (requirements.length > 0) {
+        return `安装 ${requirements.slice(0, 3).join(', ')}${requirements.length > 3 ? ` 等 ${requirements.length} 项` : ''}`
+      }
+    } catch { /* fall back to file name */ }
+    return `安装 ${path.basename(packages[requirementIndex + 1])} 中的基础依赖`
+  }
+  const namedPackages = packages.filter((item) => !item.startsWith('-'))
+  if (namedPackages.length === 0) return '安装基础依赖'
+  return `安装 ${namedPackages.slice(0, 3).join(', ')}${namedPackages.length > 3 ? ` 等 ${namedPackages.length} 项` : ''}`
+}
+
 /**
  * Build the canonical marker content for a list of package specs.
  * Requirements file contents are included so edits trigger reprovisioning.
@@ -247,7 +269,8 @@ export class PythonRuntimeProvider implements RuntimeProvider {
     }
   }
 
-  private async ensureVenvPip(venvPython: string): Promise<void> {
+  private async ensureVenvPip(venvPython: string, onProgress?: RuntimeProvisionOptions['onProgress']): Promise<void> {
+    onProgress?.({ phase: 'ensurepip', label: '检查 pip', detail: '确认虚拟环境里的 pip 可用', progress: 45 })
     const env = await this.getPythonEnv()
     try {
       await execFileAsync(venvPython, ['-m', 'pip', '--version'], { env, windowsHide: true })
@@ -337,6 +360,7 @@ export class PythonRuntimeProvider implements RuntimeProvider {
       } catch { /* venv does not exist */ }
 
       if (!venvExists) {
+        options?.onProgress?.({ phase: 'venv-create', label: '创建 Python 环境', detail: path.basename(venvPath), progress: 30 })
         logger.info({ venvPath }, 'creating python venv')
         await fs.mkdir(path.dirname(venvPath), { recursive: true })
         try {
@@ -357,7 +381,7 @@ export class PythonRuntimeProvider implements RuntimeProvider {
         }
       }
 
-      await this.ensureVenvPip(venvPython)
+      await this.ensureVenvPip(venvPython, options?.onProgress)
 
       // Install packages — skip if already provisioned with the same set
       if (options?.packages?.length) {
@@ -384,6 +408,12 @@ export class PythonRuntimeProvider implements RuntimeProvider {
             return this.provision(options)
           }
           logger.info({ venvPath, packages: options.packages }, 'installing packages into venv')
+          options.onProgress?.({
+            phase: 'pip-install',
+            label: '安装基础依赖',
+            detail: await packageInstallDetail(options.packages),
+            progress: 68,
+          })
           const pipArgs = ['-m', 'pip', 'install', '--upgrade', ...options.packages]
           await execFileAsync(venvPython, pipArgs, {
             env: await this.getPythonEnv(),

@@ -10,7 +10,7 @@ import { enqueuePendingThumbnails, initThumbnailService } from './services/thumb
 import { initWikiStorage } from './services/wiki'
 import { initAgentServices, stopAgentServices } from './services/agent'
 import { stopChatServices } from './services/chat'
-import { initRuntimeServices, stopRuntimeServices } from './services/runtime'
+import { scheduleRuntimeServicesStartup, stopRuntimeServices } from './services/runtime'
 import { initWorkers, markWorkersStopping, stopWorkers } from './workers/WorkerManager'
 import { getLogger } from './services/logging/LoggerService'
 
@@ -51,14 +51,13 @@ app.whenReady().then(async () => {
 
     createMainWindow(app, {
       ...getWindowBootstrapOptions(),
-      onReadyToShow: () => startupWindow.close(),
+      onReadyToShow: () => {
+        startupWindow.close()
+        scheduleRuntimeServicesStartup(app, 2500)
+      },
       onLoadFailure: (error) => showStartupFailure(startupWindow, error),
     })
     registerIpc(ipcMain, app)
-
-    void initRuntimeServices(app).catch((error) => {
-      logger.error({ error }, 'runtime services initialization failed')
-    })
 
     app.on('activate', () => {
       if (BrowserWindow.getAllWindows().length === 0) {

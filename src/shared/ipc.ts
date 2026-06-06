@@ -55,13 +55,45 @@ export type RuntimeStatusChangedPayload = {
   updatedAt: number
 }
 
+export type RuntimeProvisionPhase =
+  | 'idle'
+  | 'scheduled'
+  | 'fingerprint'
+  | 'venv-create'
+  | 'ensurepip'
+  | 'pip-install'
+  | 'publish-status'
+  | 'complete'
+  | 'failed'
+
+export type RuntimeProvisionProgressSnapshot = {
+  runtimeId: string
+  phase: RuntimeProvisionPhase
+  label: string
+  detail?: string
+  progress: number
+  startedAt?: number
+  updatedAt: number
+  finishedAt?: number
+  elapsedMs?: number
+  phaseElapsedMs?: number
+  error?: string
+}
+
+export type RuntimeProvisionProgressResult = {
+  progress: RuntimeProvisionProgressSnapshot
+}
+
+export type RuntimeProvisionProgressChangedPayload = {
+  progress: RuntimeProvisionProgressSnapshot
+}
+
 export type PythonSandboxStorageCategory =
   | 'venv'
   | 'capability-packs'
   | 'downloads'
   | 'pip-cache'
   | 'temp'
-  | 'skill-artifacts'
   | 'bundled-readonly'
 
 export type PythonSandboxStorageItem = {
@@ -131,7 +163,7 @@ export type PythonSandboxMutationInput =
   | { kind: 'uninstall-pack'; packId: PythonCapabilityPackId }
 
 export type PythonSandboxClearInput = {
-  category: Extract<PythonSandboxStorageCategory, 'downloads' | 'pip-cache' | 'temp' | 'skill-artifacts'>
+  category: Extract<PythonSandboxStorageCategory, 'downloads' | 'pip-cache' | 'temp'>
 }
 
 export type PythonSandboxSnapshotResult = { snapshot: PythonSandboxSnapshot }
@@ -1488,6 +1520,8 @@ export interface WorkbenchApi {
   healthCheckRuntime: (runtimeId: string) => Promise<IpcResponse<RuntimeHealthSingleResult>>
   provisionRuntime: (input: RuntimeProvisionInput) => Promise<IpcResponse<RuntimeProvisionSingleResult>>
   onRuntimeStatusChanged: (listener: (payload: RuntimeStatusChangedPayload) => void) => (() => void)
+  getRuntimeProvisionProgress: () => Promise<IpcResponse<RuntimeProvisionProgressResult>>
+  onRuntimeProvisionProgressChanged: (listener: (payload: RuntimeProvisionProgressChangedPayload) => void) => (() => void)
   getPythonSandbox: () => Promise<IpcResponse<PythonSandboxSnapshotResult>>
   previewPythonSandboxInstall: (packages: string[], allowNetwork: boolean) => Promise<IpcResponse<PythonSandboxInstallPreviewResult>>
   applyPythonSandboxMutation: (input: PythonSandboxMutationInput) => Promise<IpcResponse<PythonSandboxSnapshotResult>>

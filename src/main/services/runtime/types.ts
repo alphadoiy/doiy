@@ -2,6 +2,7 @@ import type {
   RuntimeCapability,
   RuntimeDetectResult,
   RuntimeHealthCheckResult,
+  RuntimeProvisionProgressSnapshot,
   RuntimeProvisionResult,
 } from '@/shared/ipc'
 import type { RuntimeSandboxLaunch } from './sandbox/types'
@@ -15,12 +16,15 @@ export type {
   RuntimeHealthCheckResult,
   RuntimeStatusSnapshot,
   RuntimeStatusChangedPayload,
+  RuntimeProvisionProgressSnapshot,
+  RuntimeProvisionProgressChangedPayload,
 } from '@/shared/ipc'
 
 // ── Internal-only types (not exposed over IPC) ─────────────────────────────────
 
 export interface RuntimeProvisionOptions {
   packages?: string[]
+  onProgress?: (progress: Partial<RuntimeProvisionProgressSnapshot>) => void
 }
 
 export interface RuntimeExecRequest {

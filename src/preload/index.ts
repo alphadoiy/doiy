@@ -81,6 +81,8 @@ import type {
   ReanchorNoteInput,
   RuntimeDetectSingleResult,
   RuntimeHealthSingleResult,
+  RuntimeProvisionProgressChangedPayload,
+  RuntimeProvisionProgressResult,
   RuntimeProvisionInput,
   RuntimeProvisionSingleResult,
   RuntimeStatusChangedPayload,
@@ -403,6 +405,17 @@ const api: WorkbenchApi = {
     ipcRenderer.on(IPC_CHANNELS.runtimeStatusChanged, handler)
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.runtimeStatusChanged, handler)
+    }
+  },
+  getRuntimeProvisionProgress: (): Promise<IpcResponse<RuntimeProvisionProgressResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.runtimeProvisionProgressGet),
+  onRuntimeProvisionProgressChanged: (listener: (payload: RuntimeProvisionProgressChangedPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: RuntimeProvisionProgressChangedPayload) => {
+      listener(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.runtimeProvisionProgressChanged, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.runtimeProvisionProgressChanged, handler)
     }
   },
   getPythonSandbox: (): Promise<IpcResponse<PythonSandboxSnapshotResult>> =>

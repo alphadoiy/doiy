@@ -126,6 +126,8 @@ export const IPC_CHANNELS = {
   runtimeHealthCheck: 'runtime:health-check',
   runtimeProvision: 'runtime:provision',
   runtimeStatusChanged: 'runtime:status-changed',
+  runtimeProvisionProgressGet: 'runtime:provision-progress-get',
+  runtimeProvisionProgressChanged: 'runtime:provision-progress-changed',
   pythonSandboxGet: 'python-sandbox:get',
   pythonSandboxPreviewInstall: 'python-sandbox:preview-install',
   pythonSandboxMutate: 'python-sandbox:mutate',
