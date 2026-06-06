@@ -100,7 +100,7 @@ export default function ArtifactsPage() {
   }, [])
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[var(--surface)]">
+    <div className="flex h-full min-h-0 flex-col">
       <header className="shrink-0 border-b border-[var(--kb-border)] px-5 py-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="min-w-0">

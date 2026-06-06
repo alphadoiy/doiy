@@ -20,8 +20,8 @@ const variantClasses: Record<ButtonVariant, string> = {
 };
 
 const sizeClasses: Record<ButtonSize, string> = {
-  sm: "h-8 gap-1.5 rounded-lg px-3 text-[13px]",
-  md: "h-9 gap-2 rounded-lg px-3.5 text-[13px]",
+  sm: "h-[var(--control-height-sm)] gap-[var(--space-1-5)] rounded-[var(--control-radius-sm)] px-[var(--control-px-sm)] text-[length:var(--control-font-size)]",
+  md: "h-[var(--control-height-md)] gap-[var(--space-2)] rounded-[var(--control-radius-md)] px-[var(--control-px-md)] text-[length:var(--control-font-size)]",
 };
 
 export function Button({
@@ -40,7 +40,7 @@ export function Button({
     <button
       type={type}
       className={cx(
-        "inline-flex cursor-pointer select-none items-center justify-center border-0 font-medium transition-[background,color,opacity,transform] duration-[120ms] active:scale-[0.98] disabled:cursor-default disabled:opacity-60 disabled:active:scale-100",
+        "inline-flex cursor-pointer select-none items-center justify-center border-0 font-[var(--font-weight-medium)] transition-[background,color,opacity,transform] duration-[120ms] active:scale-[0.98] disabled:cursor-default disabled:opacity-60 disabled:active:scale-100",
         "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-focus)] focus-visible:ring-offset-0",
         sizeClasses[size],
         variantClasses[variant],

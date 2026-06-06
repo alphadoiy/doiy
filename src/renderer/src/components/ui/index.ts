@@ -14,4 +14,6 @@ export { Menu, MenuItem, MenuSeparator } from "./Menu";
 export type { MenuItemProps, MenuProps } from "./Menu";
 export { Surface } from "./Surface";
 export type { SurfaceProps } from "./Surface";
+export { Skeleton } from "./Skeleton";
+export type { SkeletonProps } from "./Skeleton";
 export { cx } from "./utils";

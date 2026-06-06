@@ -120,9 +120,9 @@ export default function SkillsPage() {
   }
 
   return (
-    <div className="flex h-full min-h-0 bg-[var(--surface)] text-[var(--on-surface)]">
-      <aside className="flex w-[320px] shrink-0 flex-col border-r border-[var(--kb-border)] bg-[color-mix(in_oklch,var(--surface-container),transparent_28%)] backdrop-blur-xl">
-        <div className="flex min-h-[61px] items-center justify-between gap-2 border-b border-[var(--kb-border)] bg-[color-mix(in_oklch,var(--surface),transparent_42%)] px-4 py-3">
+    <div className="flex h-full min-h-0 text-[var(--on-surface)]">
+      <aside className="flex w-[320px] shrink-0 flex-col border-r border-[var(--kb-border)] bg-transparent">
+        <div className="flex min-h-[61px] items-center justify-between gap-2 border-b border-[var(--kb-border)] bg-transparent px-4 py-3">
           <div>
             <h1 className="text-[15px] font-semibold leading-tight">Skills</h1>
             <p className="mt-1 text-[11px] text-[var(--on-surface-variant)]">保存在 .doiy/skills</p>
@@ -266,10 +266,10 @@ export default function SkillsPage() {
         </div>
       </aside>
 
-      <section className="flex min-w-0 flex-1 flex-col bg-[color-mix(in_oklch,var(--surface),transparent_12%)]">
+      <section className="flex min-w-0 flex-1 flex-col">
         {activeSkill ? (
           <>
-            <header className="flex min-h-[61px] items-center justify-between gap-3 border-b border-[var(--kb-border)] bg-[color-mix(in_oklch,var(--surface-container),transparent_45%)] px-5 py-3 backdrop-blur-xl">
+            <header className="flex min-h-[61px] items-center justify-between gap-3 border-b border-[var(--kb-border)] bg-transparent px-5 py-3">
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
                   <h2 className="truncate text-[16px] font-semibold">{activeSkill.name}</h2>
@@ -336,7 +336,7 @@ export default function SkillsPage() {
             </header>
 
             <div className="grid min-h-0 flex-1 grid-cols-[minmax(0,1fr)_280px]">
-              <div className="min-h-0 border-r border-[var(--kb-border)] bg-[color-mix(in_oklch,var(--surface-container),transparent_60%)]">
+              <div className="min-h-0 border-r border-[var(--kb-border)] bg-transparent">
                 {detailMode === 'preview' ? (
                   <div className="skills-stable-scroll h-full overflow-y-auto px-6 py-5">
                     <div className="mx-auto max-w-[860px] rounded-2xl border border-[var(--kb-border)] bg-[color-mix(in_oklch,var(--surface),transparent_22%)] p-6 shadow-[0_1px_0_rgba(255,255,255,0.06)_inset,0_18px_48px_-22px_rgba(0,0,0,0.24)] backdrop-blur-xl">
@@ -357,7 +357,7 @@ export default function SkillsPage() {
                   />
                 )}
               </div>
-              <aside className="skills-stable-scroll min-h-0 overflow-y-auto bg-[color-mix(in_oklch,var(--surface-container),transparent_34%)] p-4 backdrop-blur-xl">
+              <aside className="skills-stable-scroll min-h-0 overflow-y-auto bg-transparent p-4">
                 <div className="mb-3 flex items-center gap-2 text-[12px] font-semibold">
                   <FolderOpen size={15} /> 文件
                 </div>

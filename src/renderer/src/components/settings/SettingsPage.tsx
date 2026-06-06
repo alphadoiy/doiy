@@ -2,27 +2,17 @@ import { useEffect, useState } from 'react'
 import type { ReactNode } from 'react'
 import {
   Bot,
-  Check,
-  ChevronDown,
   DatabaseZap,
-  Eye,
-  EyeOff,
-  KeyRound,
-  Link2,
   HardDrive,
   Package,
   Plus,
   RefreshCw,
   RotateCcw,
   Save,
-  Scale,
   Search,
-  Settings2,
   Sparkles,
   Trash2,
 } from 'lucide-react'
-import * as DropdownMenu from '@radix-ui/react-dropdown-menu'
-import * as Tabs from '@radix-ui/react-tabs'
 import * as Tooltip from '@radix-ui/react-tooltip'
 import {
   selectSettingsBaseUrl,
@@ -42,22 +32,9 @@ import {
   useSettingsStore,
 } from '../../store/useSettingsStore'
 import { usePythonSandboxStore } from '../../store/usePythonSandboxStore'
-
-const LG_QUERY = '(min-width: 1024px)'
-
-function useLgUp(): boolean {
-  const [matches, setMatches] = useState(() =>
-    typeof window !== 'undefined' ? window.matchMedia(LG_QUERY).matches : true,
-  )
-  useEffect(() => {
-    const mq = window.matchMedia(LG_QUERY)
-    const onChange = () => setMatches(mq.matches)
-    mq.addEventListener('change', onChange)
-    setMatches(mq.matches)
-    return () => mq.removeEventListener('change', onChange)
-  }, [])
-  return matches
-}
+import { useRuntimeProvisionStore } from '../../store/useRuntimeProvisionStore'
+import { Skeleton } from '../ui'
+import { FormInput, FormSelect, NumberInput, SecretInput } from './SettingsFormControls'
 
 function formatSavedAt(timestamp: number | null): string {
   if (!timestamp) return ''
@@ -96,52 +73,30 @@ const PROVIDERS = [
   },
 ] as const
 
-const inputClassName =
-  'w-full rounded-xl border border-[var(--kb-border)] bg-[var(--surface)]/90 px-4 py-3 text-sm text-[var(--on-surface)] shadow-sm outline-none transition-[border-color,box-shadow,background-color] duration-150 placeholder:text-[var(--on-surface-variant)] focus:border-[var(--kb-accent)] focus:ring-[3px] focus:ring-[color-mix(in_oklch,var(--kb-accent),transparent_82%)] disabled:cursor-not-allowed disabled:opacity-55'
+const CLEARABLE_STORAGE_CATEGORIES = new Set(['downloads', 'pip-cache', 'temp'])
 
-const triggerChevronClass =
-  'pointer-events-none absolute top-1/2 right-3.5 -translate-y-1/2 text-[var(--on-surface-variant)] opacity-70'
-
-type FieldProps = {
-  id: string
-  icon: ReactNode
-  label: string
-  hint?: string
-  children: ReactNode
-}
-
-function Field({ id, icon, label, hint, children }: FieldProps) {
-  return (
-    <div className="space-y-2">
-      <label className="flex items-center gap-2 text-[13px] font-medium text-[var(--on-surface)]" htmlFor={id}>
-        <span className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-[var(--kb-card)] text-[var(--on-surface-variant)] ring-1 ring-[var(--kb-card-border)]">
-          {icon}
-        </span>
-        {label}
-      </label>
-      {children}
-      {hint ? <p className="pl-9 text-xs leading-relaxed text-[var(--on-surface-variant)]">{hint}</p> : null}
-    </div>
-  )
+function isClearableStorageCategory(category: string): category is 'downloads' | 'pip-cache' | 'temp' {
+  return CLEARABLE_STORAGE_CATEGORIES.has(category)
 }
 
 type SectionProps = {
+  id?: string
   title: string
   description: string
   icon: ReactNode
   children: ReactNode
 }
 
-function Section({ title, description, icon, children }: SectionProps) {
+function Section({ id, title, description, icon, children }: SectionProps) {
   return (
-    <section className="rounded-2xl border border-[var(--kb-border)] bg-[color-mix(in_oklch,var(--surface-container),transparent_35%)] p-6 shadow-[0_1px_0_rgba(255,255,255,0.06)_inset,0_12px_40px_-12px_rgba(0,0,0,0.08)] dark:shadow-[0_1px_0_rgba(255,255,255,0.04)_inset,0_12px_40px_-12px_rgba(0,0,0,0.45)]">
-      <div className="mb-6 flex gap-3 border-b border-[var(--kb-border)] pb-5">
-        <span className="inline-flex size-10 shrink-0 items-center justify-center rounded-xl bg-[var(--kb-accent)]/12 text-[var(--kb-accent)] ring-1 ring-[var(--kb-accent)]/20">
+    <section id={id} className="scroll-mt-5">
+      <div className="mb-6 flex gap-3">
+        <span className="mt-0.5 inline-flex size-7 shrink-0 items-center justify-center rounded-lg text-[var(--on-surface)]">
           {icon}
         </span>
         <div className="min-w-0 space-y-1">
-          <h2 className="text-base font-semibold tracking-tight text-[var(--on-surface)]">{title}</h2>
-          <p className="text-xs leading-relaxed text-[var(--on-surface-variant)]">{description}</p>
+          <h2 className="text-lg font-semibold tracking-tight text-[var(--on-surface)]">{title}</h2>
+          <p className="max-w-xl text-xs leading-relaxed text-[var(--on-surface-variant)]">{description}</p>
         </div>
       </div>
       <div className="space-y-5">{children}</div>
@@ -149,113 +104,123 @@ function Section({ title, description, icon, children }: SectionProps) {
   )
 }
 
-type ProviderSelectProps = {
-  value: string
-  onChange: (value: string) => void
-  disabled: boolean
+type ConfigRowProps = {
+  id: string
+  label: string
+  hint?: string
+  children: ReactNode
 }
 
-function ProviderSelect({ value, onChange, disabled }: ProviderSelectProps) {
-  const active = PROVIDERS.find((p) => p.value === value) ?? PROVIDERS[0]
+function ConfigRow({ id, label, hint, children }: ConfigRowProps) {
   return (
-    <DropdownMenu.Root>
-      <DropdownMenu.Trigger asChild disabled={disabled}>
-        <button
-          type="button"
-          id="provider-name"
-          className={`${inputClassName} flex w-full cursor-pointer items-center gap-3 pr-10 text-left`}
-        >
-          <Bot size={16} className="shrink-0 text-[var(--on-surface-variant)]" />
-          <span className="min-w-0 flex-1 truncate">{active.label}</span>
-          <ChevronDown size={16} className={triggerChevronClass} />
-        </button>
-      </DropdownMenu.Trigger>
-      <DropdownMenu.Portal>
-        <DropdownMenu.Content
-          sideOffset={6}
-          align="start"
-          className="z-[100] min-w-[var(--radix-dropdown-menu-trigger-width)] max-w-[min(100vw-2rem,22rem)] rounded-xl border border-[var(--kb-menu-border)] bg-[var(--kb-menu-bg)] p-1.5 shadow-[0_12px_40px_-8px_rgba(0,0,0,0.18)] backdrop-blur-xl"
-        >
-          {PROVIDERS.map((p) => {
-            const selected = p.value === value
-            return (
-              <DropdownMenu.Item
-                key={p.value}
-                className="flex cursor-pointer gap-3 rounded-lg px-2.5 py-2.5 outline-none transition-colors data-[highlighted]:bg-[var(--kb-hover)]"
-                onSelect={() => onChange(p.value)}
-              >
-                <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-                  <span className="text-[13px] font-medium text-[var(--on-surface)]">{p.label}</span>
-                  <span className="text-[11px] leading-snug text-[var(--on-surface-variant)]">{p.description}</span>
-                </div>
-                {selected ? <Check size={16} className="mt-0.5 shrink-0 text-[var(--kb-accent)]" strokeWidth={2.5} /> : null}
-              </DropdownMenu.Item>
-            )
-          })}
-        </DropdownMenu.Content>
-      </DropdownMenu.Portal>
-    </DropdownMenu.Root>
+    <div className="grid gap-2 py-2 lg:grid-cols-[11rem_minmax(0,1fr)] lg:items-start">
+      <label id={`${id}-label`} className="pt-3 text-sm font-medium text-[var(--on-surface)]" htmlFor={id}>
+        {label}
+      </label>
+      <div className="min-w-0 space-y-1.5">
+        {children}
+        {hint ? <p className="text-xs leading-relaxed text-[var(--on-surface-variant)]">{hint}</p> : null}
+      </div>
+    </div>
   )
 }
 
-type SecretInputProps = {
+type ByokPanelProps = {
   id: string
-  value: string
-  onChange: (value: string) => void
-  placeholder: string
-  disabled: boolean
-  show: boolean
-  onToggleShow: () => void
-  toggleLabelShown: string
-  toggleLabelHidden: string
+  icon: ReactNode
+  title: string
+  description: string
+  children: ReactNode
 }
 
-function SecretInput({
-  id,
-  value,
-  onChange,
-  placeholder,
-  disabled,
-  show,
-  onToggleShow,
-  toggleLabelShown,
-  toggleLabelHidden,
-}: SecretInputProps) {
+function ByokPanel({ id, icon, title, description, children }: ByokPanelProps) {
   return (
-    <div className="relative">
-      <input
-        id={id}
-        type={show ? 'text' : 'password'}
-        value={value}
-        onChange={(event) => onChange(event.target.value)}
-        placeholder={placeholder}
-        disabled={disabled}
-        autoComplete="off"
-        className={`${inputClassName} pr-12`}
-      />
-      <Tooltip.Root delayDuration={400}>
-        <Tooltip.Trigger asChild>
-          <button
-            type="button"
-            onClick={onToggleShow}
-            aria-label={show ? toggleLabelShown : toggleLabelHidden}
-            className="absolute top-1/2 right-2.5 inline-flex -translate-y-1/2 cursor-pointer items-center justify-center rounded-lg p-2 text-[var(--on-surface-variant)] transition-[background,color] duration-150 hover:bg-[var(--hover-bg)] hover:text-[var(--on-surface)]"
-          >
-            {show ? <EyeOff size={16} /> : <Eye size={16} />}
-          </button>
-        </Tooltip.Trigger>
-        <Tooltip.Portal>
-          <Tooltip.Content
-            side="left"
-            sideOffset={6}
-            className="z-[100] select-none rounded-lg bg-[rgba(30,30,30,0.92)] px-2.5 py-1.5 text-[11px] text-white shadow-lg dark:bg-[rgba(240,240,240,0.95)] dark:text-[#1a1a1a]"
-          >
-            {show ? '隐藏输入' : '临时显示'}
-            <Tooltip.Arrow className="fill-[rgba(30,30,30,0.92)] dark:fill-[rgba(240,240,240,0.95)]" />
-          </Tooltip.Content>
-        </Tooltip.Portal>
-      </Tooltip.Root>
-    </div>
+    <section id={id} className="scroll-mt-5 rounded-2xl bg-[color-mix(in_srgb,var(--on-surface)_3.5%,transparent)] px-5 py-5 sm:px-6">
+      <div className="grid gap-5 xl:grid-cols-[15rem_minmax(0,1fr)]">
+        <div className="min-w-0">
+          <div className="flex items-start gap-3">
+            <span className="mt-0.5 inline-flex size-8 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--on-surface)_6%,transparent)] text-[var(--on-surface)]">
+              {icon}
+            </span>
+            <div className="min-w-0">
+              <h2 className="text-lg font-semibold tracking-tight text-[var(--on-surface)]">{title}</h2>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--on-surface-variant)]">{description}</p>
+            </div>
+          </div>
+        </div>
+        <div className="min-w-0 space-y-2">{children}</div>
+      </div>
+    </section>
+  )
+}
+
+function PythonSandboxSkeleton() {
+  return (
+    <Section
+      title="Python 沙箱"
+      description="Skill 脚本共享一个受控 Python 环境。包变更经过确认，能力包按需安装。"
+      icon={<HardDrive size={20} strokeWidth={1.8} />}
+    >
+      <div className="space-y-5" aria-label="正在加载 Python 环境">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[color-mix(in_srgb,var(--on-surface)_4%,transparent)] px-4 py-3">
+          <div className="min-w-0 flex-1 space-y-2">
+            <Skeleton className="h-4 w-28" />
+            <Skeleton className="h-3 w-56 max-w-full" />
+          </div>
+          <Skeleton className="h-[var(--control-height-md)] w-20 rounded-[var(--control-radius-md)]" />
+        </div>
+
+        <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+          {Array.from({ length: 4 }).map((_, index) => (
+            <div key={index} className="min-h-16 rounded-xl bg-[color-mix(in_srgb,var(--on-surface)_4%,transparent)] px-3 py-2.5">
+              <Skeleton className="h-3 w-20" />
+              <Skeleton className="mt-2 h-4 w-14" />
+            </div>
+          ))}
+        </div>
+
+        <div className="space-y-2">
+          <Skeleton className="h-4 w-16" />
+          <div className="grid gap-2 lg:grid-cols-3">
+            {Array.from({ length: 3 }).map((_, index) => (
+              <div key={index} className="rounded-xl bg-[color-mix(in_srgb,var(--on-surface)_4%,transparent)] p-3">
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <Skeleton className="h-4 w-24" />
+                    <Skeleton className="h-3 w-full" />
+                    <Skeleton className="h-3 w-4/5" />
+                  </div>
+                  <Skeleton className="size-4 rounded-[var(--radius-sm)]" />
+                </div>
+                <div className="mt-3 flex items-center justify-between gap-2">
+                  <Skeleton className="h-3 w-20" />
+                  <Skeleton className="h-[var(--control-height-sm)] w-14 rounded-[var(--control-radius-sm)]" />
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+
+        <div className="space-y-3">
+          <div className="flex flex-col gap-2 sm:flex-row">
+            <Skeleton className="h-[var(--control-height-lg)] flex-1 rounded-[var(--control-radius-lg)]" />
+            <Skeleton className="h-[var(--control-height-md)] w-20 rounded-[var(--control-radius-md)]" />
+          </div>
+          <Skeleton className="h-[var(--control-height-lg)] rounded-[var(--control-radius-lg)]" />
+          <div className="rounded-xl bg-[color-mix(in_srgb,var(--on-surface)_4%,transparent)] px-3 py-2.5">
+            {Array.from({ length: 5 }).map((_, index) => (
+              <div key={index} className="flex items-center justify-between gap-3 py-2">
+                <div className="min-w-0 flex-1 space-y-1.5">
+                  <Skeleton className="h-4 w-32" />
+                  <Skeleton className="h-3 w-56 max-w-full" />
+                </div>
+                <Skeleton className="h-[var(--control-height-sm)] w-14 rounded-[var(--control-radius-sm)]" />
+              </div>
+            ))}
+          </div>
+        </div>
+      </div>
+    </Section>
   )
 }
 
@@ -272,6 +237,7 @@ function PythonSandboxPanel() {
   const uninstallPack = usePythonSandboxStore((state) => state.uninstallPack)
   const clear = usePythonSandboxStore((state) => state.clear)
   const reset = usePythonSandboxStore((state) => state.reset)
+  const provisionPhase = useRuntimeProvisionStore((state) => state.progress?.phase)
   const [packageInput, setPackageInput] = useState('')
   const [query, setQuery] = useState('')
 
@@ -280,15 +246,25 @@ function PythonSandboxPanel() {
     return subscribe()
   }, [load, subscribe])
 
+  useEffect(() => {
+    if (provisionPhase === 'complete' || provisionPhase === 'failed') {
+      void load()
+    }
+  }, [load, provisionPhase])
+
   const packages = snapshot?.packages.filter((item) => item.name.toLowerCase().includes(query.trim().toLowerCase())) ?? []
-  const actionClass = 'inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-[var(--kb-border)] bg-[var(--surface)] px-3 text-xs font-medium text-[var(--on-surface)] transition-colors hover:bg-[var(--kb-hover)] disabled:cursor-not-allowed disabled:opacity-45'
+  const actionClass = 'inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-transparent bg-[color-mix(in_srgb,var(--on-surface)_7%,transparent)] px-3 text-xs font-medium text-[var(--on-surface)] transition-colors hover:bg-[var(--kb-hover)] disabled:cursor-not-allowed disabled:opacity-45'
   const operationLabel = snapshot?.operation
     ? `${snapshot.operation.label} · ${formatSavedAt(snapshot.operation.startedAt)}`
     : null
 
+  if (loading && !snapshot) {
+    return <PythonSandboxSkeleton />
+  }
+
   return (
     <Section title="Python 沙箱" description="Skill 脚本共享一个受控 Python 环境。包变更经过确认，能力包按需安装。" icon={<HardDrive size={20} strokeWidth={1.8} />}>
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--kb-border)] pb-4">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[color-mix(in_srgb,var(--on-surface)_4%,transparent)] px-4 py-3">
         <div>
           <p className="text-sm font-semibold text-[var(--on-surface)]">
             {operationLabel ? '正在处理' : snapshot?.healthy ? '运行正常' : loading ? '正在读取' : '需要检查'}
@@ -312,13 +288,15 @@ function PythonSandboxPanel() {
 
       <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
         {snapshot?.storage.map((item) => (
-          <div key={item.category} className="flex min-h-16 items-center justify-between gap-2 rounded-lg border border-[var(--kb-border)] bg-[var(--kb-card)] px-3 py-2.5">
+          <div key={item.category} className="flex min-h-16 items-center justify-between gap-2 rounded-xl bg-[color-mix(in_srgb,var(--on-surface)_4%,transparent)] px-3 py-2.5">
             <div className="min-w-0">
               <p className="truncate text-xs text-[var(--on-surface-variant)]">{item.label}</p>
               <p className="mt-1 text-sm font-semibold text-[var(--on-surface)]">{formatBytes(item.bytes)}</p>
             </div>
             {item.clearable ? (
-              <button type="button" aria-label={`清理${item.label}`} title={`清理${item.label}`} disabled={busy} className="rounded-md p-1.5 text-[var(--on-surface-variant)] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)] disabled:opacity-45" onClick={() => void clear(item.category as 'downloads' | 'pip-cache' | 'temp' | 'skill-artifacts')}>
+              <button type="button" aria-label={`清理${item.label}`} title={`清理${item.label}`} disabled={busy} className="rounded-md p-1.5 text-[var(--on-surface-variant)] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)] disabled:opacity-45" onClick={() => {
+                if (isClearableStorageCategory(item.category)) void clear(item.category)
+              }}>
                 <Trash2 size={14} />
               </button>
             ) : null}
@@ -330,7 +308,7 @@ function PythonSandboxPanel() {
         <h3 className="text-sm font-semibold text-[var(--on-surface)]">能力包</h3>
         <div className="grid gap-2 lg:grid-cols-3">
           {snapshot?.capabilityPacks.map((pack) => (
-            <div key={pack.id} className="rounded-lg border border-[var(--kb-border)] bg-[var(--kb-card)] p-3">
+            <div key={pack.id} className="rounded-xl bg-[color-mix(in_srgb,var(--on-surface)_4%,transparent)] p-3">
               <div className="flex items-start justify-between gap-2">
                 <div className="min-w-0">
                   <p className="text-sm font-medium text-[var(--on-surface)]">{pack.label}</p>
@@ -352,20 +330,28 @@ function PythonSandboxPanel() {
       <div className="space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row">
           <div className="relative flex-1">
-            <Plus size={14} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--on-surface-variant)]" />
-            <input value={packageInput} onChange={(event) => setPackageInput(event.target.value)} placeholder="安装包，例如 requests>=2.32" className={`${inputClassName} py-2.5 pl-9`} />
+            <FormInput
+              value={packageInput}
+              onValueChange={setPackageInput}
+              placeholder="安装包，例如 requests>=2.32"
+              leadingIcon={<Plus size={14} />}
+            />
           </div>
           <button type="button" className={actionClass} disabled={busy || !packageInput.trim()} onClick={() => {
             void install([packageInput.trim()]).then((ok) => { if (ok) setPackageInput('') })
           }}>安装包</button>
         </div>
         <div className="relative">
-          <Search size={14} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-[var(--on-surface-variant)]" />
-          <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="搜索已安装包" className={`${inputClassName} py-2.5 pl-9`} />
+          <FormInput
+            value={query}
+            onValueChange={setQuery}
+            placeholder="搜索已安装包"
+            leadingIcon={<Search size={14} />}
+          />
         </div>
-        <div className="max-h-72 overflow-y-auto rounded-lg border border-[var(--kb-border)]">
+        <div className="max-h-72 overflow-y-auto rounded-xl bg-[color-mix(in_srgb,var(--on-surface)_4%,transparent)]">
           {packages.map((item) => (
-            <div key={item.name} className="flex items-center justify-between gap-3 border-b border-[var(--kb-border)] px-3 py-2.5 last:border-b-0">
+            <div key={item.name} className="flex items-center justify-between gap-3 px-3 py-2.5">
               <div className="min-w-0">
                 <p className="truncate text-sm font-medium text-[var(--on-surface)]">{item.name} <span className="text-xs font-normal text-[var(--on-surface-variant)]">{item.version}</span></p>
                 <p className="mt-0.5 truncate text-[11px] text-[var(--on-surface-variant)]">{item.source} · {formatBytes(item.bytes)}{item.reverseDependencies.length ? ` · 被 ${item.reverseDependencies.join(', ')} 使用` : ''}</p>
@@ -381,9 +367,11 @@ function PythonSandboxPanel() {
   )
 }
 
-export default function SettingsPage() {
-  const isLgUp = useLgUp()
-  const [mobileTab, setMobileTab] = useState('generation')
+type SettingsPageProps = {
+  section?: 'byok' | 'python'
+}
+
+export default function SettingsPage({ section = 'byok' }: SettingsPageProps) {
   const [showToken, setShowToken] = useState(false)
   const [showEmbeddingToken, setShowEmbeddingToken] = useState(false)
 
@@ -417,120 +405,130 @@ export default function SettingsPage() {
   }, [load])
 
   const busy = isLoading || isSaving
+  const isByokSection = section === 'byok'
+  const generationConfigured = Boolean(providerName.trim() && baseUrl.trim() && model.trim())
+  const embeddingConfigured = Boolean(embeddingBaseUrl.trim() && embeddingModel.trim())
 
   const generationBlock = (
-    <Section title="生成模型" description="Chat 与 Agent 响应使用的模型与鉴权。" icon={<Sparkles size={20} strokeWidth={1.8} />}>
-      <Field
+    <ByokPanel
+      id="model-settings"
+      title="生成模型"
+      description="用于 Chat、Agent、工具调用等文本生成任务。"
+      icon={<Sparkles size={18} strokeWidth={1.8} />}
+    >
+      <ConfigRow
         id="provider-name"
-        icon={<Bot size={15} />}
-        label="Provider"
+        label="接口兼容类型"
         hint="下拉项含简要说明；Anthropic-compatible 适用于兼容 Anthropic Messages API 的端点。"
       >
-        <ProviderSelect value={providerName} onChange={setProviderName} disabled={busy} />
-      </Field>
+        <FormSelect
+          id="provider-name"
+          value={providerName}
+          options={PROVIDERS}
+          onValueChange={setProviderName}
+          disabled={busy}
+          leadingIcon={<Bot size={16} />}
+        />
+      </ConfigRow>
 
-      <Field id="provider-base-url" icon={<Link2 size={15} />} label="Base URL">
-        <input
+      <ConfigRow id="provider-base-url" label="API Base URL" hint="例如：https://api.openai.com/v1">
+        <FormInput
           id="provider-base-url"
           type="url"
           value={baseUrl}
-          onChange={(event) => setBaseUrl(event.target.value)}
+          onValueChange={setBaseUrl}
           placeholder="https://api.example.com/v1"
           disabled={busy}
-          className={inputClassName}
         />
-      </Field>
+      </ConfigRow>
 
-      <Field id="chat-model" icon={<Bot size={15} />} label="模型">
-        <input
+      <ConfigRow id="chat-model" label="生成模型 ID">
+        <FormInput
           id="chat-model"
           type="text"
           value={model}
-          onChange={(event) => setModel(event.target.value)}
+          onValueChange={setModel}
           placeholder="例如: gpt-4.1-mini"
           disabled={busy}
-          className={inputClassName}
         />
-      </Field>
+      </ConfigRow>
 
-      <Field id="provider-token" icon={<KeyRound size={15} />} label="Token" hint={tokenStatus(tokenInput, hasToken, 'token')}>
+      <ConfigRow id="provider-token" label="API Key" hint={tokenStatus(tokenInput, hasToken, 'token')}>
         <SecretInput
           id="provider-token"
           value={tokenInput}
-          onChange={setTokenInput}
-          placeholder={hasToken ? '••••••••••••••••' : '输入新的访问 token'}
+          onValueChange={setTokenInput}
+          placeholder={hasToken ? '已保存密钥，输入新 token 后可查看' : '输入新的访问 token'}
           disabled={busy}
-          show={showToken}
-          onToggleShow={() => setShowToken((v) => !v)}
-          toggleLabelShown="隐藏 token"
-          toggleLabelHidden="显示 token"
+          revealed={showToken}
+          onRevealChange={setShowToken}
+          concealLabel="隐藏 token"
+          revealLabel="显示 token"
+          savedSecret={hasToken}
         />
-      </Field>
-    </Section>
+      </ConfigRow>
+    </ByokPanel>
   )
 
   const embeddingBlock = (
-    <Section
+    <ByokPanel
+      id="embedding-settings"
       title="Embedding 模型"
-      description="知识库入库与向量检索的独立连接配置。"
-      icon={<DatabaseZap size={20} strokeWidth={1.8} />}
+      description="用于知识库入库、向量检索和相似度搜索。未使用知识库时可以不配置。"
+      icon={<DatabaseZap size={18} strokeWidth={1.8} />}
     >
-      <Field id="embedding-base-url" icon={<Link2 size={15} />} label="Base URL">
-        <input
+      <ConfigRow id="embedding-base-url" label="API Base URL" hint="例如：https://router.example.com/v1">
+        <FormInput
           id="embedding-base-url"
           type="url"
           value={embeddingBaseUrl}
-          onChange={(event) => setEmbeddingBaseUrl(event.target.value)}
+          onValueChange={setEmbeddingBaseUrl}
           placeholder="https://api.example.com/v1"
           disabled={busy}
-          className={inputClassName}
         />
-      </Field>
+      </ConfigRow>
 
-      <Field id="embedding-model" icon={<DatabaseZap size={15} />} label="Embedding Model">
-        <input
+      <ConfigRow id="embedding-model" label="Embedding 模型 ID">
+        <FormInput
           id="embedding-model"
           type="text"
           value={embeddingModel}
-          onChange={(event) => setEmbeddingModel(event.target.value)}
+          onValueChange={setEmbeddingModel}
           placeholder="text-embedding-3-small"
           disabled={busy}
-          className={inputClassName}
         />
-      </Field>
+      </ConfigRow>
 
-      <Field id="embedding-dimensions" icon={<Scale size={15} />} label="维度（可选）">
-        <input
+      <ConfigRow id="embedding-dimensions" label="向量维度" hint="可自动检测输出维度；需要固定维度时再填写。">
+        <NumberInput
           id="embedding-dimensions"
-          type="number"
           min={1}
           value={embeddingDimensions}
-          onChange={(event) => setEmbeddingDimensions(event.target.value)}
+          onValueChange={setEmbeddingDimensions}
           placeholder="1536"
           disabled={busy}
-          className={inputClassName}
         />
-      </Field>
+      </ConfigRow>
 
-      <Field
+      <ConfigRow
         id="embedding-token"
-        icon={<KeyRound size={15} />}
         label="Embedding API Key"
         hint={tokenStatus(embeddingTokenInput, embeddingHasToken, 'embedding key')}
       >
         <SecretInput
           id="embedding-token"
           value={embeddingTokenInput}
-          onChange={setEmbeddingTokenInput}
-          placeholder={embeddingHasToken ? '••••••••••••••••' : '输入新的 embedding key'}
+          onValueChange={setEmbeddingTokenInput}
+          placeholder={embeddingHasToken ? '已保存密钥，输入新 embedding key 后可查看' : '输入新的 embedding key'}
           disabled={busy}
-          show={showEmbeddingToken}
-          onToggleShow={() => setShowEmbeddingToken((v) => !v)}
-          toggleLabelShown="隐藏 embedding key"
-          toggleLabelHidden="显示 embedding key"
+          revealed={showEmbeddingToken}
+          onRevealChange={setShowEmbeddingToken}
+          concealLabel="隐藏 embedding key"
+          revealLabel="显示 embedding key"
+          savedSecret={embeddingHasToken}
         />
-      </Field>
-    </Section>
+      </ConfigRow>
+    </ByokPanel>
   )
   const pythonSandboxBlock = <PythonSandboxPanel />
 
@@ -543,124 +541,155 @@ export default function SettingsPage() {
         : { tone: 'muted' as const, text: '保存后对新的 query 和 ingest 生效' }
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-[var(--surface)]">
-      <div className="mx-auto flex w-full max-w-5xl flex-1 flex-col px-5 py-6 sm:px-7 lg:px-8">
-        <header className="mb-6 shrink-0 border-b border-[var(--kb-border)] pb-6">
-          <div className="flex flex-wrap items-start gap-4">
-            <span className="inline-flex size-12 items-center justify-center rounded-2xl bg-[var(--kb-accent)]/14 text-[var(--kb-accent)] ring-1 ring-[var(--kb-accent)]/25">
-              <Settings2 size={24} strokeWidth={1.6} />
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className="flex flex-wrap items-center gap-2">
-                <h1 className="text-2xl font-semibold tracking-tight text-[var(--on-surface)]">设置</h1>
-                <span className="rounded-full border border-[var(--kb-border)] bg-[var(--kb-card)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--on-surface-variant)]">
-                  本地优先
-                </span>
-              </div>
-              <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--on-surface-variant)]">
-                配置生成模型与 Embedding 的地址与凭证。Token 写入系统安全存储，界面不会明文回填已保存的密钥。
-              </p>
-            </div>
-          </div>
-        </header>
-
-        <div className="doiy-scrollbar-stable min-h-0 flex-1 overflow-y-auto pb-4">
-          {isLgUp ? (
-            <div className="grid gap-6 lg:grid-cols-2">
-              {generationBlock}
-              {embeddingBlock}
-              <div className="lg:col-span-2">{pythonSandboxBlock}</div>
-            </div>
-          ) : (
-            <Tabs.Root value={mobileTab} onValueChange={setMobileTab}>
-              <Tabs.List
-                aria-label="设置分区"
-                className="mb-5 flex h-11 w-full shrink-0 rounded-xl border border-[var(--kb-border)] bg-[var(--kb-card)] p-1 ring-1 ring-[var(--kb-card-border)]"
+    <div className="flex min-h-full flex-col">
+      <div className="mx-auto flex w-full max-w-6xl flex-col px-4 py-4 sm:px-6 sm:py-6 lg:px-8">
+        <main className="flex min-h-0 flex-col bg-transparent">
+          <div className="doiy-scrollbar-stable px-1 py-2 sm:px-2 sm:py-4 lg:px-4">
+            <nav className="mb-4 flex rounded-xl bg-[color-mix(in_srgb,var(--on-surface)_4%,transparent)] p-1 min-[900px]:hidden" aria-label="设置分区">
+              <a
+                href="#model-settings"
+                className={`flex h-9 flex-1 items-center justify-center rounded-lg text-sm font-medium transition-colors ${
+                  isByokSection
+                    ? 'bg-[var(--surface)] text-[var(--on-surface)] shadow-sm'
+                    : 'text-[var(--on-surface-variant)] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)]'
+                }`}
               >
-                <Tabs.Trigger
-                  value="generation"
-                  className="flex flex-1 items-center justify-center gap-2 rounded-lg text-[13px] font-medium text-[var(--on-surface-variant)] transition-all outline-none focus-visible:ring-2 focus-visible:ring-[var(--kb-accent)]/40 data-[state=active]:bg-[var(--surface)] data-[state=active]:text-[var(--on-surface)] data-[state=active]:shadow-sm"
-                >
-                  <Sparkles size={15} strokeWidth={1.8} />
-                  生成模型
-                </Tabs.Trigger>
-                <Tabs.Trigger
-                  value="python-sandbox"
-                  className="flex flex-1 items-center justify-center gap-2 rounded-lg text-[13px] font-medium text-[var(--on-surface-variant)] transition-all outline-none focus-visible:ring-2 focus-visible:ring-[var(--kb-accent)]/40 data-[state=active]:bg-[var(--surface)] data-[state=active]:text-[var(--on-surface)] data-[state=active]:shadow-sm"
-                >
-                  <HardDrive size={15} strokeWidth={1.8} />
-                  Python
-                </Tabs.Trigger>
-                <Tabs.Trigger
-                  value="embedding"
-                  className="flex flex-1 items-center justify-center gap-2 rounded-lg text-[13px] font-medium text-[var(--on-surface-variant)] transition-all outline-none focus-visible:ring-2 focus-visible:ring-[var(--kb-accent)]/40 data-[state=active]:bg-[var(--surface)] data-[state=active]:text-[var(--on-surface)] data-[state=active]:shadow-sm"
-                >
-                  <DatabaseZap size={15} strokeWidth={1.8} />
-                  Embedding
-                </Tabs.Trigger>
-              </Tabs.List>
-              <Tabs.Content value="generation" className="focus-visible:outline-none">
-                {generationBlock}
-              </Tabs.Content>
-              <Tabs.Content value="embedding" className="focus-visible:outline-none">
-                {embeddingBlock}
-              </Tabs.Content>
-              <Tabs.Content value="python-sandbox" className="focus-visible:outline-none">
-                {pythonSandboxBlock}
-              </Tabs.Content>
-            </Tabs.Root>
-          )}
-        </div>
+                BYOK
+              </a>
+              <a
+                href="#python-sandbox-settings"
+                className={`flex h-9 flex-1 items-center justify-center rounded-lg text-sm font-medium transition-colors ${
+                  !isByokSection
+                    ? 'bg-[var(--surface)] text-[var(--on-surface)] shadow-sm'
+                    : 'text-[var(--on-surface-variant)] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)]'
+                }`}
+              >
+                Python 环境
+              </a>
+            </nav>
+            {isByokSection ? (
+              <>
+                <div className="mb-6 flex flex-col gap-4">
+                  <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+                    <div className="min-w-0">
+                      <h1 className="text-2xl font-semibold tracking-tight text-[var(--on-surface)]">
+                        模型与检索配置
+                      </h1>
+                      <p className="mt-2 max-w-2xl text-sm leading-relaxed text-[var(--on-surface-variant)]">
+                        配置 Chat / Agent 使用的生成模型，以及知识库检索使用的 Embedding 模型。
+                      </p>
+                    </div>
+                    <div className="flex flex-wrap gap-2 text-xs font-medium">
+                      <span className="rounded-full bg-[color-mix(in_srgb,var(--on-surface)_7%,transparent)] px-3 py-1 text-[var(--on-surface)]">
+                        生成模型：{generationConfigured ? '已配置' : '待配置'}
+                      </span>
+                      <span className="rounded-full bg-[color-mix(in_srgb,var(--on-surface)_7%,transparent)] px-3 py-1 text-[var(--on-surface)]">
+                        Embedding：{embeddingConfigured ? '已配置' : '待配置'}
+                      </span>
+                    </div>
+                  </div>
 
-        <footer className="sticky bottom-0 z-10 mt-auto shrink-0 border-t border-[var(--kb-border)] bg-[color-mix(in_oklch,var(--surface)_88%,var(--surface-container)_12%)] px-1 py-4 backdrop-blur-md supports-[backdrop-filter]:bg-[color-mix(in_oklch,var(--surface)_72%,var(--surface-container)_28%)]">
-          <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
-            <p
-              className={`min-h-5 text-sm leading-5 ${
-                statusMessage.tone === 'error' ? 'text-[var(--kb-danger-fg)]' : 'text-[var(--on-surface-variant)]'
-              }`}
-            >
-              {statusMessage.text}
-            </p>
-            <div className="w-full sm:w-auto sm:shrink-0">
-              {busy ? (
-                <Tooltip.Root delayDuration={280}>
-                  <Tooltip.Trigger asChild>
-                    <span className="block w-full sm:inline-block sm:w-auto">
-                      <button
-                        type="button"
-                        onClick={() => void save()}
-                        disabled
-                        className="inline-flex w-full min-w-36 items-center justify-center gap-2 rounded-xl bg-[var(--kb-accent)] px-5 py-2.5 text-sm font-medium text-white shadow-md opacity-50 sm:w-auto"
-                      >
-                        <Save size={16} />
-                        {isSaving ? '保存中…' : '保存设置'}
-                      </button>
-                    </span>
-                  </Tooltip.Trigger>
-                  <Tooltip.Portal>
-                    <Tooltip.Content
-                      side="top"
-                      sideOffset={8}
-                      className="z-[100] max-w-xs rounded-lg bg-[rgba(30,30,30,0.92)] px-2.5 py-1.5 text-[11px] text-white shadow-lg dark:bg-[rgba(240,240,240,0.95)] dark:text-[#1a1a1a]"
-                    >
-                      {isLoading ? '配置加载完成后再保存。' : '正在保存到本地…'}
-                      <Tooltip.Arrow className="fill-[rgba(30,30,30,0.92)] dark:fill-[rgba(240,240,240,0.95)]" />
-                    </Tooltip.Content>
-                  </Tooltip.Portal>
-                </Tooltip.Root>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => void save()}
-                  className="inline-flex w-full min-w-36 items-center justify-center gap-2 rounded-xl bg-[var(--kb-accent)] px-5 py-2.5 text-sm font-medium text-white shadow-md transition-[transform,opacity,box-shadow] duration-150 hover:opacity-90 hover:shadow-lg active:scale-[0.98] sm:w-auto"
-                >
-                  <Save size={16} />
-                  保存设置
-                </button>
-              )}
-            </div>
+                  <div className="grid gap-3 rounded-2xl bg-[color-mix(in_srgb,var(--on-surface)_3.5%,transparent)] px-5 py-4 lg:grid-cols-2">
+                    <div className="flex min-w-0 items-start gap-3">
+                      <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--on-surface)_6%,transparent)] text-[var(--on-surface)]">
+                        <Sparkles size={18} strokeWidth={1.8} />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[var(--on-surface)]">
+                          生成模型：{generationConfigured ? '已配置' : '待配置'}
+                        </p>
+                        <p className="mt-1 truncate text-xs text-[var(--on-surface-variant)]">
+                          接口：{providerName || '未选择'} · 模型：{model || '未填写'}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex min-w-0 items-start gap-3">
+                      <span className="inline-flex size-9 shrink-0 items-center justify-center rounded-xl bg-[color-mix(in_srgb,var(--on-surface)_6%,transparent)] text-[var(--on-surface)]">
+                        <DatabaseZap size={18} strokeWidth={1.8} />
+                      </span>
+                      <div className="min-w-0">
+                        <p className="text-sm font-semibold text-[var(--on-surface)]">
+                          Embedding：{embeddingConfigured ? '已配置' : '待配置'}
+                        </p>
+                        <p className="mt-1 truncate text-xs text-[var(--on-surface-variant)]">
+                          模型：{embeddingModel || '未填写'} · 维度：{embeddingDimensions || '自动'}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-4">
+                  {generationBlock}
+                  {embeddingBlock}
+                </div>
+              </>
+            ) : (
+              <div id="python-sandbox-settings" className="scroll-mt-5">
+                {pythonSandboxBlock}
+              </div>
+            )}
           </div>
-        </footer>
+
+          {isByokSection ? (
+            <footer className="shrink-0 px-1 pb-4 pt-1 sm:px-2 lg:px-4">
+              <div className="flex flex-col gap-3 rounded-2xl bg-[color-mix(in_srgb,var(--on-surface)_4%,transparent)] px-4 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
+                <p
+                  className={`min-h-5 text-sm leading-5 lg:hidden ${
+                    statusMessage.tone === 'error' ? 'text-[var(--kb-danger-fg)]' : 'text-[var(--on-surface-variant)]'
+                  }`}
+                >
+                  {statusMessage.text}
+                </p>
+                <span
+                  className={`hidden text-sm lg:inline ${
+                    statusMessage.tone === 'error' ? 'text-[var(--kb-danger-fg)]' : 'text-[var(--on-surface-variant)]'
+                  }`}
+                >
+                  {statusMessage.text}
+                </span>
+                <div className="w-full sm:w-auto sm:shrink-0">
+                  {busy ? (
+                    <Tooltip.Root delayDuration={280}>
+                      <Tooltip.Trigger asChild>
+                        <span className="block w-full sm:inline-block sm:w-auto">
+                          <button
+                            type="button"
+                            onClick={() => void save()}
+                            disabled
+                            className="inline-flex w-full min-w-36 items-center justify-center gap-2 rounded-xl bg-[color-mix(in_srgb,var(--on-surface)_8%,transparent)] px-5 py-2.5 text-sm font-medium text-[var(--on-surface-variant)] opacity-70 sm:w-auto"
+                          >
+                            <Save size={16} />
+                            {isSaving ? '保存中…' : '保存设置'}
+                          </button>
+                        </span>
+                      </Tooltip.Trigger>
+                      <Tooltip.Portal>
+                        <Tooltip.Content
+                          side="top"
+                          sideOffset={8}
+                          className="z-[100] max-w-xs rounded-lg bg-[rgba(30,30,30,0.92)] px-2.5 py-1.5 text-[11px] text-white shadow-lg dark:bg-[rgba(240,240,240,0.95)] dark:text-[#1a1a1a]"
+                        >
+                          {isLoading ? '配置加载完成后再保存。' : '正在保存到本地…'}
+                          <Tooltip.Arrow className="fill-[rgba(30,30,30,0.92)] dark:fill-[rgba(240,240,240,0.95)]" />
+                        </Tooltip.Content>
+                      </Tooltip.Portal>
+                    </Tooltip.Root>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => void save()}
+                      className="inline-flex w-full min-w-36 items-center justify-center gap-2 rounded-xl bg-[var(--on-surface)] px-5 py-2.5 text-sm font-medium text-[var(--surface)] shadow-[0_12px_30px_-18px_rgba(0,0,0,0.7)] transition-[transform,opacity,box-shadow] duration-150 hover:opacity-90 active:scale-[0.98] sm:w-auto"
+                    >
+                      <Save size={16} />
+                      保存设置
+                    </button>
+                  )}
+                </div>
+              </div>
+            </footer>
+          ) : null}
+        </main>
       </div>
     </div>
   )
