@@ -1,14 +1,16 @@
 import path from 'node:path'
 import type { App } from 'electron'
 import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as PiUserMessage } from '@earendil-works/pi-ai'
-import { Agent, type AfterToolCallResult, type AgentEvent, type AgentMessage, type BeforeToolCallResult } from '@earendil-works/pi-agent-core'
+import { type AfterToolCallResult, type AgentEvent, type AgentMessage, AgentHarness, InMemorySessionRepo } from '@earendil-works/pi-agent-core'
+import { NodeExecutionEnv } from '@earendil-works/pi-agent-core/node'
 import type { AgentStreamEventKind, AgentStreamEventPayloadMap, PiAgentMessageSnapshot, PiAgentStreamEvent, PiToolApprovalRequest } from '@/shared/ipc'
-import { asRecord, stringifyPreview, truncateText } from '@/shared/textPreview'
+import { asRecord, truncateText } from '@/shared/textPreview'
 import { getDatabase } from '../database'
 import { getLogger } from '../logging/LoggerService'
 import { loadAgentWorkspaceSettings } from '../preferences/PreferenceService'
 import type { HybridSearchService } from '../retrieval/HybridSearchService'
 import { buildAvailableSkillsPrompt, expandSkillCommand } from '../skills'
+import { isAgentEvent } from './agentHarnessEvents'
 import { resolveModelConfig } from './PiModelResolver'
 import { evaluateToolApproval, getToolApprovalCacheKey } from './toolApprovalPolicy'
 import { buildAgentTools, createDefaultToolRegistry } from './tools'
@@ -71,15 +73,6 @@ function flattenWorkspaceRoots(baseCwd: string, additionalWorkingDirectories: st
   return [baseCwd, ...additionalWorkingDirectories]
     .map((item) => path.resolve(item))
     .filter((item, index, arr) => arr.indexOf(item) === index)
-}
-
-function isLlmMessage(value: AgentMessage): value is Message {
-  return Boolean(
-    value &&
-    typeof value === 'object' &&
-    'role' in value &&
-    (value.role === 'user' || value.role === 'assistant' || value.role === 'toolResult'),
-  )
 }
 
 function shellResultFailure(details: unknown): string | null {
@@ -338,55 +331,72 @@ export class AgentQueryEngine {
       }
 
       let fullText = ''
-      let fullThinking = ''
       let finalText = ''
       let terminalErrorMessage: string | null = null
       let hasToolEvent = false
       const registry = createDefaultToolRegistry()
       const approvedToolApprovalKeys = new Set<string>()
 
-      const agent = new Agent({
-        afterToolCall: async ({ toolCall, result }) => shellFailureAfterToolCall(toolCall.name, result),
-        beforeToolCall: async ({ toolCall, args }): Promise<BeforeToolCallResult | undefined> => {
-          const manifest = registry.get(toolCall.name)
-          if (!manifest) return undefined
-          const approvalDecision = evaluateToolApproval(manifest, args, approvedToolApprovalKeys)
-          if (approvalDecision.action === 'allow') return undefined
-          if (!options?.onApprovalRequired) {
-            throw new Error('AGENT_REQUIRES_APPROVAL: This query requested a tool that requires user approval.')
-          }
-          const requestApproval: PiToolApprovalRequest = {
-            approvalId: `approval-${toolCall.id}`,
-            kind: 'tool-call',
-            reason: manifest.humanIntervention === 'always'
-              ? `Tool "${toolCall.name}" is marked as always requiring approval.`
-              : `Tool "${toolCall.name}" requires user review before execution.`,
-            riskLevel: manifest.riskLevel,
-            args,
-            toolCallId: toolCall.id,
-            toolName: toolCall.name,
-          }
-          const decision = await options.onApprovalRequired(requestApproval)
-          if (decision.approved) {
-            const cacheKey = getToolApprovalCacheKey(manifest, args)
-            if (cacheKey) approvedToolApprovalKeys.add(cacheKey)
-            return undefined
-          }
-          return {
-            block: true,
-            reason: decision.reason?.trim() || 'User rejected this tool call.',
-          }
-        },
-        convertToLlm: (agentMessages: AgentMessage[]): Message[] => agentMessages.filter(isLlmMessage),
-        getApiKey: async () => apiKey,
-        initialState: {
-          messages: piMessages,
-          model,
-          systemPrompt,
-          thinkingLevel: options?.thinkingEnabled ? 'medium' : 'off',
-          tools: agentTools,
-        },
-        toolExecution: 'parallel',
+      const sessionRepo = new InMemorySessionRepo()
+      const harnessSession = await sessionRepo.create({ id: runId })
+      for (const message of piMessages) {
+        await harnessSession.appendMessage(message)
+      }
+      const harness = new AgentHarness({
+        activeToolNames: toolNames,
+        env: new NodeExecutionEnv({ cwd: process.cwd() }),
+        getApiKeyAndHeaders: async () => (apiKey ? { apiKey } : undefined),
+        model,
+        session: harnessSession,
+        systemPrompt,
+        thinkingLevel: options?.thinkingEnabled ? 'medium' : 'off',
+        tools: agentTools,
+      })
+
+      const unsubscribeToolCall = harness.on('tool_call', async (event) => {
+        const manifest = registry.get(event.toolName)
+        if (!manifest) return undefined
+        const approvalDecision = evaluateToolApproval(manifest, event.input, approvedToolApprovalKeys)
+        if (approvalDecision.action === 'allow') return undefined
+        if (!options?.onApprovalRequired) {
+          throw new Error('AGENT_REQUIRES_APPROVAL: This query requested a tool that requires user approval.')
+        }
+        const requestApproval: PiToolApprovalRequest = {
+          approvalId: `approval-${event.toolCallId}`,
+          kind: 'tool-call',
+          reason: manifest.humanIntervention === 'always'
+            ? `Tool "${event.toolName}" is marked as always requiring approval.`
+            : `Tool "${event.toolName}" requires user review before execution.`,
+          riskLevel: manifest.riskLevel,
+          args: event.input,
+          toolCallId: event.toolCallId,
+          toolName: event.toolName,
+        }
+        const decision = await options.onApprovalRequired(requestApproval)
+        if (decision.approved) {
+          const cacheKey = getToolApprovalCacheKey(manifest, event.input)
+          if (cacheKey) approvedToolApprovalKeys.add(cacheKey)
+          return undefined
+        }
+        return {
+          block: true,
+          reason: decision.reason?.trim() || 'User rejected this tool call.',
+        }
+      })
+      const unsubscribeToolResult = harness.on('tool_result', async (event) => {
+        const patch = shellFailureAfterToolCall(event.toolName, {
+          content: event.content,
+          details: event.details,
+          isError: event.isError,
+        })
+        return patch
+          ? {
+              content: patch.content,
+              details: patch.details,
+              isError: patch.isError,
+              terminate: patch.terminate,
+            }
+          : undefined
       })
 
       const handleAgentEvent = (event: AgentEvent): void => {
@@ -395,8 +405,6 @@ export class AgentQueryEngine {
             const streamEvent = event.assistantMessageEvent
             if (streamEvent.type === 'text_delta') {
               fullText += streamEvent.delta
-            } else if (streamEvent.type === 'thinking_delta') {
-              fullThinking += streamEvent.delta
             } else if (
               streamEvent.type === 'toolcall_start'
               || streamEvent.type === 'toolcall_delta'
@@ -432,18 +440,21 @@ export class AgentQueryEngine {
         }
       }
 
-      const unsubscribe = agent.subscribe((event) => {
+      const unsubscribe = harness.subscribe((event) => {
+        if (!isAgentEvent(event)) return
         options?.onPiEvent?.(toPiAgentStreamEvent(event))
         handleAgentEvent(event)
       })
-      const abortHandler = () => agent.abort()
+      const abortHandler = () => { void harness.abort() }
       options?.abortSignal?.addEventListener('abort', abortHandler, { once: true })
       try {
-        await agent.prompt(promptContent)
-        await agent.waitForIdle()
+        await harness.prompt(promptContent)
+        await harness.waitForIdle()
       } finally {
         options?.abortSignal?.removeEventListener('abort', abortHandler)
         unsubscribe()
+        unsubscribeToolCall()
+        unsubscribeToolResult()
       }
 
       if (terminalErrorMessage) {

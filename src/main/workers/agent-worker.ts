@@ -1,14 +1,14 @@
 /**
  * Agent Worker — runs inside an Electron utilityProcess.
  *
- * Receives query execution requests from main, runs the pi-agent-core Agent
+ * Receives query execution requests from main, runs AgentHarness
  * with all tools, and streams events back.
  */
 
 import fs from 'node:fs'
 import path from 'node:path'
-import type { AfterToolCallResult, AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core'
-import { Agent } from '@earendil-works/pi-agent-core'
+import { type AfterToolCallResult, type AgentEvent, type AgentMessage, AgentHarness, InMemorySessionRepo } from '@earendil-works/pi-agent-core'
+import { NodeExecutionEnv } from '@earendil-works/pi-agent-core/node'
 import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as PiUserMessage } from '@earendil-works/pi-ai'
 import type {
   AgentWorkerRequest,
@@ -17,7 +17,7 @@ import type {
 } from '@/shared/worker-protocol'
 import type { AgentStreamEventKind, AgentStreamEventPayloadMap, PiAgentMessageSnapshot, PiAgentStreamEvent } from '@/shared/ipc'
 import { resolveModelFromSettings } from '@/shared/model/resolveModel'
-import { stringifyPreview } from '@/shared/textPreview'
+import { isAgentEvent } from '../services/agent/agentHarnessEvents'
 import { buildAgentTools } from '../services/agent/tools'
 import { buildAvailableSkillsPrompt, expandSkillCommand } from '../services/skills'
 
@@ -247,17 +247,34 @@ async function executeQuery(id: string, params: AgentWorkerQueryParams): Promise
       }
     }
 
-    const agent = new Agent({
-      afterToolCall: async ({ toolCall, result }) => shellFailureAfterToolCall(toolCall.name, result),
-      initialState: { systemPrompt, model, tools: agentTools, messages: piMessages },
-      convertToLlm: (agentMessages: AgentMessage[]): Message[] => {
-        return agentMessages.filter((m): m is Message =>
-          typeof m === 'object' && m !== null && 'role' in m
-          && (m.role === 'user' || m.role === 'assistant' || m.role === 'toolResult'),
-        )
-      },
-      getApiKey: async () => prefs.token,
-      toolExecution: 'parallel',
+    const sessionRepo = new InMemorySessionRepo()
+    const harnessSession = await sessionRepo.create({ id })
+    for (const message of piMessages) {
+      await harnessSession.appendMessage(message)
+    }
+    const harness = new AgentHarness({
+      activeToolNames: toolNames,
+      env: new NodeExecutionEnv({ cwd: workerConfig!.cwd }),
+      getApiKeyAndHeaders: async () => (prefs.token ? { apiKey: prefs.token } : undefined),
+      model,
+      session: harnessSession,
+      systemPrompt,
+      tools: agentTools,
+    })
+    const unsubscribeToolResult = harness.on('tool_result', async (event) => {
+      const patch = shellFailureAfterToolCall(event.toolName, {
+        content: event.content,
+        details: event.details,
+        isError: event.isError,
+      })
+      return patch
+        ? {
+            content: patch.content,
+            details: patch.details,
+            isError: patch.isError,
+            terminate: patch.terminate,
+          }
+        : undefined
     })
 
     let fullText = ''
@@ -268,7 +285,8 @@ async function executeQuery(id: string, params: AgentWorkerQueryParams): Promise
       send({ type: 'stream-event', id, event: { kind: event.kind, payload: event.payload } })
     }
 
-    agent.subscribe((event: AgentEvent) => {
+    const unsubscribe = harness.subscribe((event) => {
+      if (!isAgentEvent(event)) return
       emitEvent({ kind: 'agent.query.pi.event', payload: { event: toPiAgentStreamEvent(event) } })
       switch (event.type) {
         case 'message_update': {
@@ -293,14 +311,16 @@ async function executeQuery(id: string, params: AgentWorkerQueryParams): Promise
       }
     })
 
-    const abortHandler = () => agent.abort()
+    const abortHandler = () => { void harness.abort() }
     abortController.signal.addEventListener('abort', abortHandler, { once: true })
 
     try {
-      await agent.prompt(promptContent)
-      await agent.waitForIdle()
+      await harness.prompt(promptContent)
+      await harness.waitForIdle()
     } finally {
       abortController.signal.removeEventListener('abort', abortHandler)
+      unsubscribe()
+      unsubscribeToolResult()
     }
 
     if (modelErrorMessage) {

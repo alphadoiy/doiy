@@ -2,7 +2,8 @@ import type { App } from 'electron'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as PiUserMessage } from '@earendil-works/pi-ai'
-import { Agent, type AfterToolCallResult, type AgentEvent, type AgentMessage, type BeforeToolCallResult } from '@earendil-works/pi-agent-core'
+import { type AfterToolCallResult, type AgentEvent, type AgentMessage, AgentHarness, InMemorySessionRepo } from '@earendil-works/pi-agent-core'
+import { NodeExecutionEnv } from '@earendil-works/pi-agent-core/node'
 import type {
   AgentCitation,
   ArtifactRef,
@@ -24,6 +25,7 @@ import type {
 import { stringifyPreview, truncateText } from '@/shared/textPreview'
 import { resolveModelConfig } from '../agent/PiModelResolver'
 import { startAgentJob } from '../agent/AgentJobStarter'
+import { isAgentEvent } from '../agent/agentHarnessEvents'
 import { evaluateToolApproval, getToolApprovalCacheKey } from '../agent/toolApprovalPolicy'
 import { buildAgentTools, buildWikiTools, createDefaultToolRegistry } from '../agent/tools'
 import { loadChatModelSettings } from '../preferences/PreferenceService'
@@ -75,9 +77,10 @@ type PendingChatApproval = {
   resolve: (decision: { approved: boolean; reason?: string }) => void
 }
 
-type ChatAgentSession = {
-  agent: Agent
+type ChatHarnessSession = {
   configKey: string
+  harness: AgentHarness
+  toolNames: string[]
 }
 
 function selectedSkillsToActivated(skills?: Array<{ slug: string; name: string; description?: string }>): DoiyActivatedSkillContext[] {
@@ -206,15 +209,6 @@ function pickLatestUserQuestion(messages: ChatModelMessage[]): string {
     return JSON.stringify(message.content)
   }
   return ''
-}
-
-function isLlmMessage(value: AgentMessage): value is Message {
-  return Boolean(
-    value &&
-    typeof value === 'object' &&
-    'role' in value &&
-    (value.role === 'user' || value.role === 'assistant' || value.role === 'toolResult'),
-  )
 }
 
 function toPiSeedMessages(messages: ChatModelMessage[], model: ReturnType<typeof resolveModelConfig>['model']): Message[] {
@@ -738,6 +732,18 @@ function readPiAssistantText(message: PiAgentMessageSnapshot): string {
     .join('')
 }
 
+function readPiAssistantError(message: PiAgentMessageSnapshot): string | null {
+  const record = isRecord(message) ? message : null
+  if (record?.role !== 'assistant') return null
+  if (typeof record.errorMessage === 'string' && record.errorMessage.trim()) {
+    return record.errorMessage.trim()
+  }
+  if (record.stopReason === 'error') {
+    return 'Model request failed without an error message.'
+  }
+  return null
+}
+
 function toPiMessageSnapshot(message: AgentMessage): PiAgentMessageSnapshot {
   return message as unknown as PiAgentMessageSnapshot
 }
@@ -792,7 +798,6 @@ export class ChatStreamService {
   private readonly messageService = new ChatMessageService()
   private readonly debugLogService = new ChatDebugLogService()
   private readonly activeStreams = new Map<string, ActiveChatStream>()
-  private readonly chatAgents = new Map<string, ChatAgentSession>()
   private readonly logger = getLogger('chat.stream')
 
   constructor(
@@ -1240,7 +1245,7 @@ export class ChatStreamService {
     }
   }
 
-  private getOrCreateChatAgent(input: {
+  private async createChatHarness(input: {
     allowedWriteTools: string[]
     contextMessages: ChatModelMessage[]
     mode: ChatPipelineMode
@@ -1248,7 +1253,7 @@ export class ChatStreamService {
     sessionId: string
     systemPromptAppend?: string
     thinkingEnabled?: boolean
-  }): ChatAgentSession {
+  }): Promise<ChatHarnessSession> {
     const { model, apiKey } = resolveModelConfig(this.app, input.modelId)
     const workspace = loadAgentWorkspaceSettings(this.app)
     const roots = flattenWorkspaceRoots(process.cwd(), workspace.additionalWorkingDirectories)
@@ -1302,25 +1307,23 @@ export class ChatStreamService {
       thinkingEnabled: input.thinkingEnabled === true,
       toolNames,
     })
-    const existing = this.chatAgents.get(input.sessionId)
-    if (existing?.configKey === configKey) return existing
+    const repo = new InMemorySessionRepo()
+    const harnessSession = await repo.create({ id: input.sessionId })
+    for (const message of toPiSeedMessages(input.contextMessages, model)) {
+      await harnessSession.appendMessage(message)
+    }
 
-    const agent = new Agent({
-      afterToolCall: async ({ toolCall, result }) => shellFailureAfterToolCall(toolCall.name, result),
-      convertToLlm: (messages: AgentMessage[]): Message[] => messages.filter(isLlmMessage),
-      getApiKey: async () => apiKey,
-      initialState: {
-        messages: toPiSeedMessages(input.contextMessages, model),
-        model,
-        systemPrompt,
-        thinkingLevel: input.thinkingEnabled ? 'medium' : 'off',
-        tools,
-      },
-      toolExecution: 'parallel',
+    const harness = new AgentHarness({
+      activeToolNames: toolNames,
+      env: new NodeExecutionEnv({ cwd: process.cwd() }),
+      getApiKeyAndHeaders: async () => (apiKey ? { apiKey } : undefined),
+      model,
+      session: harnessSession,
+      systemPrompt,
+      thinkingLevel: input.thinkingEnabled ? 'medium' : 'off',
+      tools,
     })
-    const sessionAgent = { agent, configKey }
-    this.chatAgents.set(input.sessionId, sessionAgent)
-    return sessionAgent
+    return { configKey, harness, toolNames }
   }
 
   async startStream(input: StartChatStreamInput): Promise<{
@@ -1576,8 +1579,7 @@ export class ChatStreamService {
           allowedWriteTools,
         },
       })
-      const previousAgent = this.chatAgents.get(sessionId)
-      const sessionAgent = this.getOrCreateChatAgent({
+      const harnessSession = await this.createChatHarness({
         allowedWriteTools,
         contextMessages,
         modelId,
@@ -1594,16 +1596,19 @@ export class ChatStreamService {
         messageId: active.messageId,
         data: {
           runId,
-          reused: previousAgent === sessionAgent,
+          harness: true,
+          reused: false,
           mode,
           model: modelId,
           allowedWriteTools,
+          configKey: harnessSession.configKey,
         },
       })
-      const { agent } = sessionAgent
+      const { harness } = harnessSession
       const registry = createDefaultToolRegistry()
-      agent.beforeToolCall = async ({ toolCall, args }): Promise<BeforeToolCallResult | undefined> => {
-        const manifest = registry.get(toolCall.name)
+      let terminalModelError: string | null = null
+      const unsubscribeToolCall = harness.on('tool_call', async (event) => {
+        const manifest = registry.get(event.toolName)
         this.debugLogService.append(active.debugLogPath, {
           type: 'tool.before_call',
           timestamp: Date.now(),
@@ -1612,15 +1617,15 @@ export class ChatStreamService {
           messageId: active.messageId,
           data: {
             runId,
-            toolCallId: toolCall.id,
-            toolName: toolCall.name,
+            toolCallId: event.toolCallId,
+            toolName: event.toolName,
             humanIntervention: manifest?.humanIntervention ?? 'unknown',
             riskLevel: manifest?.riskLevel,
-            argsPreview: stringifyPreview(args, 2000),
+            argsPreview: stringifyPreview(event.input, 2000),
           },
         })
         if (!manifest) return undefined
-        const approvalDecision = evaluateToolApproval(manifest, args, active.approvedToolApprovalKeys)
+        const approvalDecision = evaluateToolApproval(manifest, event.input, active.approvedToolApprovalKeys)
         if (approvalDecision.action === 'allow') {
           if (manifest.humanIntervention !== 'never') {
             this.debugLogService.append(active.debugLogPath, {
@@ -1631,8 +1636,8 @@ export class ChatStreamService {
               messageId: active.messageId,
               data: {
                 runId,
-                toolCallId: toolCall.id,
-                toolName: toolCall.name,
+                toolCallId: event.toolCallId,
+                toolName: event.toolName,
                 reason: approvalDecision.reason,
               },
             })
@@ -1640,18 +1645,18 @@ export class ChatStreamService {
           return undefined
         }
         const decision = await this.pauseForToolApproval(active, {
-          approvalId: `approval-${toolCall.id}`,
-          args,
+          approvalId: `approval-${event.toolCallId}`,
+          args: event.input,
           kind: 'tool-call',
           reason: manifest.humanIntervention === 'always'
-            ? `Tool "${toolCall.name}" is marked as always requiring approval.`
-            : `Tool "${toolCall.name}" requires user review before execution.`,
+            ? `Tool "${event.toolName}" is marked as always requiring approval.`
+            : `Tool "${event.toolName}" requires user review before execution.`,
           riskLevel: manifest.riskLevel,
-          toolCallId: toolCall.id,
-          toolName: toolCall.name,
+          toolCallId: event.toolCallId,
+          toolName: event.toolName,
         })
         if (decision.approved) {
-          const cacheKey = getToolApprovalCacheKey(manifest, args)
+          const cacheKey = getToolApprovalCacheKey(manifest, event.input)
           if (cacheKey) active.approvedToolApprovalKeys.add(cacheKey)
           return undefined
         }
@@ -1663,8 +1668,8 @@ export class ChatStreamService {
           messageId: active.messageId,
           data: {
             runId,
-            toolCallId: toolCall.id,
-            toolName: toolCall.name,
+            toolCallId: event.toolCallId,
+            toolName: event.toolName,
             reason: decision.reason?.trim() || 'User rejected this tool call.',
           },
         })
@@ -1672,9 +1677,13 @@ export class ChatStreamService {
           block: true,
           reason: decision.reason?.trim() || 'User rejected this tool call.',
         }
-      }
-      const unsubscribe = agent.subscribe((agentEvent) => {
+      })
+      const unsubscribeToolResult = harness.on('tool_result', async (event) => {
+        return shellFailureAfterToolCall(event.toolName, { content: event.content, details: event.details })
+      })
+      const unsubscribe = harness.subscribe((agentEvent) => {
         if (active.cancelled) return
+        if (!isAgentEvent(agentEvent)) return
         const event = toPiAgentStreamEvent(agentEvent)
         this.debugLogService.append(active.debugLogPath, {
           type: 'agent.pi_event.raw',
@@ -1685,9 +1694,18 @@ export class ChatStreamService {
           data: event,
         })
         this.handlePiEvent(active, event)
+        if (event.type === 'message_start' || event.type === 'message_end' || event.type === 'turn_end') {
+          terminalModelError = readPiAssistantError(event.message) ?? terminalModelError
+        } else if (event.type === 'agent_end') {
+          for (const message of event.messages) {
+            terminalModelError = readPiAssistantError(message) ?? terminalModelError
+          }
+        }
         this.emitPiEvent(active, event)
       })
-      const abortHandler = () => agent.abort()
+      const abortHandler = () => {
+        void harness.abort()
+      }
       active.controller.signal.addEventListener('abort', abortHandler, { once: true })
       try {
         this.debugLogService.append(active.debugLogPath, {
@@ -1701,8 +1719,8 @@ export class ChatStreamService {
             promptLength: promptInput.prompt.length,
           },
         })
-        await agent.prompt(promptInput.prompt)
-        await agent.waitForIdle()
+        await harness.prompt(promptInput.prompt)
+        await harness.waitForIdle()
         this.debugLogService.append(active.debugLogPath, {
           type: 'agent.prompt.idle',
           timestamp: Date.now(),
@@ -1716,11 +1734,16 @@ export class ChatStreamService {
       } finally {
         active.controller.signal.removeEventListener('abort', abortHandler)
         unsubscribe()
-        agent.beforeToolCall = undefined
+        unsubscribeToolCall()
+        unsubscribeToolResult()
       }
 
       if (active.cancelled) {
         return
+      }
+
+      if (terminalModelError) {
+        throw new Error(`MODEL_API_ERROR: ${terminalModelError}`)
       }
 
       this.emit(active, 'chat.stream.meta', 'update', {

@@ -1,9 +1,10 @@
 import type { App } from 'electron'
 import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as PiUserMessage } from '@earendil-works/pi-ai'
-import { Agent } from '@earendil-works/pi-agent-core'
-import type { AgentEvent, AgentMessage } from '@earendil-works/pi-agent-core'
+import { type AgentEvent, type AgentMessage, AgentHarness, InMemorySessionRepo } from '@earendil-works/pi-agent-core'
+import { NodeExecutionEnv } from '@earendil-works/pi-agent-core/node'
 import type { AgentStreamEventKind, AgentStreamEventPayloadMap, PiAgentMessageSnapshot, PiAgentStreamEvent } from '@/shared/ipc'
 import { stringifyPreview, truncateText } from '@/shared/textPreview'
+import { isAgentEvent } from '../agent/agentHarnessEvents'
 import { resolveModelConfig } from '../agent/PiModelResolver'
 import { resolveThinkingLevel } from '../agent/reasoning'
 import { buildWikiTools } from '../agent/tools'
@@ -180,40 +181,37 @@ export class WikiAgentEngine {
       }
     }
 
-    const agent = new Agent({
-      initialState: {
-        systemPrompt: options.systemPrompt,
-        model,
-        thinkingLevel: resolveThinkingLevel(model, options.thinkingEnabled) ?? 'off',
-        tools,
-        messages: piMessages,
-      },
-      convertToLlm: (agentMessages: AgentMessage[]): Message[] => {
-        return agentMessages.filter((message): message is Message =>
-          typeof message === 'object'
-          && message !== null
-          && 'role' in message
-          && (message.role === 'user' || message.role === 'assistant' || message.role === 'toolResult'),
-        )
-      },
-      getApiKey: async () => apiKey,
-      toolExecution: 'parallel',
-      beforeToolCall: async ({ toolCall, args }) => {
+    const sessionRepo = new InMemorySessionRepo()
+    const harnessSession = await sessionRepo.create({ id: runId })
+    for (const message of piMessages) {
+      await harnessSession.appendMessage(message)
+    }
+    const harness = new AgentHarness({
+      activeToolNames: toolNames,
+      env: new NodeExecutionEnv({ cwd: process.cwd() }),
+      getApiKeyAndHeaders: async () => ({ apiKey }),
+      model,
+      session: harnessSession,
+      systemPrompt: options.systemPrompt,
+      thinkingLevel: resolveThinkingLevel(model, options.thinkingEnabled) ?? 'off',
+      tools,
+    })
+    const unsubscribeToolCall = harness.on('tool_call', async (event) => {
         logger.debug({
           runId,
-          toolCallId: toolCall.id,
-          toolName: toolCall.name,
-          argsPreview: stringifyPreview(args),
+          toolCallId: event.toolCallId,
+          toolName: event.toolName,
+          argsPreview: stringifyPreview(event.input),
         }, 'wiki before tool call')
         return undefined
-      },
     })
 
     let fullText = ''
     let hasToolEvent = false
     let modelErrorMessage: string | null = null
 
-    agent.subscribe((event: AgentEvent) => {
+    const unsubscribe = harness.subscribe((event) => {
+      if (!isAgentEvent(event)) return
       options.onEvent?.({ kind: 'agent.query.pi.event', payload: { event: toPiAgentStreamEvent(event) } })
       switch (event.type) {
         case 'message_update': {
@@ -240,15 +238,17 @@ export class WikiAgentEngine {
 
     let abortHandler: (() => void) | null = null
     if (options.abortSignal) {
-      abortHandler = () => agent.abort()
+      abortHandler = () => { void harness.abort() }
       options.abortSignal.addEventListener('abort', abortHandler, { once: true })
     }
 
     try {
-      await agent.prompt(promptContent)
-      await agent.waitForIdle()
+      await harness.prompt(promptContent)
+      await harness.waitForIdle()
     } finally {
       if (abortHandler) options.abortSignal?.removeEventListener('abort', abortHandler)
+      unsubscribe()
+      unsubscribeToolCall()
     }
 
     if (modelErrorMessage) {

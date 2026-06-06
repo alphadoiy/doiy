@@ -1,7 +1,7 @@
-import { Agent } from '@earendil-works/pi-agent-core'
-import type { AgentMessage } from '@earendil-works/pi-agent-core'
-import type { Message } from '@earendil-works/pi-ai'
+import { AgentHarness, InMemorySessionRepo } from '@earendil-works/pi-agent-core'
+import { NodeExecutionEnv } from '@earendil-works/pi-agent-core/node'
 import type { App } from 'electron'
+import { isAgentEvent } from '../agent/agentHarnessEvents'
 import { resolveModelConfig } from '../agent/PiModelResolver'
 import { getLogger } from '../logging/LoggerService'
 import type { RetrievalChunk } from './types'
@@ -13,9 +13,10 @@ type RerankOutput = {
   orderedChunkIds: string[]
 }
 
-function withTimeout<T>(promise: Promise<T>, timeoutMs: number): Promise<T> {
+function withTimeoutAbort<T>(promise: Promise<T>, timeoutMs: number, onTimeout: () => void): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const timeout = setTimeout(() => {
+      onTimeout()
       reject(new Error(`RERANK_TIMEOUT:${timeoutMs}`))
     }, timeoutMs)
 
@@ -104,36 +105,34 @@ export class RerankService {
 
     const userPrompt = buildRerankPrompt(question, candidates)
 
-    const agent = new Agent({
-      initialState: {
-        systemPrompt,
-        model,
-        tools: [],
-        messages: [],
-      },
-      convertToLlm: (agentMessages: AgentMessage[]): Message[] => {
-        return agentMessages.filter((message): message is Message =>
-          typeof message === 'object'
-          && message !== null
-          && 'role' in message
-          && (message.role === 'user' || message.role === 'assistant' || message.role === 'toolResult'),
-        )
-      },
-      getApiKey: async () => apiKey,
-      toolExecution: 'parallel',
+    const sessionRepo = new InMemorySessionRepo()
+    const harnessSession = await sessionRepo.create()
+    const harness = new AgentHarness({
+      activeToolNames: [],
+      env: new NodeExecutionEnv({ cwd: process.cwd() }),
+      getApiKeyAndHeaders: async () => (apiKey ? { apiKey } : undefined),
+      model,
+      session: harnessSession,
+      systemPrompt,
+      tools: [],
     })
 
     let responseText = ''
-    agent.subscribe((event) => {
+    const unsubscribe = harness.subscribe((event) => {
+      if (!isAgentEvent(event)) return
       if (event.type !== 'message_update') return
       if (event.assistantMessageEvent.type !== 'text_delta') return
       responseText += event.assistantMessageEvent.delta
     })
 
-    await withTimeout((async () => {
-      await agent.prompt(userPrompt)
-      await agent.waitForIdle()
-    })(), RERANK_TIMEOUT_MS)
+    try {
+      await withTimeoutAbort((async () => {
+        await harness.prompt(userPrompt)
+        await harness.waitForIdle()
+      })(), RERANK_TIMEOUT_MS, () => { void harness.abort() })
+    } finally {
+      unsubscribe()
+    }
 
     const parsed = parseRerankOutput(responseText)
     const duration = Date.now() - startedAt
