@@ -47,6 +47,8 @@ import type {
   DeleteAnnotationCommentInput,
   DeleteChatSessionInput,
   DeleteChatSessionResult,
+  DiagnosticBundleInput,
+  DiagnosticBundleResult,
   DocumentContentResult,
   DocumentDeleteResult,
   DocumentIndexStatusResult,
@@ -78,6 +80,7 @@ import type {
   PythonSandboxSnapshotResult,
   RenameChatSessionInput,
   RenameChatSessionResult,
+  RendererLogInput,
   ReanchorNoteInput,
   RuntimeDetectSingleResult,
   RuntimeHealthSingleResult,
@@ -291,6 +294,13 @@ const api: WorkbenchApi = {
     ipcRenderer.on(IPC_CHANNELS.settingsChanged, handler)
     return () => ipcRenderer.removeListener(IPC_CHANNELS.settingsChanged, handler)
   },
+
+  // Logging API
+  recordRendererLog: (input: RendererLogInput): void => {
+    ipcRenderer.send(IPC_CHANNELS.loggingRendererRecord, input)
+  },
+  createDiagnosticBundle: (input?: DiagnosticBundleInput): Promise<IpcResponse<DiagnosticBundleResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.loggingDiagnosticsCreate, input),
 
   // Skills API
   listSkills: (): Promise<IpcResponse<SkillListResult>> =>

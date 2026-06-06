@@ -55,6 +55,26 @@ export type RuntimeStatusChangedPayload = {
   updatedAt: number
 }
 
+export type RendererLogInput = {
+  level: 'debug' | 'info' | 'warn' | 'error'
+  module: string
+  message: string
+  data?: Record<string, unknown>
+  timestamp?: number
+}
+
+export type DiagnosticBundleInput = {
+  sinceMinutes?: number
+  streamId?: string
+  sessionId?: string
+  runId?: string
+  note?: string
+}
+
+export type DiagnosticBundleResult = {
+  path: string
+}
+
 export type RuntimeProvisionPhase =
   | 'idle'
   | 'scheduled'
@@ -1477,6 +1497,9 @@ export interface WorkbenchApi {
   getEmbeddingSettings: () => Promise<IpcResponse<EmbeddingSettingsResult>>
   saveEmbeddingSettings: (input: UpdateEmbeddingSettingsInput) => Promise<IpcResponse<SaveEmbeddingSettingsResult>>
   onSettingsChanged: (listener: (payload: SettingsChangedPayload) => void) => (() => void)
+
+  recordRendererLog: (input: RendererLogInput) => void
+  createDiagnosticBundle: (input?: DiagnosticBundleInput) => Promise<IpcResponse<DiagnosticBundleResult>>
 
   listSkills: () => Promise<IpcResponse<SkillListResult>>
   getSkill: (input: SkillSlugInput) => Promise<IpcResponse<SkillResult>>

@@ -19,21 +19,39 @@ const rootLogger = pino({
   },
 })
 
+function forwardToMain(level: keyof Logger, module: string, data: LogData, msg: string): void {
+  try {
+    window.workbench?.recordRendererLog({
+      level,
+      module,
+      message: msg,
+      data,
+      timestamp: Date.now(),
+    })
+  } catch {
+    // Renderer logging should never affect UI code.
+  }
+}
+
 export function getLogger(module: string): Logger {
   const scoped = rootLogger.child({ module })
 
   return {
     debug(data, msg) {
       scoped.debug(data, msg)
+      if (isDev) forwardToMain('debug', module, data, msg)
     },
     info(data, msg) {
       scoped.info(data, msg)
+      forwardToMain('info', module, data, msg)
     },
     warn(data, msg) {
       scoped.warn(data, msg)
+      forwardToMain('warn', module, data, msg)
     },
     error(data, msg) {
       scoped.error(data, msg)
+      forwardToMain('error', module, data, msg)
     },
   }
 }

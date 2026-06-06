@@ -80,6 +80,10 @@ export const IPC_CHANNELS = {
   settingsSaveEmbedding: 'settings:save-embedding',
   settingsChanged: 'settings:changed',
 
+  // Logging / diagnostics
+  loggingRendererRecord: 'logging:renderer-record',
+  loggingDiagnosticsCreate: 'logging:diagnostics-create',
+
   // Skills
   skillsList: 'skills:list',
   skillsGet: 'skills:get',

@@ -1,11 +1,9 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import type { ChatStreamEvent } from '@/shared/ipc'
-import { getLogger } from '../logging/LoggerService'
+import { getLogger, sanitizeLogValue } from '../logging/LoggerService'
 
 const CHAT_LOG_ROOT = path.resolve('.doiy', 'runtime', 'chat-logs')
-const MAX_STRING_LENGTH = 20_000
-const MAX_ARRAY_LENGTH = 200
 const ENABLED_VALUES = new Set(['1', 'true', 'yes', 'on'])
 const DISABLED_VALUES = new Set(['0', 'false', 'no', 'off'])
 const CONSOLE_ALL_VALUES = new Set(['1', 'true', 'yes', 'on', 'all'])
@@ -57,28 +55,109 @@ function shouldMirrorToConsole(entry: ChatDebugLogEntry): boolean {
   return !VERBOSE_ENTRY_TYPES.has(entry.type)
 }
 
-function truncateString(value: string): string {
-  if (value.length <= MAX_STRING_LENGTH) return value
-  return `${value.slice(0, MAX_STRING_LENGTH)}\n...[truncated ${value.length - MAX_STRING_LENGTH} chars]`
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value)
+    ? value as Record<string, unknown>
+    : null
 }
 
-function sanitizeForLog(value: unknown, depth = 0): unknown {
-  if (typeof value === 'string') return truncateString(value)
-  if (typeof value !== 'object' || value === null) return value
-  if (depth >= 8) return '[max-depth]'
-  if (Array.isArray(value)) {
-    const items = value.slice(0, MAX_ARRAY_LENGTH).map((item) => sanitizeForLog(item, depth + 1))
-    if (value.length > MAX_ARRAY_LENGTH) {
-      items.push(`[truncated ${value.length - MAX_ARRAY_LENGTH} items]`)
-    }
-    return items
+function summarizeMessage(message: unknown): unknown {
+  const record = asRecord(message)
+  if (!record) return undefined
+  const parts = Array.isArray(record.parts)
+    ? record.parts.map((part) => {
+        const partRecord = asRecord(part)
+        return partRecord
+          ? {
+              type: partRecord.type,
+              status: partRecord.status,
+              toolName: partRecord.toolName,
+              textLength: typeof partRecord.text === 'string' ? partRecord.text.length : undefined,
+            }
+          : { type: typeof part }
+      })
+    : undefined
+  return {
+    id: record.id,
+    role: record.role,
+    status: record.status,
+    partCount: parts?.length,
+    parts,
   }
+}
 
-  const result: Record<string, unknown> = {}
-  for (const [key, item] of Object.entries(value)) {
-    result[key] = sanitizeForLog(item, depth + 1)
+function summarizePiEvent(event: unknown): unknown {
+  const record = asRecord(event)
+  if (!record) return undefined
+  switch (record.type) {
+    case 'message_update': {
+      const assistantMessageEvent = asRecord(record.assistantMessageEvent)
+      return {
+        type: record.type,
+        deltaType: assistantMessageEvent?.type,
+        deltaLength: typeof assistantMessageEvent?.delta === 'string' ? assistantMessageEvent.delta.length : undefined,
+      }
+    }
+    case 'tool_execution_start':
+    case 'tool_execution_update':
+    case 'tool_execution_end':
+      return {
+        type: record.type,
+        toolCallId: record.toolCallId,
+        toolName: record.toolName,
+        isError: record.isError,
+      }
+    case 'tool_approval_required': {
+      const approval = asRecord(record.approval)
+      return {
+        type: record.type,
+        approvalId: approval?.approvalId,
+        toolCallId: approval?.toolCallId,
+        toolName: approval?.toolName,
+        riskLevel: approval?.riskLevel,
+      }
+    }
+    case 'agent_end':
+      return {
+        type: record.type,
+        messageCount: Array.isArray(record.messages) ? record.messages.length : undefined,
+      }
+    default:
+      return { type: record.type }
   }
-  return result
+}
+
+function summarizeStreamPayload(event: ChatStreamEvent): unknown {
+  const payload = asRecord(event.payload)
+  switch (event.kind) {
+    case 'chat.pi.event':
+      return { event: summarizePiEvent(payload?.event) }
+    case 'chat.stream.started':
+      return {
+        sessionId: asRecord(payload?.session)?.id,
+        userMessageId: asRecord(payload?.userMessage)?.id,
+        assistantMessageId: asRecord(payload?.assistantMessage)?.id,
+      }
+    case 'chat.stream.completed':
+      return {
+        finishReason: payload?.finishReason,
+        message: summarizeMessage(payload?.message),
+      }
+    case 'chat.stream.error':
+      return {
+        error: payload?.error,
+        message: summarizeMessage(payload?.message),
+      }
+    case 'chat.stream.cancelled':
+      return { message: summarizeMessage(payload?.message) }
+    case 'chat.session.updated':
+      return {
+        sessionId: asRecord(payload?.session)?.id,
+        title: asRecord(payload?.session)?.title,
+      }
+    default:
+      return sanitizeLogValue(event.payload)
+  }
 }
 
 export class ChatDebugLogService {
@@ -132,14 +211,14 @@ export class ChatDebugLogService {
         sessionId: entry.sessionId,
         messageId: entry.messageId,
         eventType: entry.type,
-        data: sanitizeForLog(entry.data),
+        data: sanitizeLogValue(entry.data),
       }, `chat debug: ${entry.type}`)
     }
 
     if (!filePath) return
     try {
       fs.mkdirSync(path.dirname(filePath), { recursive: true })
-      fs.appendFileSync(filePath, `${JSON.stringify(sanitizeForLog(entry))}\n`, 'utf8')
+      fs.appendFileSync(filePath, `${JSON.stringify(sanitizeLogValue(entry))}\n`, 'utf8')
     } catch {
       // Debug logging must never affect chat streaming.
     }
@@ -157,7 +236,7 @@ export class ChatDebugLogService {
         seq: event.seq,
         stage: event.stage,
         kind: event.kind,
-        payload: event.payload,
+        payload: summarizeStreamPayload(event),
       },
     })
   }

@@ -12,9 +12,9 @@ import { initAgentServices, stopAgentServices } from './services/agent'
 import { stopChatServices } from './services/chat'
 import { scheduleRuntimeServicesStartup, stopRuntimeServices } from './services/runtime'
 import { initWorkers, markWorkersStopping, stopWorkers } from './workers/WorkerManager'
-import { getLogger } from './services/logging/LoggerService'
+import { getLogger, initLogging } from './services/logging/LoggerService'
 
-const logger = getLogger('main')
+let logger = getLogger('main')
 let isQuitting = false
 
 function resolvePreloadPath(): string {
@@ -32,6 +32,8 @@ function getWindowBootstrapOptions() {
 }
 
 app.whenReady().then(async () => {
+  initLogging(app)
+  logger = getLogger('main')
   const startupWindow = createStartupWindow()
 
   try {

@@ -12,8 +12,12 @@ import { registerChatHandlers } from './handlers/chat'
 import { registerAiEditHandlers } from './handlers/aiEdit'
 import { registerRuntimeHandlers } from './handlers/runtime'
 import { registerArtifactHandlers } from './handlers/artifacts'
+import { registerLoggingHandlers } from './handlers/logging'
+import { instrumentIpcMain } from './instrumentation'
 
 export function registerIpc(ipcMain: IpcMain, app: App): void {
+  instrumentIpcMain(ipcMain)
+  registerLoggingHandlers(ipcMain, app)
   registerWindowHandlers(ipcMain, app)
   registerTabHandlers(ipcMain)
   registerArtifactHandlers(ipcMain, app)
