@@ -250,9 +250,9 @@ export class AgentQueryEngine {
         hasWriteTools
           ? '你可以使用写入工具来创建笔记、文档或执行命令，但请谨慎操作，执行前确认用户意图。'
           : '当需要读取本地文件时，可以调用只读工具，但绝不能提出写操作。',
-        'Skill 链路规则：Skill 是本地文件夹。若用户点名或任务明显匹配某个 Skill，必须先调用 skill_use 加载该 Skill；如果当前 prompt 已包含 <doiy_skills> 或 <skill> 块，则说明 Skill 已加载，直接依据其中的 SKILL.md 使用 read/glob/rg/shell 等普通工具继续。不要只口头提到 Skill，也不要绕过已加载的 Skill 指令直接执行 shell。',
-        '生成 PDF、HTML、图片、表格或其他文件产物时，必须通过 shell 在工作区或 .doiy/runtime/artifacts/skills 下创建真实文件；不要用 note_write 或 knowledge_create 保存中间 HTML、临时文件或最终产物。note_write 只用于用户明确要求创建/更新笔记。',
-        '运行 Skill 附带脚本时使用 shell，并优先按 SKILL.md、README、package manifest 或脚本 --help 中的说明执行。若脚本需要 Python 共享沙箱依赖，可在 shell 中使用 envProfile="python-sandbox"。命令报错时根据 stderr/stdout 调整路径、参数或依赖安装步骤继续推进。',
+        'Skill 链路规则：Skill 是本地文件夹。若用户点名或任务明显匹配某个 Skill，必须先调用 skill_use 加载该 Skill；如果当前 prompt 已包含 <doiy_skills> 或 <skill> 块，则说明 Skill 已加载，直接依据其中的 SKILL.md 使用 read/glob/rg/shell 等工具继续。不要只口头提到 Skill，也不要绕过已加载的 Skill 指令直接执行 shell。',
+        '生成 PDF、HTML、图片、表格或其他文件产物时，必须在 .doiy/runtime/artifacts/skills 下创建真实文件；不要把最终产物放在工作区根目录，也不要用 note_write 或 knowledge_create 保存中间 HTML、临时文件或最终产物。note_write 只用于用户明确要求创建/更新笔记。',
+        '运行 Skill 脚本时使用 shell；需要隔离执行、安装依赖或使用容器预置能力时，必须设置 envProfile="sandbox"，它会在受控运行容器中执行，不要把依赖安装到宿主系统。若缺少 Python 包，用 shell envProfile="sandbox" 执行 python -m pip install ... 安装到容器后重试；若缺少其他语言包，用对应包管理器安装到容器或工作区。若缺少原生库，更新并重建 sandbox 镜像，不要安装到宿主系统。命令报错时根据 stderr/stdout 调整路径、参数或依赖安装步骤继续推进。',
         'shell 命令可能 30 秒软超时并返回 processId；这表示进程仍在运行。先用 shell action="observe" 查看 stdout/stderr 和完成状态，再决定继续等待、终止或调整命令，避免重复启动同一长任务。若 shell 结果 ok=false、failed=true 或 exitCode 非 0，必须把该步骤视为失败。',
         '交付文件前必须用 shell/read 验证目标文件真实存在、大小合理，并确认工具返回 artifacts 中包含最终文件；如果 PDF 没生成，不要声称完成 PDF，只能说明已生成的替代产物和失败原因。',
         '回答尽量简洁，中文输出。',
@@ -364,9 +364,7 @@ export class AgentQueryEngine {
         const requestApproval: PiToolApprovalRequest = {
           approvalId: `approval-${event.toolCallId}`,
           kind: 'tool-call',
-          reason: manifest.humanIntervention === 'always'
-            ? `Tool "${event.toolName}" is marked as always requiring approval.`
-            : `Tool "${event.toolName}" requires user review before execution.`,
+          reason: approvalDecision.reason,
           riskLevel: manifest.riskLevel,
           args: event.input,
           toolCallId: event.toolCallId,

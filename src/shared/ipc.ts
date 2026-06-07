@@ -10,7 +10,7 @@ export type RuntimeCapability =
   | 'java.tika'
   | string
 
-export type RuntimeSource = 'system' | 'bundled' | 'conda' | 'venv' | 'custom'
+export type RuntimeSource = 'system' | 'bundled' | 'conda' | 'venv' | 'container' | 'custom'
 
 export interface RuntimeDetectResult {
   available: boolean
@@ -79,7 +79,7 @@ export type RuntimeProvisionPhase =
   | 'idle'
   | 'scheduled'
   | 'fingerprint'
-  | 'venv-create'
+  | 'container-create'
   | 'ensurepip'
   | 'pip-install'
   | 'publish-status'
@@ -108,87 +108,64 @@ export type RuntimeProvisionProgressChangedPayload = {
   progress: RuntimeProvisionProgressSnapshot
 }
 
-export type PythonSandboxStorageCategory =
-  | 'venv'
-  | 'capability-packs'
+export type SandboxContainerStorageCategory =
+  | 'container'
   | 'downloads'
   | 'pip-cache'
   | 'temp'
-  | 'bundled-readonly'
 
-export type PythonSandboxStorageItem = {
-  category: PythonSandboxStorageCategory
+export type SandboxContainerStorageItem = {
+  category: SandboxContainerStorageCategory
   label: string
   bytes: number
   clearable: boolean
 }
 
-export type PythonSandboxPackage = {
+export type SandboxContainerPackage = {
   name: string
   version: string
   summary?: string
-  source: 'base' | 'user' | 'capability-pack' | 'dependency'
+  source: 'base' | 'user' | 'dependency'
   bytes: number
   protected: boolean
   requested: boolean
   reverseDependencies: string[]
 }
 
-export type PythonCapabilityPackId =
-  | 'document-rendering'
-  | 'browser-automation'
-  | 'media-processing'
-
-export type PythonCapabilityPack = {
-  id: PythonCapabilityPackId
-  label: string
-  description: string
-  installed: boolean
-  version: string
-  packages: string[]
-  nativeHints: string[]
-  downloadBytes?: number
-  diskBytes: number
-  signatureStatus: 'missing' | 'verified' | 'unavailable'
-}
-
-export type PythonSandboxOperation = {
-  kind: 'install' | 'uninstall' | 'install-pack' | 'uninstall-pack' | 'clear' | 'reset'
+export type SandboxContainerOperation = {
+  kind: 'install' | 'uninstall' | 'clear' | 'reset'
   label: string
   startedAt: number
 }
 
-export type PythonSandboxSnapshot = {
+export type SandboxContainerSnapshot = {
   healthy: boolean
-  pythonVersion?: string
+  runtimeVersion?: string
   totalBytes: number
-  storage: PythonSandboxStorageItem[]
-  packages: PythonSandboxPackage[]
-  capabilityPacks: PythonCapabilityPack[]
-  operation?: PythonSandboxOperation
+  storage: SandboxContainerStorageItem[]
+  packages: SandboxContainerPackage[]
+  operation?: SandboxContainerOperation
   error?: string
   updatedAt: number
 }
 
-export type PythonSandboxInstallPreview = {
+export type SandboxContainerInstallPreview = {
   requested: string[]
   source: 'offline' | 'network'
   installs: Array<{ name: string; version: string; requested: boolean; downloadUrl?: string }>
 }
 
-export type PythonSandboxMutationInput =
+export type SandboxContainerMutationInput =
   | { kind: 'install'; packages: string[]; allowNetwork: boolean }
   | { kind: 'uninstall'; packages: string[] }
-  | { kind: 'install-pack'; packId: PythonCapabilityPackId; allowNetwork: boolean }
-  | { kind: 'uninstall-pack'; packId: PythonCapabilityPackId }
 
-export type PythonSandboxClearInput = {
-  category: Extract<PythonSandboxStorageCategory, 'downloads' | 'pip-cache' | 'temp'>
+export type SandboxContainerClearInput = {
+  category: Extract<SandboxContainerStorageCategory, 'downloads' | 'pip-cache' | 'temp'>
 }
 
-export type PythonSandboxSnapshotResult = { snapshot: PythonSandboxSnapshot }
-export type PythonSandboxInstallPreviewResult = { preview: PythonSandboxInstallPreview }
-export type PythonSandboxChangedPayload = { snapshot: PythonSandboxSnapshot }
+export type SandboxContainerSnapshotResult = { snapshot: SandboxContainerSnapshot }
+export type SandboxContainerInstallPreviewResult = { preview: SandboxContainerInstallPreview }
+export type SandboxContainerChangedPayload = { snapshot: SandboxContainerSnapshot }
 
 export type IpcError = {
   code: string
@@ -1067,7 +1044,6 @@ export type SkillResolvedRuntimeManifest = {
   generatorVersion: string
   skillFingerprint: string
   status: SkillRuntimeManifestStatus
-  capabilityPacks: PythonCapabilityPackId[]
   runtimes: Array<'python' | 'node' | 'shell'>
   python: {
     imports: string[]
@@ -1189,6 +1165,7 @@ export type ChatToolApprovalDecisionInput = {
   streamId: string
   approvalId: string
   toolCallId: string
+  remember?: boolean
   reason?: string
 }
 
@@ -1545,12 +1522,12 @@ export interface WorkbenchApi {
   onRuntimeStatusChanged: (listener: (payload: RuntimeStatusChangedPayload) => void) => (() => void)
   getRuntimeProvisionProgress: () => Promise<IpcResponse<RuntimeProvisionProgressResult>>
   onRuntimeProvisionProgressChanged: (listener: (payload: RuntimeProvisionProgressChangedPayload) => void) => (() => void)
-  getPythonSandbox: () => Promise<IpcResponse<PythonSandboxSnapshotResult>>
-  previewPythonSandboxInstall: (packages: string[], allowNetwork: boolean) => Promise<IpcResponse<PythonSandboxInstallPreviewResult>>
-  applyPythonSandboxMutation: (input: PythonSandboxMutationInput) => Promise<IpcResponse<PythonSandboxSnapshotResult>>
-  clearPythonSandboxStorage: (input: PythonSandboxClearInput) => Promise<IpcResponse<PythonSandboxSnapshotResult>>
-  resetPythonSandbox: () => Promise<IpcResponse<PythonSandboxSnapshotResult>>
-  onPythonSandboxChanged: (listener: (payload: PythonSandboxChangedPayload) => void) => (() => void)
+  getSandboxContainer: () => Promise<IpcResponse<SandboxContainerSnapshotResult>>
+  previewSandboxContainerInstall: (packages: string[], allowNetwork: boolean) => Promise<IpcResponse<SandboxContainerInstallPreviewResult>>
+  applySandboxContainerMutation: (input: SandboxContainerMutationInput) => Promise<IpcResponse<SandboxContainerSnapshotResult>>
+  clearSandboxContainerStorage: (input: SandboxContainerClearInput) => Promise<IpcResponse<SandboxContainerSnapshotResult>>
+  resetSandboxContainer: () => Promise<IpcResponse<SandboxContainerSnapshotResult>>
+  onSandboxContainerChanged: (listener: (payload: SandboxContainerChangedPayload) => void) => (() => void)
 
   // AI Edit API
   startAiEdit: (input: AiEditRequest) => Promise<IpcResponse<StartAiEditResult>>

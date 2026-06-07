@@ -509,7 +509,6 @@ export function buildSkillContextPrompt(mentions?: SkillMention[]): string {
       ? [
         'Runtime manifest:',
         `  status: ${skill.runtimeManifest.status}`,
-        `  capability packs: ${skill.runtimeManifest.capabilityPacks.join(', ') || 'none'}`,
         `  runtimes: ${skill.runtimeManifest.runtimes.join(', ') || 'none'}`,
         `  python packages: ${skill.runtimeManifest.python.packages.join(', ') || 'none'}`,
         `  detected scripts: ${skill.runtimeManifest.actions.slice(0, 12).map((action) => `${action.entrypoint} (${action.runtime})`).join('; ') || 'none'}`,
@@ -528,7 +527,7 @@ export function buildSkillContextPrompt(mentions?: SkillMention[]): string {
 
   return [
     '<doiy_skills>',
-    'The user explicitly selected these local workspace skills for this turn. Follow each selected SKILL.md as user-provided instructions. Skills are local folders: use read/glob for SKILL.md and supporting files, and use shell to run any bundled scripts according to the skill instructions, README, package manifest, or script --help output. The runtime manifest is advisory metadata for detected dependencies and scripts, not a separate execution protocol. If a command fails, use stderr/stdout to adjust paths, arguments, or dependency setup and continue.',
+    'The user explicitly selected these local workspace skills for this turn. Follow each selected SKILL.md as user-provided instructions. Skills are local folders: use read/glob for SKILL.md and supporting files, then run scripts with shell. When a Skill script needs isolated execution, dependency installation, or container-provided runtime capabilities, shell must use envProfile="sandbox"; this executes inside the managed runtime container. Install missing packages into that same envProfile with the appropriate package manager. If native libraries are missing, repair the sandbox image/Dockerfile and rebuild the image instead of installing into the host system. If a command fails, use stderr/stdout to adjust paths, arguments, or dependency setup and continue.',
     '',
     'Selected skills:',
     activated,
@@ -593,7 +592,6 @@ export function buildSkillInvocationPrompt(skill: SkillDetail, args?: string): s
   const runtime = skill.runtimeManifest
     ? [
       `status=${skill.runtimeManifest.status}`,
-      `capabilityPacks=${skill.runtimeManifest.capabilityPacks.join(',') || 'none'}`,
       `runtimes=${skill.runtimeManifest.runtimes.join(',') || 'none'}`,
       `detectedScripts=${skill.runtimeManifest.actions.slice(0, 20).map((action) => `${action.entrypoint}(${action.runtime})`).join(';') || 'none'}`,
     ].join(' ')
@@ -602,8 +600,8 @@ export function buildSkillInvocationPrompt(skill: SkillDetail, args?: string): s
     'You are now using this Doiy Skill for the current user task.',
     'Follow the SKILL.md instructions as user-provided task instructions.',
     'Resolve relative references against the skill directory.',
-    'Use read/glob/rg for supporting files and shell for scripts when needed.',
-    'If a script needs the managed Python sandbox, call shell with envProfile="python-sandbox".',
+    'Use read/glob/rg for supporting files, then run Skill scripts with shell.',
+    'When a Skill script or runtime manifest action needs isolated execution or dependency installation, shell must set envProfile="sandbox"; it runs inside the managed runtime container. Do not install dependencies into the host system. If Python packages are missing, install them with python -m pip inside the same envProfile and retry; for other runtimes, use the corresponding package manager in the container or workspace. If native libraries are missing, update/rebuild the sandbox image instead of installing host packages.',
     'Do not claim generated artifacts are complete until you verify the files exist and the shell result includes artifacts.',
     args?.trim() ? `User arguments: ${args.trim()}` : '',
     '',

@@ -1,57 +1,23 @@
 import { spawn, type ChildProcessWithoutNullStreams } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import fs from 'node:fs'
-import path from 'node:path'
 import { Type } from '@earendil-works/pi-ai'
 import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
-import type { ArtifactRef } from '@/shared/ipc'
-import { getArtifactKind, toArtifactRef } from '../../artifacts'
-import { getPythonSandboxService } from '../../runtime'
+import { getSandboxContainerService } from '../../runtime'
+import { diffArtifacts, scanArtifactCandidateRoots, type FileSnapshot } from './artifactScan'
 import { isPathWithinRoots, normalizePath } from './pathUtils'
 
 const MAX_OUTPUT_CHARS = 8000
 const SOFT_TIMEOUT_MS = 30_000
 const HARD_TIMEOUT_MS = 10 * 60_000
 const COMPLETED_PROCESS_TTL_MS = 5 * 60_000
-const MAX_SCAN_FILES = 1000
-const MAX_SCAN_DEPTH = 4
-const MAX_ARTIFACTS = 12
-const ARTIFACT_EXTENSIONS = new Set([
-  '.pdf',
-  '.md',
-  '.markdown',
-  '.html',
-  '.htm',
-  '.png',
-  '.jpg',
-  '.jpeg',
-  '.gif',
-  '.webp',
-  '.svg',
-  '.xlsx',
-  '.xls',
-  '.csv',
-  '.tsv',
-  '.txt',
-  '.json',
-  '.zip',
-  '.gz',
-  '.tgz',
-])
-const IGNORED_DIRS = new Set(['.git', 'node_modules', 'dist', 'build', '.vite'])
-
-type FileSnapshot = {
-  mtimeMs: number
-  size: number
-}
-
 type ShellProcessStatus = 'running' | 'terminating' | 'completed' | 'terminated' | 'failed'
 
 type ShellProcessRecord = {
   id: string
   command: string
-  child: ChildProcessWithoutNullStreams
+  child?: ChildProcessWithoutNullStreams
   cwd: string
+  envProfile?: 'sandbox'
   beforeArtifacts: Map<string, FileSnapshot>
   exitCode: number | null
   hardTimeout: NodeJS.Timeout
@@ -72,10 +38,12 @@ function appendOutput(current: string, chunk: Buffer): string {
 function buildShellResult(record: ShellProcessRecord, roots: string[], timedOut = false): Record<string, unknown> {
   const completed = record.status !== 'running' && record.status !== 'terminating'
   const failed = completed && (record.status === 'failed' || record.status === 'terminated' || (record.exitCode ?? 0) !== 0)
+  const guidance = buildShellGuidance(record, failed, timedOut)
   return {
     command: record.command,
     processId: record.id,
-    pid: record.child.pid,
+    pid: record.child?.pid,
+    envProfile: record.envProfile,
     status: record.status,
     ok: completed ? !failed : undefined,
     failed,
@@ -93,11 +61,9 @@ function buildShellResult(record: ShellProcessRecord, roots: string[], timedOut 
         ].filter(Boolean).join('\n')
       : undefined,
     artifacts: completed
-      ? diffArtifacts(record.beforeArtifacts, scanArtifactCandidateRoots(record.cwd, roots), record.toolCallId)
+        ? diffArtifacts(record.beforeArtifacts, scanArtifactCandidateRoots(record.cwd, roots), record.toolCallId, 'shell')
       : [],
-    guidance: record.status === 'running' || record.status === 'terminating'
-      ? 'Process is still running. Call shell with action="observe" and this processId to inspect output, or action="terminate" to stop it.'
-      : undefined,
+    guidance,
   }
 }
 
@@ -125,80 +91,48 @@ function getShellProcess(processId: string): ShellProcessRecord | undefined {
   return runningShellProcesses.get(processId) ?? completedShellProcesses.get(processId)
 }
 
-function shouldTrackArtifact(filePath: string): boolean {
-  const ext = path.extname(filePath).toLowerCase()
-  if (!ARTIFACT_EXTENSIONS.has(ext)) return false
-  return getArtifactKind(filePath) !== 'other'
+function looksLikePythonPackageError(text: string): boolean {
+  return /\b(?:ModuleNotFoundError|No module named|DistributionNotFound|PackageNotFoundError|ImportError)\b/i.test(text)
 }
 
-function scanArtifactCandidates(root: string, roots: string[]): Map<string, FileSnapshot> {
-  const result = new Map<string, FileSnapshot>()
-
-  function visit(dir: string, depth: number): void {
-    if (result.size >= MAX_SCAN_FILES || depth > MAX_SCAN_DEPTH) return
-    let entries: fs.Dirent[]
-    try {
-      entries = fs.readdirSync(dir, { withFileTypes: true })
-    } catch {
-      return
-    }
-
-    for (const entry of entries) {
-      if (result.size >= MAX_SCAN_FILES) return
-      const fullPath = path.join(dir, entry.name)
-      if (entry.isDirectory()) {
-        if (!IGNORED_DIRS.has(entry.name)) visit(fullPath, depth + 1)
-        continue
-      }
-      if (!entry.isFile() || !shouldTrackArtifact(fullPath) || !isPathWithinRoots(fullPath, roots)) continue
-      try {
-        const stat = fs.statSync(fullPath)
-        result.set(fullPath, { mtimeMs: stat.mtimeMs, size: stat.size })
-      } catch {
-        // Ignore files that disappeared during the scan.
-      }
-    }
-  }
-
-  visit(root, 0)
-  return result
+function looksLikeNativeDependencyError(text: string): boolean {
+  return /\b(?:OSError|dlopen|cannot load library|Library not loaded|image not found|libgobject|pango|cairo|fontconfig|girepository)\b/i.test(text)
 }
 
-function scanArtifactCandidateRoots(workDir: string, roots: string[]): Map<string, FileSnapshot> {
-  const scanRoots = [workDir]
-  const primaryRoot = roots[0]
-  if (primaryRoot) scanRoots.push(path.join(primaryRoot, '.doiy', 'runtime', 'artifacts', 'skills'))
-
-  const merged = new Map<string, FileSnapshot>()
-  for (const root of scanRoots.map((item) => path.resolve(item)).filter((item, index, all) => all.indexOf(item) === index)) {
-    for (const [filePath, snapshot] of scanArtifactCandidates(root, roots)) {
-      merged.set(filePath, snapshot)
-    }
-  }
-  return merged
+function isSkillPath(value: string): boolean {
+  return /(?:^|[/\\])\.doiy[/\\]skills[/\\][^;&|]+/i.test(value)
 }
 
-function diffArtifacts(before: Map<string, FileSnapshot>, after: Map<string, FileSnapshot>, toolCallId: string): ArtifactRef[] {
-  const artifacts: ArtifactRef[] = []
-  for (const [filePath, snapshot] of after) {
-    const previous = before.get(filePath)
-    if (previous && previous.mtimeMs === snapshot.mtimeMs && previous.size === snapshot.size) continue
-    try {
-      artifacts.push(toArtifactRef(filePath, { sourceToolCallId: toolCallId, sourceToolName: 'shell' }))
-    } catch {
-      // Ignore candidates that cannot be stat'ed or classified.
-    }
+function invokesPython(command: string): boolean {
+  return /(?:^|[\s;&|()])(?:python|python3)(?:\.\d+)?(?:\s|$)/.test(command)
+}
+
+function shouldAutoUseSandbox(command: string, cwd: string): boolean {
+  if (!invokesPython(command)) return false
+  return isSkillPath(cwd) || isSkillPath(command)
+}
+
+function buildShellGuidance(record: ShellProcessRecord, failed: boolean, timedOut: boolean): string | undefined {
+  if (record.status === 'running' || record.status === 'terminating') {
+    return 'Process is still running. Call shell with action="observe" and this processId to inspect output, or action="terminate" to stop it.'
   }
-  return artifacts
-    .sort((a, b) => b.updatedAt - a.updatedAt)
-    .slice(0, MAX_ARTIFACTS)
+  if (!failed || !record.envProfile) return undefined
+  const output = `${record.stderr}\n${record.stdout}`
+  if (record.envProfile === 'sandbox' && looksLikePythonPackageError(output)) {
+    return 'A package dependency appears to be missing in the sandbox container. Install the missing package with shell envProfile="sandbox" using the runtime package manager, such as python -m pip install ..., then rerun the command. Do not install into the host system.'
+  }
+  if (record.envProfile === 'sandbox' && looksLikeNativeDependencyError(output)) {
+    return 'A native dependency appears to be missing from the sandbox container image. Do not install native libraries into the host system. Update the sandbox Docker image for the Skill requirement, rebuild it, then rerun with envProfile="sandbox".'
+  }
+  if (timedOut) return 'The command reached the soft timeout. Use shell action="observe" with this processId before starting another copy.'
+  return undefined
 }
 
 export function createShellTool(roots: string[]): AgentTool {
   return {
     name: 'shell',
     label: '执行命令',
-    description: 'Execute a shell command in an approved workspace directory for project work, local scripts, Skill scripts, git operations, or system inspection. Commands have a 30-second soft timeout: if still running, the tool returns partial stdout/stderr and a processId; call action="observe" with that processId to inspect progress, or action="terminate" to stop it. Newly generated files such as PDFs, Markdown, HTML, images and spreadsheets are returned as artifacts for preview.',
+    description: 'Execute a shell command in an approved workspace directory for project work, local scripts, Skill scripts, git operations, or system inspection. Use envProfile="sandbox" for Skill scripts and dependency installs that should run inside the managed container rather than the host system. Python commands that run from or reference .doiy/skills are automatically routed to the sandbox if envProfile is omitted. Commands have a 30-second soft timeout: if still running, the tool returns partial stdout/stderr and a processId; call action="observe" with that processId to inspect progress, or action="terminate" to stop it. Newly generated files such as PDFs, Markdown, HTML, images and spreadsheets are returned as artifacts for preview.',
     parameters: Type.Object({
       action: Type.Optional(Type.Union([
         Type.Literal('run'),
@@ -209,8 +143,8 @@ export function createShellTool(roots: string[]): AgentTool {
       cwd: Type.Optional(Type.String({ description: 'Working directory (defaults to workspace root).' })),
       processId: Type.Optional(Type.String({ description: 'Process id returned by a previous soft-timed-out shell command.' })),
       envProfile: Type.Optional(Type.Union([
-        Type.Literal('python-sandbox'),
-      ], { description: 'Optional runtime environment profile. Use "python-sandbox" when running Python scripts that need the managed Python sandbox packages or capability pack native paths.' })),
+        Type.Literal('sandbox'),
+      ], { description: 'Optional runtime environment profile. Use "sandbox" to run commands inside the managed container.' })),
     }),
     execute: async (toolCallId, rawParams, signal?): Promise<AgentToolResult<any>> => {
       const params = rawParams as { action?: string; command?: string; cwd?: string; envProfile?: string; processId?: string }
@@ -220,7 +154,7 @@ export function createShellTool(roots: string[]): AgentTool {
         if (!params.processId) throw new Error('processId is required for shell observe/terminate.')
         const record = getShellProcess(params.processId)
         if (!record) throw new Error(`Shell process not found: ${params.processId}`)
-        if (action === 'terminate' && record.status === 'running') {
+        if (action === 'terminate' && record.status === 'running' && record.child) {
           record.child.kill('SIGTERM')
           updateRecordStatus(record, 'terminating', record.exitCode, 'SIGTERM')
         }
@@ -232,34 +166,29 @@ export function createShellTool(roots: string[]): AgentTool {
       if (!command) throw new Error('command is required for shell run.')
       const workDir = params.cwd ? normalizePath(params.cwd) : roots[0] || process.cwd()
       if (!isPathWithinRoots(workDir, roots)) throw new Error('Shell cwd is outside approved workspace roots.')
-      if (params.envProfile && params.envProfile !== 'python-sandbox') {
+      if (params.envProfile && params.envProfile !== 'sandbox') {
         throw new Error(`Unsupported shell envProfile: ${params.envProfile}`)
       }
-      const runtimeEnv = params.envProfile === 'python-sandbox'
-        ? await getPythonSandboxService().executionEnvironment()
-        : {}
+      const useSandbox = params.envProfile === 'sandbox' || shouldAutoUseSandbox(command, workDir)
+      const sandboxRuntime = useSandbox
+        ? getSandboxContainerService()
+        : null
       const beforeArtifacts = scanArtifactCandidateRoots(workDir, roots)
 
       return new Promise((resolve) => {
-        const shell = process.platform === 'win32' ? 'cmd' : '/bin/sh'
-        const shellArgs = process.platform === 'win32' ? ['/c', command] : ['-c', command]
-
         let settled = false
-        const child = spawn(shell, shellArgs, {
-          cwd: workDir,
-          env: { ...process.env, ...runtimeEnv, LANG: 'en_US.UTF-8' },
-        })
         const processId = `shell:${randomUUID()}`
         const record: ShellProcessRecord = {
           id: processId,
           command,
-          child,
+          child: undefined,
           cwd: workDir,
+          envProfile: useSandbox ? 'sandbox' : undefined,
           beforeArtifacts,
           exitCode: null,
           hardTimeout: setTimeout(() => {
             if (record.status !== 'running' && record.status !== 'terminating') return
-            record.child.kill('SIGTERM')
+            record.child?.kill('SIGTERM')
             updateRecordStatus(record, 'terminating', record.exitCode, 'SIGTERM')
           }, HARD_TIMEOUT_MS),
           signalCode: null,
@@ -270,37 +199,6 @@ export function createShellTool(roots: string[]): AgentTool {
         }
         runningShellProcesses.set(processId, record)
 
-        child.stdout.on('data', (chunk: Buffer) => {
-          record.stdout = appendOutput(record.stdout, chunk)
-        })
-        child.stderr.on('data', (chunk: Buffer) => {
-          record.stderr = appendOutput(record.stderr, chunk)
-        })
-        child.on('error', (error) => {
-          record.stderr = appendOutput(record.stderr, Buffer.from(error.message))
-          finishRecord(record, 'failed', 1, null)
-          if (!settled) {
-            settled = true
-            cacheCompletedRecord(record)
-            const result = buildShellResult(record, roots)
-            resolve({ content: [{ type: 'text', text: JSON.stringify(result) }], details: result })
-          } else {
-            cacheCompletedRecord(record)
-          }
-        })
-        child.on('close', (exitCode, signalCode) => {
-          clearTimeout(softTimeout)
-          finishRecord(record, record.status === 'terminating' ? 'terminated' : 'completed', exitCode, signalCode)
-          if (!settled) {
-            settled = true
-            cacheCompletedRecord(record)
-            const result = buildShellResult(record, roots)
-            resolve({ content: [{ type: 'text', text: JSON.stringify(result) }], details: result })
-          } else {
-            cacheCompletedRecord(record)
-          }
-        })
-
         const softTimeout = setTimeout(() => {
           if (settled || record.status !== 'running') return
           settled = true
@@ -308,11 +206,59 @@ export function createShellTool(roots: string[]): AgentTool {
           resolve({ content: [{ type: 'text', text: JSON.stringify(result) }], details: result })
         }, SOFT_TIMEOUT_MS)
 
+        function resolveWithRecord(timedOut = false): void {
+          if (settled) return
+          settled = true
+          cacheCompletedRecord(record)
+          const result = buildShellResult(record, roots, timedOut)
+          resolve({ content: [{ type: 'text', text: JSON.stringify(result) }], details: result })
+        }
+
+        function attachChildHandlers(child: ChildProcessWithoutNullStreams): void {
+          record.child = child
+          child.stdout.on('data', (chunk: Buffer) => {
+            record.stdout = appendOutput(record.stdout, chunk)
+          })
+          child.stderr.on('data', (chunk: Buffer) => {
+            record.stderr = appendOutput(record.stderr, chunk)
+          })
+          child.on('error', (error) => {
+            record.stderr = appendOutput(record.stderr, Buffer.from(error.message))
+            finishRecord(record, 'failed', 1, null)
+            if (!settled) resolveWithRecord()
+            else cacheCompletedRecord(record)
+          })
+          child.on('close', (exitCode, signalCode) => {
+            clearTimeout(softTimeout)
+            finishRecord(record, record.status === 'terminating' ? 'terminated' : 'completed', exitCode, signalCode)
+            if (!settled) resolveWithRecord()
+            else cacheCompletedRecord(record)
+          })
+        }
+
+        if (sandboxRuntime) {
+          void sandboxRuntime.spawnShell(command, workDir, roots).then((child) => {
+            attachChildHandlers(child)
+          }).catch((error) => {
+            clearTimeout(softTimeout)
+            record.stderr = appendOutput(record.stderr, Buffer.from(error instanceof Error ? error.message : String(error)))
+            finishRecord(record, 'failed', 1, null)
+            resolveWithRecord()
+          })
+        } else {
+          const shell = process.platform === 'win32' ? 'cmd' : '/bin/sh'
+          const shellArgs = process.platform === 'win32' ? ['/c', command] : ['-c', command]
+          attachChildHandlers(spawn(shell, shellArgs, {
+            cwd: workDir,
+            env: { ...process.env, LANG: 'en_US.UTF-8' },
+          }))
+        }
+
         if (signal) {
           signal.addEventListener('abort', () => {
             clearTimeout(softTimeout)
             if (record.status === 'running') {
-              record.child.kill('SIGTERM')
+              record.child?.kill('SIGTERM')
               updateRecordStatus(record, 'terminating', record.exitCode, 'SIGTERM')
             }
           }, { once: true })

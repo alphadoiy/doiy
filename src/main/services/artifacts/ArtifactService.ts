@@ -58,9 +58,13 @@ function getArtifactScanRoots(app: App): string[] {
     .filter((root, index, all) => all.indexOf(root) === index)
 }
 
+function isArtifactStoragePath(app: App, filePath: string): boolean {
+  return getArtifactScanRoots(app).some((root) => isWithinRoot(filePath, root))
+}
+
 function assertArtifactPathDeletable(app: App, filePath: string): string {
   const resolved = assertArtifactPathAllowed(app, filePath)
-  if (!getArtifactScanRoots(app).some((root) => isWithinRoot(resolved, root))) {
+  if (!isArtifactStoragePath(app, resolved)) {
     throw new Error('Only files inside artifact storage can be deleted from the artifact manager.')
   }
   return resolved
@@ -200,6 +204,7 @@ function collectArtifactsFromChatHistory(app: App, artifacts: Map<string, Artifa
       if (part.type !== 'artifact') continue
       try {
         const resolved = assertArtifactPathAllowed(app, part.artifact.path)
+        if (!isArtifactStoragePath(app, resolved)) continue
         if (!fs.existsSync(resolved)) continue
         const artifact = toArtifactRef(resolved, {
           sourceToolCallId: part.artifact.sourceToolCallId,

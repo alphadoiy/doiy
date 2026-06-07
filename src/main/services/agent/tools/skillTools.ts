@@ -31,14 +31,13 @@ function summarizeSkill(skill: SkillDetail): Record<string, unknown> {
           permissions: skill.runtimeManifest.permissions,
           outputs: skill.runtimeManifest.outputs,
           diagnostics: skill.runtimeManifest.diagnostics,
-          capabilityPacks: skill.runtimeManifest.capabilityPacks,
           actions: runtimeActions,
         }
       : null,
     files: skill.files.slice(0, 200),
     fileCount: skill.files.length,
     truncatedFiles: skill.files.length > 200,
-    guidance: 'Use skill_use to load SKILL.md as task instructions when this skill matches the user request. Use normal read/glob tools for support files. Run bundled scripts with shell according to SKILL.md, README, package manifest, or script --help output.',
+    guidance: 'Use skill_use to load SKILL.md as task instructions when this skill matches the user request. Use normal read/glob tools for support files, then run scripts with shell. Skill scripts that need isolated execution or dependency installation should use shell envProfile="sandbox"; install missing dependencies inside that envProfile.',
   }
 }
 

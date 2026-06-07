@@ -85,11 +85,11 @@ type SettingsSidebarItem = {
   section: SettingsSection;
 };
 
-type SettingsSection = "byok" | "python";
+type SettingsSection = "byok" | "sandbox";
 
 const settingsSidebarItems: SettingsSidebarItem[] = [
   { label: "BYOK", icon: Bot, href: "#model-settings", section: "byok" },
-  { label: "Python 环境", icon: HardDrive, href: "#python-sandbox-settings", section: "python" },
+  { label: "运行容器", icon: HardDrive, href: "#sandbox-container-settings", section: "sandbox" },
 ];
 
 function useSettingsSidebarExpanded(): boolean {
@@ -193,18 +193,23 @@ function PythonRuntimeProvisionIndicator() {
   const isActive = !["idle", "complete"].includes(progress.phase)
   const isFailed = progress.phase === "failed"
   if (!isActive && !isFailed) return null
-
+  const panelWidthClass = isFailed
+    ? "max-w-[min(560px,calc(100vw-6rem))]"
+    : "max-w-[320px] group-hover/runtime:max-w-[320px]"
+  const detailWidthClass = isFailed
+    ? "w-[min(506px,calc(100vw-9.5rem))] grid-rows-[1fr] opacity-100"
+    : "w-0 grid-rows-[0fr] opacity-0 group-hover/runtime:w-[270px] group-hover/runtime:grid-rows-[1fr] group-hover/runtime:opacity-100"
   return (
     <div
-      className="group/runtime no-drag relative z-20 flex h-9 items-center justify-end"
-      aria-label={isFailed ? "Python 环境准备失败" : "Python 环境准备中"}
+      className="group/runtime no-drag fixed right-4 top-14 z-50 flex items-start justify-end"
+      aria-label={isFailed ? "运行容器准备失败" : "运行容器准备中"}
       role={isFailed ? "status" : "progressbar"}
       aria-live="polite"
       aria-valuemin={isFailed ? undefined : 0}
       aria-valuemax={isFailed ? undefined : 100}
       aria-valuenow={isFailed ? undefined : Math.round(progress.progress)}
     >
-      <div className="flex min-w-9 max-w-[320px] items-center overflow-hidden rounded-lg bg-[color-mix(in_srgb,var(--on-surface)_7%,transparent)] text-[var(--on-surface)] shadow-sm ring-1 ring-[color-mix(in_srgb,var(--on-surface)_9%,transparent)] backdrop-blur-xl transition-[max-width,background-color] duration-200 group-hover/runtime:max-w-[320px]">
+      <div className={`flex min-w-9 items-center overflow-hidden rounded-lg bg-[color-mix(in_srgb,var(--on-surface)_7%,transparent)] text-[var(--on-surface)] shadow-sm ring-1 ring-[color-mix(in_srgb,var(--on-surface)_9%,transparent)] backdrop-blur-xl transition-[max-width,background-color] duration-200 ${panelWidthClass}`}>
         <div className="grid size-9 shrink-0 place-items-center">
           {isFailed ? (
             <AlertTriangle size={15} strokeWidth={1.9} />
@@ -212,7 +217,7 @@ function PythonRuntimeProvisionIndicator() {
             <RefreshCw size={15} strokeWidth={1.9} className="animate-spin" />
           )}
         </div>
-        <div className="grid w-0 grid-rows-[0fr] opacity-0 transition-[width,grid-template-rows,opacity] duration-200 group-hover/runtime:w-[270px] group-hover/runtime:grid-rows-[1fr] group-hover/runtime:opacity-100">
+        <div className={`grid transition-[width,grid-template-rows,opacity] duration-200 ${detailWidthClass}`}>
           <div className="min-h-0 overflow-hidden py-2 pr-3">
             <div className="flex items-center justify-between gap-3">
               <span className="truncate text-[12px] font-medium">{progress.label}</span>
@@ -226,8 +231,10 @@ function PythonRuntimeProvisionIndicator() {
                 style={{ width: `${Math.max(4, Math.min(100, progress.progress))}%` }}
               />
             </div>
-            <div className="mt-1.5 flex items-center justify-between gap-3 text-[11px] text-[var(--on-surface-variant)]">
-              <span className="min-w-0 truncate">{progress.detail ?? "准备运行时资源"}</span>
+            <div className="mt-1.5 flex items-start justify-between gap-3 text-[11px] text-[var(--on-surface-variant)]">
+              <span className={`${isFailed ? "line-clamp-2 whitespace-normal break-words leading-4" : "truncate"} min-w-0`}>
+                {progress.detail ?? "准备运行时资源"}
+              </span>
               <span className="shrink-0">{formatElapsedMs(progress.elapsedMs)}</span>
             </div>
           </div>

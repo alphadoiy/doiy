@@ -132,12 +132,12 @@ export const IPC_CHANNELS = {
   runtimeStatusChanged: 'runtime:status-changed',
   runtimeProvisionProgressGet: 'runtime:provision-progress-get',
   runtimeProvisionProgressChanged: 'runtime:provision-progress-changed',
-  pythonSandboxGet: 'python-sandbox:get',
-  pythonSandboxPreviewInstall: 'python-sandbox:preview-install',
-  pythonSandboxMutate: 'python-sandbox:mutate',
-  pythonSandboxClear: 'python-sandbox:clear',
-  pythonSandboxReset: 'python-sandbox:reset',
-  pythonSandboxChanged: 'python-sandbox:changed',
+  sandboxContainerGet: 'sandbox-container:get',
+  sandboxContainerPreviewInstall: 'sandbox-container:preview-install',
+  sandboxContainerMutate: 'sandbox-container:mutate',
+  sandboxContainerClear: 'sandbox-container:clear',
+  sandboxContainerReset: 'sandbox-container:reset',
+  sandboxContainerChanged: 'sandbox-container:changed',
 
   // AI Edit
   aiEditStart: 'ai-edit:start',

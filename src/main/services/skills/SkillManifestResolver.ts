@@ -7,12 +7,11 @@ import type {
   SkillRuntimeManifestStatus,
   SkillRuntimePermission,
 } from '@/shared/ipc'
-import type { PythonCapabilityPackId } from '@/shared/ipc'
 
 export const RESOLVED_MANIFEST_FILE = '.doiy-resolved-manifest.json'
 export const REVIEW_FILE = '.doiy-skill-review.json'
 
-const GENERATOR_VERSION = 'single-python-sandbox-v1'
+const GENERATOR_VERSION = 'single-sandbox-container-v1'
 const AUTHOR_MANIFEST_FILES = ['skill.manifest.json', 'doiy.skill.json', '.doiy-skill.manifest.json']
 const MAX_SCAN_BYTES = 256_000
 
@@ -279,26 +278,6 @@ function mergePermissions(authorManifest: AuthorManifest | null, hasScripts: boo
   }
 }
 
-function detectCapabilityPacks(input: {
-  imports: string[]
-  packages: string[]
-  fileNames: string[]
-  outputs: string[]
-}): PythonCapabilityPackId[] {
-  const signals = new Set([...input.imports, ...input.packages, ...input.outputs, ...input.fileNames])
-  const packs: PythonCapabilityPackId[] = []
-  if ([...signals].some((value) => /(?:weasyprint|pypdf|pptx|fitz|pymupdf|\.pdf$|\.pptx$|^pdf$|^pptx$)/i.test(value))) {
-    packs.push('document-rendering')
-  }
-  if ([...signals].some((value) => /(?:playwright|selenium)/i.test(value))) {
-    packs.push('browser-automation')
-  }
-  if ([...signals].some((value) => /(?:PIL|pillow|cv2|opencv|\.mp[34]$|^mp[34]$)/i.test(value))) {
-    packs.push('media-processing')
-  }
-  return packs
-}
-
 function statusFor(input: { hasScripts: boolean }): SkillRuntimeManifestStatus {
   if (!input.hasScripts) return 'instruction-only'
   return 'ready'
@@ -339,12 +318,6 @@ export function resolveSkillRuntimeManifest(slug: string, skillDir: string): Ski
     diagnostics.push('Potential network access detected in bundled scripts.')
   }
 
-  const capabilityPacks = detectCapabilityPacks({
-    imports,
-    packages,
-    fileNames: files.map((file) => file.rel),
-    outputs,
-  })
   const hasScripts = pythonFiles.length > 0 || files.some((file) => /\.(js|mjs|cjs|sh)$/i.test(file.rel))
   const skillFingerprint = hashSkill(files)
 
@@ -355,7 +328,6 @@ export function resolveSkillRuntimeManifest(slug: string, skillDir: string): Ski
     generatorVersion: GENERATOR_VERSION,
     skillFingerprint,
     status: statusFor({ hasScripts }),
-    capabilityPacks,
     runtimes: uniqueSorted([
       pythonFiles.length > 0 ? 'python' : '',
       node.packageFiles.length > 0 || files.some((file) => /\.(js|mjs|cjs)$/i.test(file.rel)) ? 'node' : '',

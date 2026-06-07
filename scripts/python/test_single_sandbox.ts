@@ -1,4 +1,4 @@
-import { assertAllowedPackageSpec } from '../../src/main/services/runtime/PythonSandboxService'
+import { assertAllowedPackageSpec } from '../../src/main/services/runtime/sandboxContainerUtils'
 import { resolveSkillRuntimeManifest } from '../../src/main/services/skills/SkillManifestResolver'
 import fs from 'node:fs/promises'
 import path from 'node:path'
@@ -28,16 +28,13 @@ async function main(): Promise<void> {
   }
 
   const manifest = resolveSkillRuntimeManifest('single-sandbox-manifest', fixture)
-  if (!manifest.capabilityPacks.includes('document-rendering')) {
-    throw new Error(`PDF capability pack was not detected: ${JSON.stringify(manifest.capabilityPacks)}`)
-  }
   if (!manifest.python.packages.includes('weasyprint') || !manifest.python.packages.includes('pypdf')) {
     throw new Error(`Python dependencies were not detected: ${JSON.stringify(manifest.python.packages)}`)
   }
   if (manifest.status !== 'ready') {
     throw new Error(`Executable Skill should be shell-ready: ${manifest.status}`)
   }
-  console.log(JSON.stringify({ packages: manifest.python.packages, capabilityPacks: manifest.capabilityPacks, status: manifest.status }, null, 2))
+  console.log(JSON.stringify({ packages: manifest.python.packages, status: manifest.status }, null, 2))
 }
 
 void main()

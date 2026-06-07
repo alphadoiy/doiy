@@ -1,12 +1,15 @@
 import { useEffect, useRef } from 'react'
+import { useShallow } from 'zustand/react/shallow'
 import AgentInputComposer from '../ui/AgentInputComposer'
 import {
   useChatStore,
   selectChatIsSending,
   selectChatPipelineMode,
+  selectCurrentPendingChatToolApproval,
   selectWikiWritebackEnabled,
 } from '../../store/useChatStore'
 import ModeSelector from './ModeSelector'
+import ToolApprovalPanel from './ToolApprovalPanel'
 import type { RichInputSubmitPayload } from '@/shared/ipc'
 
 interface ChatInputBarProps {
@@ -17,6 +20,7 @@ export default function ChatInputBar({ onHeightChange }: ChatInputBarProps) {
   const isSending = useChatStore(selectChatIsSending)
   const pipelineMode = useChatStore(selectChatPipelineMode)
   const wikiWritebackEnabled = useChatStore(selectWikiWritebackEnabled)
+  const pendingApproval = useChatStore(useShallow(selectCurrentPendingChatToolApproval))
   const sendMessage = useChatStore((s) => s.sendMessage)
   const cancelActiveStream = useChatStore((s) => s.cancelActiveStream)
   const inputDraftRequest = useChatStore((s) => s.inputDraftRequest)
@@ -51,7 +55,8 @@ export default function ChatInputBar({ onHeightChange }: ChatInputBarProps) {
 
   return (
     <div ref={rootRef} className="shrink-0 px-6 pb-5 pt-2">
-      <div className="max-w-[800px] mx-auto w-full">
+      <div className="relative mx-auto flex w-full max-w-[800px] flex-col gap-2">
+        <ToolApprovalPanel pendingApproval={pendingApproval} />
         <AgentInputComposer
           variant="chat"
           placeholder={placeholder}

@@ -3,12 +3,11 @@ import { BrowserWindow } from 'electron'
 import path from 'node:path'
 import { IPC_CHANNELS } from '../../ipc/channels'
 import { getLogger } from '../logging/LoggerService'
-import { BundledPythonManager } from './BundledPythonManager'
 import { HealthCheckScheduler } from './HealthCheckScheduler'
 import { RuntimeRegistry } from './RuntimeRegistry'
 import { NodeRuntimeProvider } from './providers/NodeRuntimeProvider'
-import { PythonRuntimeProvider } from './providers/PythonRuntimeProvider'
-import { PythonSandboxService } from './PythonSandboxService'
+import { PythonContainerRuntimeProvider } from './providers/PythonContainerRuntimeProvider'
+import { SandboxContainerService } from './SandboxContainerService'
 import { resolveScriptPath } from './paths'
 import type {
   RuntimeProvisionProgressSnapshot,
@@ -20,18 +19,18 @@ const logger = getLogger('runtime')
 
 let registry: RuntimeRegistry | null = null
 let scheduler: HealthCheckScheduler | null = null
-let pythonSandbox: PythonSandboxService | null = null
+let sandboxContainer: SandboxContainerService | null = null
 const statusSubscribers = new Set<WebContents>()
 const progressSubscribers = new Set<WebContents>()
 const managedProvisioners = new Map<string, () => Promise<RuntimeProvisionResult>>()
 const managedProvisionInFlight = new Map<string, Promise<RuntimeProvisionResult>>()
 const runtimePhaseStartedAt = new Map<string, number>()
 const runtimeStartedAt = new Map<string, number>()
-let pythonVenvOperation: Promise<unknown> = Promise.resolve()
+let pythonContainerOperation: Promise<unknown> = Promise.resolve()
 let runtimeProvisionProgress: RuntimeProvisionProgressSnapshot = {
   runtimeId: 'python',
   phase: 'idle',
-  label: 'Python 环境待准备',
+  label: '运行容器待准备',
   progress: 0,
   updatedAt: Date.now(),
 }
@@ -130,10 +129,10 @@ export function subscribeRuntimeProvisionProgressChanges(sender: WebContents): (
   return cleanup
 }
 
-async function runPythonVenvOperation<T>(operation: () => Promise<T>): Promise<T> {
-  const previous = pythonVenvOperation.catch(() => undefined)
+async function runPythonContainerOperation<T>(operation: () => Promise<T>): Promise<T> {
+  const previous = pythonContainerOperation.catch(() => undefined)
   let release: () => void = () => {}
-  pythonVenvOperation = previous.then(() => new Promise<void>((resolve) => {
+  pythonContainerOperation = previous.then(() => new Promise<void>((resolve) => {
     release = resolve
   }))
   await previous
@@ -152,7 +151,7 @@ export function scheduleRuntimeServicesStartup(app: App, delayMs = 2500): void {
   updateRuntimeProvisionProgress({
     runtimeId: 'python',
     phase: 'scheduled',
-    label: 'Python 环境后台准备中',
+    label: '运行容器后台准备中',
     detail: `${Math.round(delayMs / 1000)} 秒后开始`,
     progress: 4,
   })
@@ -162,7 +161,7 @@ export function scheduleRuntimeServicesStartup(app: App, delayMs = 2500): void {
       updateRuntimeProvisionProgress({
         runtimeId: 'python',
         phase: 'failed',
-        label: 'Python 环境准备失败',
+        label: '运行容器准备失败',
         detail: message,
         progress: 100,
         error: message,
@@ -184,72 +183,39 @@ export async function initRuntimeServices(app: App): Promise<void> {
   updateRuntimeProvisionProgress({
     runtimeId: 'python',
     phase: 'fingerprint',
-    label: '检查 Python 资源',
-    detail: '读取 wheelhouse 指纹',
+    label: '检查运行容器',
+    detail: '准备容器运行参数',
     progress: 12,
     startedAt: Date.now(),
   })
   const isDev = !app.isPackaged
-  const runtimeResourcesRoot = isDev
-    ? path.join(app.getAppPath(), 'vendor')
-    : process.resourcesPath
   const runtimeStateRoot = isDev
     ? path.join(app.getAppPath(), '.doiy', 'runtime')
     : path.join(app.getPath('userData'), 'runtime')
-  const bundledPython = new BundledPythonManager(runtimeResourcesRoot, app.getPath('userData'))
-  const defaultVenvRoot = isDev
-    ? path.join(runtimeStateRoot, 'venvs')
-    : bundledPython.getDefaultVenvRoot()
   const requirementsPath = resolveScriptPath('python', 'requirements.txt')
-  const runtimeManifestPath = resolveScriptPath('python', 'runtime-manifest.json')
-  const hasWheelhouse = await bundledPython.hasWheelhouse()
-  if (!isDev && !hasWheelhouse) {
-    logger.warn({ wheelhousePath: bundledPython.getWheelhousePath() }, 'bundled python wheelhouse missing')
-  }
-  const installPackages = hasWheelhouse
-    ? ['--no-index', '--find-links', bundledPython.getWheelhousePath(), '--only-binary', ':all:', '-r', requirementsPath]
-    : ['-r', requirementsPath]
-  const provisionFingerprint = hasWheelhouse
-    ? await bundledPython.getRuntimeFingerprint(runtimeManifestPath)
-    : undefined
+  const imageBuildContextPath = resolveScriptPath('python', 'container')
   updateRuntimeProvisionProgress({
     runtimeId: 'python',
-    phase: 'venv-create',
-    label: '准备 Python 环境',
-    detail: '检查默认虚拟环境',
+    phase: 'container-create',
+    label: '准备运行容器',
+    detail: '检查 Docker 镜像与容器',
     progress: 24,
   })
 
   const nextRegistry = new RuntimeRegistry()
   nextRegistry.register(new NodeRuntimeProvider())
-  const pythonProvider = new PythonRuntimeProvider({
-    bundledManager: bundledPython,
-    defaultVenvRoot,
-    allowBundledRuntimeFallback: false,
-    allowCustomRuntimeFallback: isDev,
-    allowSystemRuntimeFallback: false,
-    allowSystemBootstrap: isDev,
-    healthCheckScript: 'import trafilatura; print("ok")',
-    runtimeStateRoot,
-    provisionFingerprint,
-  })
-  nextRegistry.register(pythonProvider)
 
   registry = nextRegistry
-  pythonSandbox = new PythonSandboxService(runtimeStateRoot, runtimeResourcesRoot, bundledPython, requirementsPath, runPythonVenvOperation)
+  sandboxContainer = new SandboxContainerService(runtimeStateRoot, requirementsPath, imageBuildContextPath, runPythonContainerOperation)
+  const pythonProvider = new PythonContainerRuntimeProvider(sandboxContainer)
+  nextRegistry.register(pythonProvider)
 
   const provisionPython = async (): Promise<RuntimeProvisionResult> => {
-    const result = !isDev && !hasWheelhouse
-      ? { success: false, error: `Bundled Python wheelhouse not found: ${bundledPython.getWheelhousePath()}` }
-      : await runPythonVenvOperation(() => nextRegistry.provision('python', {
-          packages: installPackages,
-          onProgress: (progress) => updateRuntimeProvisionProgress({ runtimeId: 'python', ...progress }),
-        }))
+    const result = await runPythonContainerOperation(() => nextRegistry.provision('python'))
     if (result.success) {
-      logger.info({ runtimePath: result.runtimePath }, 'python runtime provisioned')
+      logger.info({ runtimePath: result.runtimePath }, 'sandbox container runtime provisioned')
     } else {
-      pythonProvider.disableRuntime(result.error || 'Python runtime provision failed')
-      logger.warn({ error: result.error }, 'python runtime provision failed')
+      logger.warn({ error: result.error }, 'sandbox container runtime provision failed')
     }
     return result
   }
@@ -272,9 +238,9 @@ export function getRuntimeRegistry(): RuntimeRegistry {
   return registry
 }
 
-export function getPythonSandboxService(): PythonSandboxService {
-  if (!pythonSandbox) throw new Error('Python sandbox service not initialized')
-  return pythonSandbox
+export function getSandboxContainerService(): SandboxContainerService {
+  if (!sandboxContainer) throw new Error('Sandbox container service not initialized')
+  return sandboxContainer
 }
 
 export async function provisionManagedRuntime(runtimeId: string): Promise<RuntimeProvisionResult> {
@@ -290,14 +256,14 @@ export async function provisionManagedRuntime(runtimeId: string): Promise<Runtim
         ? {
             runtimeId,
             phase: 'complete',
-            label: 'Python 环境已就绪',
-            detail: '基础依赖准备完成',
+            label: '运行容器已就绪',
+            detail: '容器依赖准备完成',
             progress: 100,
           }
         : {
             runtimeId,
             phase: 'failed',
-            label: 'Python 环境准备失败',
+            label: '运行容器准备失败',
             detail: result.error,
             progress: 100,
             error: result.error,
@@ -321,7 +287,7 @@ export async function stopRuntimeServices(): Promise<void> {
   }
   await registry.shutdown()
   registry = null
-  pythonSandbox = null
+  sandboxContainer = null
   managedProvisioners.clear()
   managedProvisionInFlight.clear()
   statusSubscribers.clear()

@@ -1,8 +1,7 @@
 import type { App } from 'electron'
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
-import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as PiUserMessage } from '@earendil-works/pi-ai'
-import { type AfterToolCallResult, type AgentEvent, type AgentMessage, AgentHarness, InMemorySessionRepo } from '@earendil-works/pi-agent-core'
+import { AgentHarness, InMemorySessionRepo } from '@earendil-works/pi-agent-core'
 import { NodeExecutionEnv } from '@earendil-works/pi-agent-core/node'
 import type {
   AgentCitation,
@@ -16,17 +15,15 @@ import type {
   ChatStreamEventKind,
   ChatStreamEventPayloadMap,
   ChatToolApproval,
-  PiAgentMessageSnapshot,
   PiAgentStreamEvent,
   PiToolApprovalRequest,
   StartChatStreamInput,
-  ToolCallDisplay,
 } from '@/shared/ipc'
-import { stringifyPreview, truncateText } from '@/shared/textPreview'
+import { stringifyPreview } from '@/shared/textPreview'
 import { resolveModelConfig } from '../agent/PiModelResolver'
 import { startAgentJob } from '../agent/AgentJobStarter'
 import { isAgentEvent } from '../agent/agentHarnessEvents'
-import { evaluateToolApproval, getToolApprovalCacheKey } from '../agent/toolApprovalPolicy'
+import { DEFAULT_DOIY_APPROVAL_RUNTIME_POLICY, evaluateToolApproval, getToolApprovalSessionCacheKey } from '../agent/toolApprovalPolicy'
 import { buildAgentTools, buildWikiTools, createDefaultToolRegistry } from '../agent/tools'
 import { loadChatModelSettings } from '../preferences/PreferenceService'
 import { loadAgentWorkspaceSettings } from '../preferences/PreferenceService'
@@ -36,22 +33,47 @@ import { ChatSessionService, DEFAULT_CHAT_SESSION_TITLE } from './ChatSessionSer
 import { getLogger } from '../logging/LoggerService'
 import type { ChatModelMessage } from './pipelines'
 import type { DoiyActivatedSkillContext } from '../agent/types'
-import { getNote } from '../notes/NoteService'
 import { buildAvailableSkillsPrompt, buildSkillContextPrompt, expandSkillCommand } from '../skills'
 import { appendWikiLog, listWikiPages, readWikiPage } from '../wiki'
 import { classifyChatStreamError } from './streamErrorPolicy'
 import { ChatDebugLogService } from './ChatDebugLogService'
+import {
+  createPipelinePart,
+  createUserMessageParts,
+  deriveSessionTitleFromQuestion,
+  hasTextPart,
+  isFirstConversationTurn,
+  pickLatestUserQuestion,
+  selectedSkillsToActivated,
+  summarizePartsForLog,
+  toLoggableModelMessages,
+  toModelMessage,
+  toPiSeedMessages,
+} from './chatMessageRuntimeAdapters'
+import {
+  extractArtifactsFromToolResult,
+  formatPiValue,
+  isRecord,
+  readPiAssistantError,
+  readPiAssistantText,
+  readPiToolOutput,
+  shellFailureAfterToolCall,
+  toChatToolApproval,
+  toCitationPart,
+  toolCallStartBlockReason,
+  toPiAgentStreamEvent,
+} from './chatPiRuntimeAdapters'
 import {
   failIncompleteToolParts,
   isIncompleteToolPart,
   lastNonEmptyMessagePart,
   shouldSuppressBoundaryTextDelta,
 } from './chatStreamIntegrityPolicy'
+import { buildToolCallDisplay } from './chatToolDisplay'
 
 export type EmitChatStreamEvent = (event: ChatStreamEvent) => void
 
 const MAX_CONTEXT_MESSAGES = 24
-const MAX_LOG_MESSAGE_CHARS = 4000
 const MAX_WIKI_INDEX_CHARS = 3000
 
 type ActiveChatStream = {
@@ -67,14 +89,17 @@ type ActiveChatStream = {
   cancelled: boolean
   paused?: boolean
   clientViewId?: string
+  activeToolNames: Set<string>
   approvedToolApprovalKeys: Set<string>
+  blockedToolCallReasons: Map<string, string>
+  streamAbortError?: { code: string; message: string }
   pendingApproval?: PendingChatApproval
   debugLogPath?: string
 }
 
 type PendingChatApproval = {
   approval: ChatToolApproval
-  resolve: (decision: { approved: boolean; reason?: string }) => void
+  resolve: (decision: { approved: boolean; remember?: boolean; reason?: string }) => void
 }
 
 type ChatHarnessSession = {
@@ -83,475 +108,7 @@ type ChatHarnessSession = {
   toolNames: string[]
 }
 
-function selectedSkillsToActivated(skills?: Array<{ slug: string; name: string; description?: string }>): DoiyActivatedSkillContext[] {
-  const now = Date.now()
-  return (skills ?? [])
-    .filter((skill) => skill.slug.trim() && skill.name.trim())
-    .map((skill) => ({
-      slug: skill.slug.trim(),
-      name: skill.name.trim(),
-      description: skill.description?.trim() || undefined,
-      activatedAt: now,
-    }))
-}
-
-function hasTextPart(parts: ChatMessagePart[]): boolean {
-  return parts.some((part) => (part.type === 'text' || part.type === 'thinking') && part.text.trim())
-}
-
-function toModelMessage(message: ChatMessage): ChatModelMessage | null {
-  if (message.status !== 'done') {
-    return null
-  }
-
-  if (message.role !== 'system' && message.role !== 'user' && message.role !== 'assistant') {
-    return null
-  }
-
-  const content = message.parts
-    .map((part) => (part.type === 'text' ? part.text : ''))
-    .join('')
-
-  if (!content.trim()) {
-    return null
-  }
-
-  return {
-    role: message.role,
-    content,
-  }
-}
-
-function createPipelinePart(mode: ChatPipelineMode, wikiWriteback: boolean): ChatMessagePart {
-  return { type: 'pipeline', mode, wikiWriteback }
-}
-
-function createUserMessageParts(input: StartChatStreamInput, message: string, mode: ChatPipelineMode, wikiWriteback: boolean): ChatMessagePart[] {
-  const parts: ChatMessagePart[] = [createPipelinePart(mode, wikiWriteback), { type: 'text', text: message }]
-  if (input.inputDocument) {
-    parts.push({ type: 'input_document', document: input.inputDocument })
-  }
-  return parts
-}
-
-function toLoggableModelMessages(messages: ChatModelMessage[]): Array<{ role: ChatModelMessage['role']; content: string }> {
-  return messages.map((message) => {
-    const raw = typeof message.content === 'string' ? message.content : stringifyPreview(message.content, MAX_LOG_MESSAGE_CHARS)
-    const content = truncateText(raw, MAX_LOG_MESSAGE_CHARS)
-    return {
-      role: message.role,
-      content,
-    }
-  })
-}
-
-function summarizePartsForLog(parts: ChatMessagePart[]): Array<Record<string, unknown>> {
-  return parts.map((part) => {
-    if (part.type === 'text' || part.type === 'thinking') {
-      return {
-        type: part.type,
-        length: part.text.length,
-        preview: truncateText(part.text, 300),
-      }
-    }
-    if (part.type === 'tool') {
-      return {
-        type: part.type,
-        toolCallId: part.toolCallId,
-        toolName: part.toolName,
-        status: part.status,
-        hasInput: Boolean(part.input),
-        hasOutput: Boolean(part.output),
-        approvalStatus: part.approval?.status,
-      }
-    }
-    if (part.type === 'pipeline') {
-      return {
-        type: part.type,
-        mode: part.mode,
-        wikiWriteback: part.wikiWriteback,
-      }
-    }
-    if (part.type === 'citation') {
-      return {
-        type: part.type,
-        documentId: part.documentId,
-        documentName: part.documentName,
-        page: part.page,
-        paragraph: part.paragraph,
-      }
-    }
-    if (part.type === 'artifact') {
-      return {
-        type: part.type,
-        artifactId: part.artifact.id,
-        title: part.artifact.title,
-        path: part.artifact.path,
-      }
-    }
-    if (part.type === 'input_document') {
-      return {
-        type: part.type,
-        nodeCount: part.document.nodes.length,
-      }
-    }
-    return { type: part.type }
-  })
-}
-
-function pickLatestUserQuestion(messages: ChatModelMessage[]): string {
-  for (let i = messages.length - 1; i >= 0; i -= 1) {
-    const message = messages[i]
-    if (message.role !== 'user') continue
-    if (typeof message.content === 'string' && message.content.trim()) {
-      return message.content.trim()
-    }
-    return JSON.stringify(message.content)
-  }
-  return ''
-}
-
-function toPiSeedMessages(messages: ChatModelMessage[], model: ReturnType<typeof resolveModelConfig>['model']): Message[] {
-  const seeded: Message[] = []
-  let syntheticTimestamp = Date.now()
-  for (const message of messages) {
-    if (!message.content.trim()) continue
-    if (message.role === 'system') continue
-    if (message.role === 'user') {
-      seeded.push({ role: 'user', content: message.content, timestamp: syntheticTimestamp++ } satisfies PiUserMessage)
-      continue
-    }
-    seeded.push({
-      role: 'assistant',
-      content: [{ type: 'text', text: message.content }],
-      api: model.api,
-      provider: model.provider,
-      model: model.id,
-      usage: {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        totalTokens: 0,
-        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-      },
-      stopReason: 'stop',
-      timestamp: syntheticTimestamp++,
-    } satisfies PiAssistantMessage)
-  }
-  return seeded
-}
-
-function isFirstConversationTurn(messages: ChatModelMessage[]): boolean {
-  return messages.filter((message) => message.role === 'user' || message.role === 'assistant').length === 1
-}
-
-function deriveSessionTitleFromQuestion(question: string): string {
-  const normalized = question
-    .replace(/\s+/g, ' ')
-    .replace(/^["'“”‘’「」『』]+|["'“”‘’「」『』。.!?！？:：,，;；]+$/g, '')
-    .trim()
-
-  if (!normalized) return DEFAULT_CHAT_SESSION_TITLE
-  return normalized.length > 18 ? `${normalized.slice(0, 18)}…` : normalized
-}
-
-type ParsedToolInput = Record<string, unknown> | null
-
-const READ_ONLY_TOOL_DISPLAY = new Set([
-  'read',
-  'glob',
-  'rg',
-  'web_fetch',
-  'knowledge_search',
-  'note_read',
-  'wiki_list',
-  'wiki_read',
-  'skill_list',
-  'skill_read',
-  'skill_use',
-  'archive_inspect',
-  'doc_read',
-  'doc_outline',
-  'doc_inspect',
-  'doc_diff',
-  'doc_verify',
-])
-
-const EXPANDABLE_TOOL_DISPLAY = new Set([
-  'shell',
-  'knowledge_create',
-  'note_write',
-  'wiki_write',
-  'wiki_delete',
-  'skill_create',
-  'skill_update',
-  'skill_toggle',
-  'skill_import_zip',
-  'skill_install_from_url',
-  'resource_download',
-  'doc_plan',
-  'doc_plan_update',
-  'doiy_plan',
-  'doiy_plan_update',
-  'clarify',
-  'doc_locate',
-  'doc_patch',
-  'doc_edit',
-  'doc_insert',
-  'doc_append',
-  'doc_rewrite',
-])
-
 const ARTIFACT_REQUEST_RE = /\b(pdf|html|htm|png|jpe?g|webp|xlsx|xls|csv|pptx?)\b|产物|导出|生成文件|生成.*文件|生成.*报告|生成.*攻略/i
-
-function normalizeToolName(toolName: string): string {
-  return toolName.trim().toLowerCase().replace(/-/g, '_')
-}
-
-function parseToolInput(input?: string): ParsedToolInput {
-  if (!input) return null
-  try {
-    const parsed = JSON.parse(input) as unknown
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? parsed as Record<string, unknown>
-      : null
-  } catch {
-    return null
-  }
-}
-
-function pickString(input: ParsedToolInput, keys: string[]): string | undefined {
-  if (!input) return undefined
-  for (const key of keys) {
-    const value = input[key]
-    if (typeof value === 'string' && value.trim()) return value.trim()
-    if (typeof value === 'number' || typeof value === 'boolean') return String(value)
-  }
-  return undefined
-}
-
-function pickStringFromJsonLikeText(value: string | undefined, keys: string[]): string | undefined {
-  if (!value) return undefined
-  for (const key of keys) {
-    const match = value.match(new RegExp(`"${key}"\\s*:\\s*"([^"]+)"`))
-    if (match?.[1]?.trim()) return match[1].trim()
-  }
-  return undefined
-}
-
-function pickMarkdownTitle(value: string | undefined): string | undefined {
-  if (!value) return undefined
-  const match = value.match(/^\s*#\s+(.+)$/m)
-  return match?.[1]?.trim()
-}
-
-function resolveNoteTitle(noteId: string | undefined): string | undefined {
-  if (!noteId) return undefined
-  try {
-    const note = getNote(noteId)
-    return note?.title?.trim() || undefined
-  } catch {
-    return undefined
-  }
-}
-
-function compact(value: string, max = 92): string {
-  const normalized = value.replace(/\s+/g, ' ').trim()
-  return normalized.length > max ? `${normalized.slice(0, max - 1)}…` : normalized
-}
-
-function countFromToolOutput(output: string | undefined, key: string): number | undefined {
-  if (!output) return undefined
-  try {
-    const parsed = JSON.parse(output) as unknown
-    if (!parsed || typeof parsed !== 'object') return undefined
-    const value = (parsed as Record<string, unknown>)[key]
-    if (Array.isArray(value)) return value.length
-    if (typeof value === 'number') return value
-  } catch {
-    return undefined
-  }
-  return undefined
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value && typeof value === 'object' && !Array.isArray(value))
-}
-
-function isArtifactRef(value: unknown): value is ArtifactRef {
-  if (!isRecord(value)) return false
-  return typeof value.id === 'string'
-    && typeof value.title === 'string'
-    && typeof value.path === 'string'
-    && typeof value.kind === 'string'
-    && typeof value.mimeType === 'string'
-    && typeof value.fileSize === 'number'
-    && typeof value.updatedAt === 'number'
-}
-
-function extractArtifactsFromToolResult(result: unknown): ArtifactRef[] {
-  const root = isRecord(result) ? result : null
-  const details = isRecord(root?.details) ? root.details : null
-  const direct = Array.isArray(root?.artifacts) ? root.artifacts : null
-  const nested = Array.isArray(details?.artifacts) ? details.artifacts : null
-  return [...(direct ?? []), ...(nested ?? [])]
-    .filter(isArtifactRef)
-    .filter((artifact, index, all) => all.findIndex((item) => item.path === artifact.path) === index)
-}
-
-function toolStatusDetail(status: ChatMessageToolPart['status']): string | undefined {
-  if (status === 'running') return '运行中'
-  if (status === 'error') return '失败'
-  return undefined
-}
-
-function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay {
-  if (part.approval?.status === 'pending' || part.approval?.status === 'rejected') {
-    return {
-      title: '等待工具授权',
-      detail: part.approval.status === 'rejected' ? '已拒绝' : '等待授权',
-      expandable: true,
-      defaultExpanded: true,
-      variant: 'run',
-    }
-  }
-
-  const toolName = normalizeToolName(part.toolName)
-  const input = parseToolInput(part.input)
-  const output = parseToolInput(part.output)
-  const status = toolStatusDetail(part.status)
-  const expandable = EXPANDABLE_TOOL_DISPLAY.has(toolName)
-    || part.status === 'error'
-    || (!READ_ONLY_TOOL_DISPLAY.has(toolName) && Boolean(part.input || part.output))
-
-  const path = pickString(input, ['path', 'filePath', 'targetPath'])
-  const rootPath = pickString(input, ['rootPath', 'cwd'])
-  const pattern = pickString(input, ['pattern', 'query'])
-  const command = pickString(input, ['command'])
-  const url = pickString(input, ['url'])
-  const noteId = pickString(input, ['noteId'])
-  const slug = pickString(input, ['slug'])
-  const title = pickString(input, ['title', 'name'])
-  const outputTitle = pickString(output, ['title', 'name', 'originalName'])
-    ?? pickStringFromJsonLikeText(part.output, ['title', 'name', 'originalName'])
-  const markdownTitle = pickMarkdownTitle(part.output) ?? pickMarkdownTitle(pickString(input, ['content']))
-
-  switch (toolName) {
-    case 'read': {
-      const startLine = pickString(input, ['startLine'])
-      const endLine = pickString(input, ['endLine'])
-      const range = startLine ? `:${startLine}${endLine ? `-${endLine}` : ''}` : ''
-      return { title: `读取 ${compact(path ?? '文件')}${range}`, detail: status, expandable, variant: 'read' }
-    }
-    case 'glob': {
-      const count = countFromToolOutput(part.output, 'files')
-      return {
-        title: `查找 ${compact(pattern ?? '文件')}`,
-        detail: status ?? (count !== undefined ? `${count} 个结果` : rootPath ? compact(rootPath, 48) : undefined),
-        expandable,
-        variant: 'search',
-      }
-    }
-    case 'rg': {
-      const count = countFromToolOutput(part.output, 'matches')
-      return {
-        title: `搜索 ${compact(pattern ?? '内容')}`,
-        detail: status ?? (count !== undefined ? `${count} 处匹配` : rootPath ? compact(rootPath, 48) : undefined),
-        expandable,
-        variant: 'search',
-      }
-    }
-    case 'web_fetch':
-      return { title: `获取 ${compact(url ?? '网页')}`, detail: status, expandable, variant: 'web' }
-    case 'shell':
-      return { title: `运行 ${compact(command ?? '命令')}`, detail: status, expandable: true, defaultExpanded: part.status === 'error', variant: 'run' }
-    case 'knowledge_search': {
-      const count = countFromToolOutput(part.output, 'totalResults')
-      return { title: `搜索知识库：${compact(pattern ?? '查询')}`, detail: status ?? (count !== undefined ? `${count} 条结果` : undefined), expandable, variant: 'search' }
-    }
-    case 'knowledge_create':
-      return { title: `创建知识：${compact(outputTitle ?? title ?? path ?? '文档')}`, detail: status, expandable: true, variant: 'write' }
-    case 'note_read':
-      return { title: noteId ? `读取笔记：${compact(outputTitle ?? resolveNoteTitle(noteId) ?? noteId)}` : '列出笔记', detail: status, expandable, variant: 'read' }
-    case 'note_write':
-      return { title: `写入笔记：${compact(outputTitle ?? title ?? resolveNoteTitle(noteId) ?? noteId ?? '未命名')}`, detail: status, expandable: true, variant: 'write' }
-    case 'wiki_list':
-      return { title: '列出 Wiki 页面', detail: status, expandable, variant: 'read' }
-    case 'wiki_read':
-      return { title: `读取 Wiki：${compact(markdownTitle ?? outputTitle ?? slug ?? '页面')}`, detail: status, expandable, variant: 'read' }
-    case 'wiki_write':
-      return { title: `写入 Wiki：${compact(markdownTitle ?? outputTitle ?? title ?? slug ?? '页面')}`, detail: status, expandable: true, variant: 'write' }
-    case 'wiki_delete':
-      return { title: `删除 Wiki：${compact(slug ?? '页面')}`, detail: status, expandable: true, variant: 'write' }
-    case 'skill_list':
-      return { title: '列出 Skills', detail: status, expandable, variant: 'read' }
-    case 'skill_read':
-      return { title: `读取 Skill：${compact(slug ?? title ?? 'Skill')}`, detail: status, expandable, variant: 'read' }
-    case 'skill_use':
-      return { title: `使用 Skill：${compact(slug ?? title ?? 'Skill')}`, detail: status, expandable, variant: 'read' }
-    case 'skill_create':
-      return { title: `创建 Skill：${compact(outputTitle ?? title ?? '新 Skill')}`, detail: status, expandable: true, variant: 'write' }
-    case 'skill_update':
-      return { title: `更新 Skill：${compact(outputTitle ?? title ?? slug ?? 'Skill')}`, detail: status, expandable: true, variant: 'write' }
-    case 'skill_toggle':
-      return { title: `开关 Skill：${compact(outputTitle ?? title ?? slug ?? 'Skill')}`, detail: status, expandable: true, variant: 'write' }
-    case 'skill_import_zip':
-      return { title: '导入 Skill Zip', detail: status, expandable: true, variant: 'write' }
-    case 'skill_install_from_url':
-      return { title: '从 URL 安装 Skill', detail: status, expandable: true, variant: 'write' }
-    case 'resource_download':
-      return { title: `下载资源：${compact(url ?? title ?? '文件')}`, detail: status, expandable: true, variant: 'web' }
-    case 'archive_inspect':
-      return { title: `解析归档：${compact(path ?? title ?? 'zip')}`, detail: status, expandable, variant: 'read' }
-    case 'doc_plan':
-    case 'doiy_plan':
-      return { title: '制定编辑计划', detail: status, expandable: true, variant: 'plan' }
-    case 'doc_plan_update':
-    case 'doiy_plan_update': {
-      const step = pickString(input, ['step', 'stepIndex', 'index', 'stepId'])
-      const nextStatus = pickString(input, ['status'])
-      return { title: `更新计划${step ? `：第 ${step} 步` : ''}`, detail: status ?? nextStatus, expandable: true, variant: 'plan' }
-    }
-    case 'clarify':
-      return { title: '请求澄清', detail: status, expandable: true, variant: 'plan' }
-    case 'approval_required':
-      return {
-        title: '等待工具授权',
-        detail: part.approval?.status === 'approved'
-          ? '已授权'
-          : part.approval?.status === 'rejected'
-            ? '已拒绝'
-            : status ?? '等待授权',
-        expandable: true,
-        defaultExpanded: true,
-        variant: 'run',
-      }
-    case 'doc_read':
-      return { title: '读取当前文档', detail: status, expandable, variant: 'read' }
-    case 'doc_outline':
-      return { title: '读取文档大纲', detail: status, expandable, variant: 'read' }
-    case 'doc_inspect':
-      return { title: '检查文档结构', detail: status, expandable, variant: 'read' }
-    case 'doc_locate':
-      return { title: `定位内容：${compact(pattern ?? title ?? '文档片段')}`, detail: status, expandable: true, variant: 'search' }
-    case 'doc_patch':
-    case 'doc_edit':
-      return { title: `编辑文档${path ? `：${compact(path)}` : ''}`, detail: status, expandable: true, variant: 'write' }
-    case 'doc_insert':
-      return { title: '插入内容', detail: status, expandable: true, variant: 'write' }
-    case 'doc_append':
-      return { title: '追加内容', detail: status, expandable: true, variant: 'write' }
-    case 'doc_rewrite':
-      return { title: '重写内容', detail: status, expandable: true, variant: 'write' }
-    case 'doc_diff':
-      return { title: '生成修改差异', detail: status, expandable, variant: 'read' }
-    case 'doc_verify':
-      return { title: '验证修改结果', detail: status, expandable, variant: 'read' }
-    default:
-      return { title: part.toolName, detail: status, expandable, variant: 'generic' }
-  }
-}
 
 function upsertToolPart(
   parts: ChatMessagePart[],
@@ -628,168 +185,6 @@ function loadWikiIndexContext(): string | null {
     return pages.map((page) => `- [[${page.slug}]] — ${page.title}`).join('\n')
   } catch {
     return null
-  }
-}
-
-function toChatToolApproval(request: PiToolApprovalRequest): ChatToolApproval {
-  return {
-    approvalId: request.approvalId,
-    kind: request.kind,
-    details: request.details,
-    reason: request.reason,
-    riskLevel: request.riskLevel,
-    status: 'pending',
-    toolCallId: request.toolCallId,
-    toolName: request.toolName,
-  }
-}
-
-function toCitationPart(citation: AgentCitation): Extract<ChatMessagePart, { type: 'citation' }> {
-  const title = citation.documentName ?? citation.documentId
-  return {
-    type: 'citation',
-    title,
-    documentId: citation.documentId,
-    documentName: citation.documentName,
-    startOffset: citation.startOffset,
-    endOffset: citation.endOffset,
-    offsetScope: citation.offsetScope,
-    page: citation.page,
-    paragraph: citation.paragraph,
-    quote: citation.quote,
-  }
-}
-
-function formatPiValue(value: unknown): string | undefined {
-  if (value === undefined || value === null) return undefined
-  if (typeof value === 'string') return value
-  try {
-    return JSON.stringify(value)
-  } catch {
-    return String(value)
-  }
-}
-
-function shellResultFailure(details: unknown): string | null {
-  const record = isRecord(details) ? details : null
-  if (!record) return null
-  if (record.failed === true || record.ok === false) {
-    return typeof record.errorSummary === 'string' && record.errorSummary.trim()
-      ? record.errorSummary.trim()
-      : 'shell command failed'
-  }
-  const status = typeof record.status === 'string' ? record.status : ''
-  const exitCode = typeof record.exitCode === 'number' ? record.exitCode : null
-  if (status === 'failed' || status === 'terminated' || (exitCode !== null && exitCode !== 0)) {
-    const stderr = typeof record.stderr === 'string' ? record.stderr.trim() : ''
-    return [
-      status === 'failed' ? 'process failed to start or crashed' : null,
-      status === 'terminated' ? 'process terminated' : null,
-      exitCode !== null && exitCode !== 0 ? `exit code ${exitCode}` : null,
-      stderr ? stderr.split(/\r?\n/).slice(-4).join('\n') : null,
-    ].filter(Boolean).join('\n')
-  }
-  return null
-}
-
-function shellFailureAfterToolCall(toolName: string, result: unknown): AfterToolCallResult | undefined {
-  if (toolName !== 'shell') return undefined
-  const toolResult = isRecord(result) ? result : null
-  const details = toolResult?.details
-  const errorSummary = shellResultFailure(details)
-  if (!errorSummary) return undefined
-  const patchedDetails = isRecord(details)
-    ? { ...details, ok: false, failed: true, errorSummary }
-    : { ok: false, failed: true, errorSummary }
-  return {
-    details: patchedDetails,
-    isError: true,
-    content: [{ type: 'text', text: JSON.stringify(patchedDetails) }],
-  }
-}
-
-function readPiToolOutput(result: unknown): string | undefined {
-  const record = isRecord(result) ? result : null
-  const content = Array.isArray(record?.content) ? record.content : []
-  const text = content
-    .map((item) => {
-      const part = isRecord(item) ? item : null
-      return part?.type === 'text' && typeof part.text === 'string' ? part.text : ''
-    })
-    .filter(Boolean)
-    .join('\n')
-  return text || formatPiValue(result)
-}
-
-function readPiAssistantText(message: PiAgentMessageSnapshot): string {
-  const record = isRecord(message) ? message : null
-  const content = Array.isArray(record?.content) ? record.content : []
-  return content
-    .map((item) => {
-      const part = isRecord(item) ? item : null
-      return part?.type === 'text' && typeof part.text === 'string' ? part.text : ''
-    })
-    .join('')
-}
-
-function readPiAssistantError(message: PiAgentMessageSnapshot): string | null {
-  const record = isRecord(message) ? message : null
-  if (record?.role !== 'assistant') return null
-  if (typeof record.errorMessage === 'string' && record.errorMessage.trim()) {
-    return record.errorMessage.trim()
-  }
-  if (record.stopReason === 'error') {
-    return 'Model request failed without an error message.'
-  }
-  return null
-}
-
-function toPiMessageSnapshot(message: AgentMessage): PiAgentMessageSnapshot {
-  return message as unknown as PiAgentMessageSnapshot
-}
-
-function toPiMessageSnapshots(messages: AgentMessage[]): PiAgentMessageSnapshot[] {
-  return messages.map(toPiMessageSnapshot)
-}
-
-function toPiAgentStreamEvent(event: AgentEvent): PiAgentStreamEvent {
-  switch (event.type) {
-    case 'agent_start':
-      return { type: 'agent_start' }
-    case 'agent_end':
-      return { type: 'agent_end', messages: toPiMessageSnapshots(event.messages) }
-    case 'turn_start':
-      return { type: 'turn_start' }
-    case 'turn_end':
-      return { type: 'turn_end', message: toPiMessageSnapshot(event.message), toolResults: toPiMessageSnapshots(event.toolResults) }
-    case 'message_start':
-      return { type: 'message_start', message: toPiMessageSnapshot(event.message) }
-    case 'message_update':
-      return {
-        type: 'message_update',
-        assistantMessageEvent: event.assistantMessageEvent as unknown as { type: string; [key: string]: unknown },
-        message: toPiMessageSnapshot(event.message),
-      }
-    case 'message_end':
-      return { type: 'message_end', message: toPiMessageSnapshot(event.message) }
-    case 'tool_execution_start':
-      return { type: 'tool_execution_start', args: event.args, toolCallId: event.toolCallId, toolName: event.toolName }
-    case 'tool_execution_update':
-      return {
-        type: 'tool_execution_update',
-        args: event.args,
-        partialResult: event.partialResult,
-        toolCallId: event.toolCallId,
-        toolName: event.toolName,
-      }
-    case 'tool_execution_end':
-      return {
-        type: 'tool_execution_end',
-        isError: event.isError,
-        result: event.result,
-        toolCallId: event.toolCallId,
-        toolName: event.toolName,
-      }
   }
 }
 
@@ -909,13 +304,37 @@ export class ChatStreamService {
     }
 
     if (event.type === 'tool_execution_start') {
+      const blockReason = toolCallStartBlockReason(event.toolName, active.activeToolNames)
       this.applyToolPart(active, {
         type: 'tool',
         input: formatPiValue(event.args),
-        status: 'running',
+        output: blockReason,
+        status: blockReason ? 'error' : 'running',
         toolCallId: event.toolCallId,
         toolName: event.toolName,
       })
+      if (blockReason) {
+        active.blockedToolCallReasons.set(event.toolCallId, blockReason)
+        active.streamAbortError = {
+          code: 'INVALID_TOOL_CALL',
+          message: blockReason,
+        }
+        this.debugLogService.append(active.debugLogPath, {
+          type: 'tool.start.blocked',
+          timestamp: Date.now(),
+          streamId: active.streamId,
+          sessionId: active.sessionId,
+          messageId: active.messageId,
+          data: {
+            runId: active.runId,
+            toolCallId: event.toolCallId,
+            toolName: event.toolName,
+            reason: blockReason,
+            activeToolNames: [...active.activeToolNames],
+          },
+        })
+        active.controller.abort('invalid_tool_call')
+      }
       return
     }
 
@@ -932,9 +351,13 @@ export class ChatStreamService {
     }
 
     if (event.type === 'tool_execution_end') {
+      const blockReason = active.blockedToolCallReasons.get(event.toolCallId)
+      if (blockReason) {
+        active.blockedToolCallReasons.delete(event.toolCallId)
+      }
       this.applyToolPart(active, {
         type: 'tool',
-        output: readPiToolOutput(event.result),
+        output: blockReason ?? readPiToolOutput(event.result),
         status: event.isError ? 'error' : 'done',
         toolCallId: event.toolCallId,
         toolName: event.toolName,
@@ -1022,7 +445,7 @@ export class ChatStreamService {
   private pauseForToolApproval(
     active: ActiveChatStream,
     request: PiToolApprovalRequest,
-  ): Promise<{ approved: boolean; reason?: string }> {
+  ): Promise<{ approved: boolean; remember?: boolean; reason?: string }> {
     if (active.pendingApproval) {
       throw new Error('AGENT_APPROVAL_CONFLICT: Another tool approval is already pending.')
     }
@@ -1071,6 +494,7 @@ export class ChatStreamService {
     approvalId: string
     toolCallId: string
     approved: boolean
+    remember?: boolean
     reason?: string
   }): boolean {
     const active = this.activeStreams.get(input.streamId)
@@ -1108,11 +532,13 @@ export class ChatStreamService {
         approvalId: input.approvalId,
         toolCallId: input.toolCallId,
         approved: input.approved,
+        remember: input.approved && input.remember === true,
         hasReason: Boolean(input.reason?.trim()),
       },
     })
     pending.resolve({
       approved: input.approved,
+      remember: input.approved && input.remember === true,
       reason: input.reason,
     })
     return true
@@ -1287,9 +713,9 @@ export class ChatStreamService {
             : '回答中不要编造未命中的事实；依据不足时明确说明未找到足够依据。',
           `你有以下工具可用：${toolNames.join('、')}。根据任务需要合理使用工具。`,
           '你可以使用写入工具来创建笔记、文档或执行命令，但请谨慎操作，执行前确认用户意图。',
-          'Skill 链路规则：Skill 是本地文件夹。若用户点名或任务明显匹配某个 Skill，必须先调用 skill_use 加载该 Skill；如果当前 prompt 已包含 <doiy_skills> 或 <skill> 块，则说明 Skill 已加载，直接依据其中的 SKILL.md 使用 read/glob/rg/shell 等普通工具继续。不要只口头提到 Skill，也不要绕过已加载的 Skill 指令直接执行 shell。',
-          '生成 PDF、HTML、图片、表格或其他文件产物时，必须通过 shell 在工作区或 .doiy/runtime/artifacts/skills 下创建真实文件；不要用 note_write 或 knowledge_create 保存中间 HTML、临时文件或最终产物。note_write 只用于用户明确要求创建/更新笔记。',
-          '运行 Skill 附带脚本时使用 shell，并优先按 SKILL.md、README、package manifest 或脚本 --help 中的说明执行。若脚本需要 Python 共享沙箱依赖，可在 shell 中使用 envProfile="python-sandbox"。命令报错时根据 stderr/stdout 调整路径、参数或依赖安装步骤继续推进。',
+          'Skill 链路规则：Skill 是本地文件夹。若用户点名或任务明显匹配某个 Skill，必须先调用 skill_use 加载该 Skill；如果当前 prompt 已包含 <doiy_skills> 或 <skill> 块，则说明 Skill 已加载，直接依据其中的 SKILL.md 使用 read/glob/rg/shell 等工具继续。不要只口头提到 Skill，也不要绕过已加载的 Skill 指令直接执行 shell。',
+          '生成 PDF、HTML、图片、表格或其他文件产物时，必须在 .doiy/runtime/artifacts/skills 下创建真实文件；不要把最终产物放在工作区根目录，也不要用 note_write 或 knowledge_create 保存中间 HTML、临时文件或最终产物。note_write 只用于用户明确要求创建/更新笔记。',
+          '运行 Skill 脚本时使用 shell；需要隔离执行、安装依赖或使用容器预置能力时，必须设置 envProfile="sandbox"，它会在受控运行容器中执行，不要把依赖安装到宿主系统。若缺少 Python 包，用 shell envProfile="sandbox" 执行 python -m pip install ... 安装到容器后重试；若缺少其他语言包，用对应包管理器安装到容器或工作区。若缺少原生库，更新并重建 sandbox 镜像，不要安装到宿主系统。命令报错时根据 stderr/stdout 调整路径、参数或依赖安装步骤继续推进。',
           'shell 命令可能 30 秒软超时并返回 processId；这表示进程仍在运行。先用 shell action="observe" 查看 stdout/stderr 和完成状态，再决定继续等待、终止或调整命令，避免重复启动同一长任务。若 shell 结果 ok=false、failed=true 或 exitCode 非 0，必须把该步骤视为失败。',
           '交付文件前必须用 shell/read 验证目标文件真实存在、大小合理，并确认工具返回 artifacts 中包含最终文件；如果 PDF 没生成，不要声称完成 PDF，只能说明已生成的替代产物和失败原因。',
           '回答尽量简洁，中文输出。',
@@ -1380,7 +806,9 @@ export class ChatStreamService {
       seq: 0,
       cancelled: false,
       clientViewId: input.clientViewId,
+      activeToolNames: new Set(),
       approvedToolApprovalKeys: new Set(),
+      blockedToolCallReasons: new Map(),
     }
     active.debugLogPath = this.debugLogService.createStreamLog({
       streamId,
@@ -1588,6 +1016,7 @@ export class ChatStreamService {
         systemPromptAppend: options?.systemPromptAppend,
         thinkingEnabled: options?.thinkingEnabled === true,
       })
+      active.activeToolNames = new Set(harnessSession.toolNames)
       this.debugLogService.append(active.debugLogPath, {
         type: 'agent.session.resolved',
         timestamp: Date.now(),
@@ -1601,6 +1030,7 @@ export class ChatStreamService {
           mode,
           model: modelId,
           allowedWriteTools,
+          activeToolNames: harnessSession.toolNames,
           configKey: harnessSession.configKey,
         },
       })
@@ -1621,6 +1051,7 @@ export class ChatStreamService {
             toolName: event.toolName,
             humanIntervention: manifest?.humanIntervention ?? 'unknown',
             riskLevel: manifest?.riskLevel,
+            approvalPolicy: DEFAULT_DOIY_APPROVAL_RUNTIME_POLICY,
             argsPreview: stringifyPreview(event.input, 2000),
           },
         })
@@ -1648,15 +1079,13 @@ export class ChatStreamService {
           approvalId: `approval-${event.toolCallId}`,
           args: event.input,
           kind: 'tool-call',
-          reason: manifest.humanIntervention === 'always'
-            ? `Tool "${event.toolName}" is marked as always requiring approval.`
-            : `Tool "${event.toolName}" requires user review before execution.`,
+          reason: approvalDecision.reason,
           riskLevel: manifest.riskLevel,
           toolCallId: event.toolCallId,
           toolName: event.toolName,
         })
         if (decision.approved) {
-          const cacheKey = getToolApprovalCacheKey(manifest, event.input)
+          const cacheKey = decision.remember ? getToolApprovalSessionCacheKey(manifest, event.input) : undefined
           if (cacheKey) active.approvedToolApprovalKeys.add(cacheKey)
           return undefined
         }
@@ -1740,6 +1169,10 @@ export class ChatStreamService {
 
       if (active.cancelled) {
         return
+      }
+
+      if (active.streamAbortError) {
+        throw new Error(active.streamAbortError.message)
       }
 
       if (terminalModelError) {
@@ -1904,6 +1337,38 @@ export class ChatStreamService {
           sessionId,
           reason: String(active.controller.signal.reason ?? 'aborted'),
         }, 'stream aborted')
+        if (active.streamAbortError) {
+          const errorMessage = this.messageService.markError(
+            active.messageId,
+            active.streamAbortError.code,
+            active.streamAbortError.message,
+          )
+          if (errorMessage && this.activeStreams.has(active.streamId)) {
+            this.emit(active, 'chat.stream.error', 'complete', {
+              message: errorMessage,
+              error: {
+                code: active.streamAbortError.code,
+                message: active.streamAbortError.message,
+              },
+            })
+          }
+          this.debugLogService.append(active.debugLogPath, {
+            type: 'stream.failed',
+            timestamp: Date.now(),
+            streamId: active.streamId,
+            sessionId,
+            messageId: active.messageId,
+            data: {
+              runId: active.runId,
+              code: active.streamAbortError.code,
+              message: active.streamAbortError.message,
+              reason: String(active.controller.signal.reason ?? 'aborted'),
+              finalStatus: errorMessage?.status,
+              parts: summarizePartsForLog(errorMessage?.parts ?? []),
+            },
+          })
+          return
+        }
         if (!active.cancelled) {
           active.cancelled = true
         }

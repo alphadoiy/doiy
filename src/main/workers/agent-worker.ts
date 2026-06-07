@@ -192,7 +192,8 @@ async function executeQuery(id: string, params: AgentWorkerQueryParams): Promise
       hasWriteTools
         ? '你可以使用写入或命令工具，但必须谨慎操作并确认用户意图。'
         : '当前只提供只读工具；不要声称已经写入文件、创建知识或执行命令。',
-      'Skill 链路规则：Skill 是本地文件夹。若用户点名或任务明显匹配某个 Skill，必须先调用 skill_use 加载该 Skill；如果当前 prompt 已包含 <doiy_skills> 或 <skill> 块，则说明 Skill 已加载，直接依据其中的 SKILL.md 使用 read/glob/rg/shell 等普通工具继续。',
+      'Skill 链路规则：Skill 是本地文件夹。若用户点名或任务明显匹配某个 Skill，必须先调用 skill_use 加载该 Skill；如果当前 prompt 已包含 <doiy_skills> 或 <skill> 块，则说明 Skill 已加载，直接依据其中的 SKILL.md 使用 read/glob/rg/shell 等工具继续。',
+      '运行 Skill 脚本时使用 shell；需要隔离执行、安装依赖或使用容器预置能力时，必须设置 envProfile="sandbox"，它会在受控运行容器中执行，不要把依赖安装到宿主系统。若缺少 Python 包，用 shell envProfile="sandbox" 执行 python -m pip install ... 安装到容器后重试；若缺少原生库，更新并重建 sandbox 镜像，不要安装到宿主系统。',
       '若 shell 结果 ok=false、failed=true 或 exitCode 非 0，必须把该步骤视为失败。交付文件前必须验证目标文件真实存在、大小合理；如果 PDF 没生成，不要声称完成 PDF。',
       '回答尽量简洁，中文输出。',
       buildAvailableSkillsPrompt(),

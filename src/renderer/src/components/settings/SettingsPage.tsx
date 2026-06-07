@@ -4,7 +4,6 @@ import {
   Bot,
   DatabaseZap,
   HardDrive,
-  Package,
   Plus,
   RefreshCw,
   RotateCcw,
@@ -31,7 +30,7 @@ import {
   selectSettingsTokenInput,
   useSettingsStore,
 } from '../../store/useSettingsStore'
-import { usePythonSandboxStore } from '../../store/usePythonSandboxStore'
+import { useSandboxContainerStore } from '../../store/useSandboxContainerStore'
 import { useRuntimeProvisionStore } from '../../store/useRuntimeProvisionStore'
 import { Skeleton } from '../ui'
 import { FormInput, FormSelect, NumberInput, SecretInput } from './SettingsFormControls'
@@ -154,14 +153,14 @@ function ByokPanel({ id, icon, title, description, children }: ByokPanelProps) {
   )
 }
 
-function PythonSandboxSkeleton() {
+function SandboxContainerSkeleton() {
   return (
     <Section
-      title="Python 沙箱"
-      description="Skill 脚本共享一个受控 Python 环境。包变更经过确认，能力包按需安装。"
+      title="运行容器"
+      description="Skill 脚本共享一个受控运行容器。镜像缺失时会自动构建，语言包和原生渲染依赖都在容器内隔离。"
       icon={<HardDrive size={20} strokeWidth={1.8} />}
     >
-      <div className="space-y-5" aria-label="正在加载 Python 环境">
+      <div className="space-y-5" aria-label="正在加载运行容器">
         <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[color-mix(in_srgb,var(--on-surface)_4%,transparent)] px-4 py-3">
           <div className="min-w-0 flex-1 space-y-2">
             <Skeleton className="h-4 w-28" />
@@ -224,19 +223,17 @@ function PythonSandboxSkeleton() {
   )
 }
 
-function PythonSandboxPanel() {
-  const snapshot = usePythonSandboxStore((state) => state.snapshot)
-  const loading = usePythonSandboxStore((state) => state.loading)
-  const busy = usePythonSandboxStore((state) => state.busy)
-  const error = usePythonSandboxStore((state) => state.error)
-  const load = usePythonSandboxStore((state) => state.load)
-  const subscribe = usePythonSandboxStore((state) => state.subscribe)
-  const install = usePythonSandboxStore((state) => state.install)
-  const uninstall = usePythonSandboxStore((state) => state.uninstall)
-  const installPack = usePythonSandboxStore((state) => state.installPack)
-  const uninstallPack = usePythonSandboxStore((state) => state.uninstallPack)
-  const clear = usePythonSandboxStore((state) => state.clear)
-  const reset = usePythonSandboxStore((state) => state.reset)
+function SandboxContainerPanel() {
+  const snapshot = useSandboxContainerStore((state) => state.snapshot)
+  const loading = useSandboxContainerStore((state) => state.loading)
+  const busy = useSandboxContainerStore((state) => state.busy)
+  const error = useSandboxContainerStore((state) => state.error)
+  const load = useSandboxContainerStore((state) => state.load)
+  const subscribe = useSandboxContainerStore((state) => state.subscribe)
+  const install = useSandboxContainerStore((state) => state.install)
+  const uninstall = useSandboxContainerStore((state) => state.uninstall)
+  const clear = useSandboxContainerStore((state) => state.clear)
+  const reset = useSandboxContainerStore((state) => state.reset)
   const provisionPhase = useRuntimeProvisionStore((state) => state.progress?.phase)
   const [packageInput, setPackageInput] = useState('')
   const [query, setQuery] = useState('')
@@ -259,17 +256,17 @@ function PythonSandboxPanel() {
     : null
 
   if (loading && !snapshot) {
-    return <PythonSandboxSkeleton />
+    return <SandboxContainerSkeleton />
   }
 
   return (
-    <Section title="Python 沙箱" description="Skill 脚本共享一个受控 Python 环境。包变更经过确认，能力包按需安装。" icon={<HardDrive size={20} strokeWidth={1.8} />}>
+    <Section title="运行容器" description="Skill 脚本共享一个受控运行容器。镜像缺失时会自动构建，语言包和原生渲染依赖都在容器内隔离。" icon={<HardDrive size={20} strokeWidth={1.8} />}>
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl bg-[color-mix(in_srgb,var(--on-surface)_4%,transparent)] px-4 py-3">
         <div>
           <p className="text-sm font-semibold text-[var(--on-surface)]">
             {operationLabel ? '正在处理' : snapshot?.healthy ? '运行正常' : loading ? '正在读取' : '需要检查'}
           </p>
-          <p className="mt-1 text-xs text-[var(--on-surface-variant)]">{snapshot?.pythonVersion ?? '尚未检测到 Python venv'} · {formatBytes(snapshot?.totalBytes ?? 0)}</p>
+          <p className="mt-1 text-xs text-[var(--on-surface-variant)]">{snapshot?.runtimeVersion ?? '尚未检测到运行容器'} · {formatBytes(snapshot?.totalBytes ?? 0)}</p>
           {operationLabel ? (
             <p className="mt-1 inline-flex items-center gap-1 text-xs text-[var(--on-surface-variant)]">
               <RefreshCw size={12} className="animate-spin" />
@@ -278,7 +275,7 @@ function PythonSandboxPanel() {
           ) : null}
         </div>
         <button type="button" className={actionClass} disabled={busy} onClick={() => {
-          if (window.confirm('重建 Python 沙箱？用户安装包和能力包会被移除。')) void reset()
+          if (window.confirm('重建运行容器？容器内用户安装包会被移除，宿主系统不会被修改。')) void reset()
         }}>
           <RotateCcw size={14} />重建
         </button>
@@ -304,48 +301,25 @@ function PythonSandboxPanel() {
         ))}
       </div>
 
-      <div className="space-y-2">
-        <h3 className="text-sm font-semibold text-[var(--on-surface)]">能力包</h3>
-        <div className="grid gap-2 lg:grid-cols-3">
-          {snapshot?.capabilityPacks.map((pack) => (
-            <div key={pack.id} className="rounded-xl bg-[color-mix(in_srgb,var(--on-surface)_4%,transparent)] p-3">
-              <div className="flex items-start justify-between gap-2">
-                <div className="min-w-0">
-                  <p className="text-sm font-medium text-[var(--on-surface)]">{pack.label}</p>
-                  <p className="mt-1 text-xs leading-relaxed text-[var(--on-surface-variant)]">{pack.description}</p>
-                </div>
-                <Package size={15} className="shrink-0 text-[var(--on-surface-variant)]" />
-              </div>
-              <div className="mt-3 flex items-center justify-between gap-2">
-                <span className="text-[11px] text-[var(--on-surface-variant)]">{pack.installed ? `${formatBytes(pack.diskBytes)} · ${pack.signatureStatus}` : '未安装'}</span>
-                <button type="button" className={actionClass} disabled={busy} onClick={() => void (pack.installed ? uninstallPack(pack.id) : installPack(pack.id))}>
-                  {pack.installed ? '卸载' : '安装'}
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
       <div className="space-y-3">
         <div className="flex flex-col gap-2 sm:flex-row">
           <div className="relative flex-1">
             <FormInput
               value={packageInput}
               onValueChange={setPackageInput}
-              placeholder="安装包，例如 requests>=2.32"
+              placeholder="安装到容器，例如 requests>=2.32"
               leadingIcon={<Plus size={14} />}
             />
           </div>
           <button type="button" className={actionClass} disabled={busy || !packageInput.trim()} onClick={() => {
             void install([packageInput.trim()]).then((ok) => { if (ok) setPackageInput('') })
-          }}>安装包</button>
+          }}>安装到容器</button>
         </div>
         <div className="relative">
           <FormInput
             value={query}
             onValueChange={setQuery}
-            placeholder="搜索已安装包"
+            placeholder="搜索容器内包"
             leadingIcon={<Search size={14} />}
           />
         </div>
@@ -368,7 +342,7 @@ function PythonSandboxPanel() {
 }
 
 type SettingsPageProps = {
-  section?: 'byok' | 'python'
+  section?: 'byok' | 'sandbox'
 }
 
 export default function SettingsPage({ section = 'byok' }: SettingsPageProps) {
@@ -530,7 +504,7 @@ export default function SettingsPage({ section = 'byok' }: SettingsPageProps) {
       </ConfigRow>
     </ByokPanel>
   )
-  const pythonSandboxBlock = <PythonSandboxPanel />
+  const sandboxContainerBlock = <SandboxContainerPanel />
 
   const statusMessage = error
     ? { tone: 'error' as const, text: error }
@@ -557,14 +531,14 @@ export default function SettingsPage({ section = 'byok' }: SettingsPageProps) {
                 BYOK
               </a>
               <a
-                href="#python-sandbox-settings"
+                href="#sandbox-container-settings"
                 className={`flex h-9 flex-1 items-center justify-center rounded-lg text-sm font-medium transition-colors ${
                   !isByokSection
                     ? 'bg-[var(--surface)] text-[var(--on-surface)] shadow-sm'
                     : 'text-[var(--on-surface-variant)] hover:bg-[var(--kb-hover)] hover:text-[var(--on-surface)]'
                 }`}
               >
-                Python 环境
+                运行容器
               </a>
             </nav>
             {isByokSection ? (
@@ -625,8 +599,8 @@ export default function SettingsPage({ section = 'byok' }: SettingsPageProps) {
                 </div>
               </>
             ) : (
-              <div id="python-sandbox-settings" className="scroll-mt-5">
-                {pythonSandboxBlock}
+              <div id="sandbox-container-settings" className="scroll-mt-5">
+                {sandboxContainerBlock}
               </div>
             )}
           </div>

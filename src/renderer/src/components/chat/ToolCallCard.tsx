@@ -1,8 +1,7 @@
 import { useEffect, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { AlertCircle, Check, ChevronDown, ChevronRight, Circle, Clock3, ListChecks, X } from 'lucide-react'
+import { AlertCircle, Check, ChevronDown, ChevronRight, Circle, Clock3, ListChecks } from 'lucide-react'
 import type { ChatMessageToolPart } from '@/shared/ipc'
-import { useChatStore } from '../../store/useChatStore'
 import HypotrochoidLoader from '../ui/HypotrochoidLoader'
 import ShinyText from '../ui/ShinyText/ShinyText'
 import { ToolIcon } from './tool-icons'
@@ -115,84 +114,11 @@ function PlanPreview({ part }: { part: ChatMessageToolPart }) {
   )
 }
 
-function ApprovalPreview({ part }: { part: ChatMessageToolPart }) {
-  const approveToolCall = useChatStore((s) => s.approveToolCall)
-  const rejectToolCall = useChatStore((s) => s.rejectToolCall)
-  const [pendingAction, setPendingAction] = useState<'approve' | 'reject' | null>(null)
-  if (!part.approval || part.approval.status === 'approved') return null
-  const input = parseJsonObject(part.input)
-  const approval = part.approval
-  const reason = approval?.reason ?? textValue(input?.reason) ?? part.output
-  const toolCall = input?.toolCall && typeof input.toolCall === 'object' && !Array.isArray(input.toolCall)
-    ? input.toolCall as Record<string, unknown>
-    : null
-  const toolName = approval?.toolName ?? textValue(toolCall?.name)
-  const isPending = approval?.status === 'pending'
-  const statusText = approval?.status === 'approved'
-    ? '已授权'
-    : approval?.status === 'rejected'
-      ? '已拒绝'
-      : '等待授权'
-
-  const handleApprove = async () => {
-    if (!approval || pendingAction) return
-    setPendingAction('approve')
-    try {
-      await approveToolCall(approval)
-    } finally {
-      setPendingAction(null)
-    }
-  }
-
-  const handleReject = async () => {
-    if (!approval || pendingAction) return
-    setPendingAction('reject')
-    try {
-      await rejectToolCall(approval, '用户拒绝执行该工具调用。')
-    } finally {
-      setPendingAction(null)
-    }
-  }
-
-  return (
-    <div className="rounded-md border border-(--chat-tool-border) bg-(--surface) px-3 py-2 text-[12px] text-(--on-surface-variant)">
-      <div className="mb-1 flex items-center gap-2 font-medium text-(--on-surface)">
-        <span className="min-w-0 flex-1">需要确认后才能继续</span>
-        <span className="text-[11px] font-normal text-(--outline-variant)">{statusText}</span>
-      </div>
-      {toolName && <div className="text-(--outline-variant)">工具：{toolName}</div>}
-      {reason && <div className="mt-1 leading-5 text-(--outline-variant)">{reason}</div>}
-      {isPending && approval && (
-        <div className="mt-3 flex items-center justify-end gap-1.5 border-t border-(--chat-tool-border) pt-2">
-          <button
-            type="button"
-            onClick={handleReject}
-            disabled={Boolean(pendingAction)}
-            className="inline-flex items-center gap-1 rounded border border-(--chat-tool-border) bg-transparent px-2 py-1 text-[11px] text-(--on-surface-variant) transition-colors hover:bg-(--hover-bg) disabled:opacity-40"
-          >
-            <X size={12} strokeWidth={2} />
-            拒绝
-          </button>
-          <button
-            type="button"
-            onClick={handleApprove}
-            disabled={Boolean(pendingAction)}
-            className="inline-flex items-center gap-1 rounded border border-(--on-surface) bg-(--on-surface) px-2 py-1 text-[11px] font-medium text-(--surface) transition-opacity hover:opacity-90 disabled:opacity-40"
-          >
-            <Check size={12} strokeWidth={2} />
-            执行
-          </button>
-        </div>
-      )}
-    </div>
-  )
-}
-
 export function ToolCallCard({ part, initialExpanded = false, shinyTitle = false, shinyIcon = false }: ToolCallCardProps) {
   const display = part.display
   const isPendingApproval = part.approval?.status === 'pending'
   const isApprovalGate = Boolean(part.approval && part.approval.status !== 'approved')
-  const canExpand = Boolean(display?.expandable || isApprovalGate)
+  const canExpand = Boolean(display?.expandable && !isApprovalGate)
   const defaultExpanded = canExpand && (initialExpanded || Boolean(display?.defaultExpanded) || part.status === 'running' || isPendingApproval)
   const [expanded, setExpanded] = useState(defaultExpanded)
   const titleColor = part.status === 'error' ? 'var(--kb-danger-fg)' : 'var(--on-surface-variant)'
@@ -200,13 +126,21 @@ export function ToolCallCard({ part, initialExpanded = false, shinyTitle = false
   const title = display?.title ?? part.toolName
   const detail = display?.detail
   const detailLabel = detail
-    ?? (part.status === 'running' ? '运行中' : part.status === 'done' ? '完成' : '失败')
+    ?? (part.approval?.status === 'rejected'
+      ? '已拒绝'
+      : part.status === 'running'
+        ? '运行中'
+        : part.status === 'done'
+          ? '完成'
+          : '失败')
   const isActive = part.status === 'running' || isPendingApproval
   const isPlan = display?.variant === 'plan' || part.toolName === 'doiy_plan' || part.toolName === 'doiy_plan_update'
 
   useEffect(() => {
     if (defaultExpanded) setExpanded(true)
   }, [defaultExpanded, part.toolCallId])
+
+  if (isPendingApproval) return null
 
   return (
     <div className="overflow-hidden rounded-lg border border-(--chat-tool-border) bg-(--chat-tool-bg)">
@@ -263,7 +197,6 @@ export function ToolCallCard({ part, initialExpanded = false, shinyTitle = false
             <div className="min-h-0 overflow-hidden">
               <div className="space-y-2 border-t border-(--chat-tool-border) px-3 py-2">
                 {isPlan && <PlanPreview part={part} />}
-                <ApprovalPreview part={part} />
                 {!isApprovalGate && part.input && (
                   <div>
                     <div className="mb-1 text-[11px] font-medium text-(--outline-variant)">输入</div>

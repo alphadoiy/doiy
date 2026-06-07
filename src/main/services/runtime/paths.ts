@@ -19,17 +19,3 @@ export function resolveScriptPath(...segments: string[]): string {
     : process.resourcesPath                                 // Resources/ in production
   return path.join(base, 'scripts', ...segments)
 }
-
-/**
- * Return the platform-correct Python executable path inside a venv directory.
- *
- * This is the **single source of truth** for mapping `venvPath → python binary`.
- * All code that needs to resolve a venv python must call this function instead of
- * computing the path inline.
- */
-export function resolveVenvPython(venvPath: string): string {
-  if (process.platform === 'win32') {
-    return path.join(venvPath, 'Scripts', 'python.exe')
-  }
-  return path.join(venvPath, 'bin', 'python3')
-}

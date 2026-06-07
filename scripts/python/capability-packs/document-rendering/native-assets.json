@@ -1,6 +1,0 @@
-{
-  "schemaVersion": 1,
-  "required": true,
-  "hints": ["cairo", "pango", "fontconfig", "gobject"],
-  "resourcePath": "runtime/capability-packs/document-rendering/darwin-arm64"
-}

@@ -69,7 +69,7 @@ interface ChatActions {
   sendMessage: (input: string | RichInputSubmitPayload, options?: { source?: 'home' | 'chat' }) => Promise<void>
   retryLastAssistantMessage: () => Promise<void>
   cancelActiveStream: () => Promise<void>
-  approveToolCall: (approval: ChatToolApproval) => Promise<boolean>
+  approveToolCall: (approval: ChatToolApproval, options?: { remember?: boolean }) => Promise<boolean>
   rejectToolCall: (approval: ChatToolApproval, reason?: string) => Promise<boolean>
   setModel: (model: string) => Promise<boolean>
   setPipelineMode: (mode: ChatPipelineMode) => void
@@ -77,6 +77,13 @@ interface ChatActions {
   setInputDraft: (text: string) => void
   applyChatStreamEvent: (event: ChatStreamEvent) => void
   subscribeChatStream: (handler?: (event: ChatStreamEvent) => void) => () => void
+}
+
+export type PendingChatToolApproval = {
+  approval: ChatToolApproval
+  inputPreview?: string
+  messageId: string
+  toolCallId: string
 }
 
 function mergeMessage(list: ChatMessage[], message: ChatMessage): ChatMessage[] {
@@ -898,12 +905,13 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       await get().sendMessage(retryPayload, { source: 'chat' })
     },
 
-    approveToolCall: async (approval) => {
+    approveToolCall: async (approval, options) => {
       const streamId = get().activeStream?.streamId
       const api = window.workbench
       if (!streamId || !api) return false
       const result = await api.approveChatToolCall({
         approvalId: approval.approvalId,
+        remember: options?.remember === true,
         streamId,
         toolCallId: approval.toolCallId,
       })
@@ -1049,6 +1057,26 @@ export const selectCurrentChatMessages = (s: ChatState & ChatActions) =>
   s.currentSessionId ? (s.messagesBySession[s.currentSessionId] ?? EMPTY_MESSAGES) : EMPTY_MESSAGES
 export const selectCurrentChatMessageIds = (s: ChatState & ChatActions) =>
   s.currentSessionId ? getMessageIds(s.messagesBySession[s.currentSessionId] ?? EMPTY_MESSAGES) : EMPTY_MESSAGE_IDS
+export const selectCurrentPendingChatToolApproval = (s: ChatState & ChatActions): PendingChatToolApproval | null => {
+  const active = s.activeStream
+  if (!active || active.sessionId !== s.currentSessionId) return null
+
+  const message = getMessageById(s.messagesBySession[active.sessionId] ?? EMPTY_MESSAGES, active.messageId)
+  if (!message || message.status !== 'streaming') return null
+
+  for (let partIndex = message.parts.length - 1; partIndex >= 0; partIndex -= 1) {
+    const part = message.parts[partIndex]
+    if (part.type === 'tool' && part.approval?.status === 'pending') {
+      return {
+        approval: part.approval,
+        inputPreview: part.input,
+        messageId: message.id,
+        toolCallId: part.toolCallId,
+      }
+    }
+  }
+  return null
+}
 export const selectCurrentMessagesUpdatedAt = (s: ChatState & ChatActions) => {
   if (!s.currentSessionId) return 0
   const messages = s.messagesBySession[s.currentSessionId] ?? EMPTY_MESSAGES

@@ -1,6 +1,0 @@
-{
-  "schemaVersion": 1,
-  "required": true,
-  "hints": ["ffmpeg"],
-  "resourcePath": "runtime/capability-packs/media-processing/darwin-arm64"
-}
