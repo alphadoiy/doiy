@@ -1,4 +1,5 @@
 import type { AgentTool } from '@earendil-works/pi-agent-core'
+import { createFileEditTool, createFileWriteTool } from './fileTools'
 import { createGlobTool } from './globTool'
 import { createKnowledgeCreateTool } from './knowledgeCreateTool'
 import { createKnowledgeSearchTool } from './knowledgeSearchTool'
@@ -148,6 +149,30 @@ export const doiyToolManifests: DoiyToolManifest[] = [
     name: 'knowledge_create',
     riskLevel: 'review',
     title: '创建知识库文档',
+  }),
+  createToolManifest({
+    category: 'write',
+    create: (context) => maybeTool(writeEnabled(context, 'file_write'), () => createFileWriteTool(context.roots)),
+    description: 'Create or overwrite a UTF-8 file inside approved workspace roots.',
+    display: { defaultExpanded: true, title: '写入文件', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'file_write',
+    riskLevel: 'review',
+    title: '写入文件',
+  }),
+  createToolManifest({
+    category: 'write',
+    create: (context) => maybeTool(writeEnabled(context, 'file_edit'), () => createFileEditTool(context.roots)),
+    description: 'Edit a UTF-8 file using exact text replacements.',
+    display: { defaultExpanded: true, title: '编辑文件', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'file_edit',
+    riskLevel: 'review',
+    title: '编辑文件',
   }),
   createToolManifest({
     category: 'run',

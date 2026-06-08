@@ -115,6 +115,28 @@ function runMigrations(database: Database.Database): void {
   if (userVersion < 15) {
     migrateToV15(database)
   }
+
+  if (userVersion < 16) {
+    migrateToV16(database)
+  }
+}
+
+function migrateToV16(database: Database.Database): void {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS chat_agent_messages (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      message_json TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
+    );
+
+    CREATE INDEX IF NOT EXISTS idx_chat_agent_messages_session_created
+      ON chat_agent_messages(session_id, created_at ASC);
+  `)
+
+  database.pragma('user_version = 16')
 }
 
 function migrateToV15(database: Database.Database): void {

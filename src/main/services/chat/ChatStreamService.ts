@@ -1,11 +1,6 @@
 import type { App } from 'electron'
 import { randomUUID } from 'node:crypto'
-import path from 'node:path'
-import { AgentHarness, InMemorySessionRepo } from '@earendil-works/pi-agent-core'
-import { NodeExecutionEnv } from '@earendil-works/pi-agent-core/node'
 import type {
-  AgentCitation,
-  ArtifactRef,
   ChatMessage,
   ChatMessagePart,
   ChatMessageToolPart,
@@ -14,27 +9,21 @@ import type {
   ChatStreamEvent,
   ChatStreamEventKind,
   ChatStreamEventPayloadMap,
-  ChatToolApproval,
   PiAgentStreamEvent,
-  PiToolApprovalRequest,
   StartChatStreamInput,
 } from '@/shared/ipc'
 import { stringifyPreview } from '@/shared/textPreview'
-import { resolveModelConfig } from '../agent/PiModelResolver'
 import { startAgentJob } from '../agent/AgentJobStarter'
 import { isAgentEvent } from '../agent/agentHarnessEvents'
-import { DEFAULT_DOIY_APPROVAL_RUNTIME_POLICY, evaluateToolApproval, getToolApprovalSessionCacheKey } from '../agent/toolApprovalPolicy'
-import { buildAgentTools, buildWikiTools, createDefaultToolRegistry } from '../agent/tools'
+import { DEFAULT_DOIY_APPROVAL_RUNTIME_POLICY } from '../agent/toolApprovalPolicy'
+import { createDefaultToolRegistry } from '../agent/tools'
 import { loadChatModelSettings } from '../preferences/PreferenceService'
-import { loadAgentWorkspaceSettings } from '../preferences/PreferenceService'
-import { getHybridSearchService } from '../retrieval'
 import { ChatMessageService } from './ChatMessageService'
 import { ChatSessionService, DEFAULT_CHAT_SESSION_TITLE } from './ChatSessionService'
 import { getLogger } from '../logging/LoggerService'
-import type { ChatModelMessage } from './pipelines'
 import type { DoiyActivatedSkillContext } from '../agent/types'
-import { buildAvailableSkillsPrompt, buildSkillContextPrompt, expandSkillCommand } from '../skills'
-import { appendWikiLog, listWikiPages, readWikiPage } from '../wiki'
+import { buildSkillContextPrompt, expandSkillCommand } from '../skills'
+import { appendWikiLog } from '../wiki'
 import { classifyChatStreamError } from './streamErrorPolicy'
 import { ChatDebugLogService } from './ChatDebugLogService'
 import {
@@ -42,150 +31,33 @@ import {
   createUserMessageParts,
   deriveSessionTitleFromQuestion,
   hasTextPart,
-  isFirstConversationTurn,
-  pickLatestUserQuestion,
   selectedSkillsToActivated,
   summarizePartsForLog,
-  toLoggableModelMessages,
-  toModelMessage,
-  toPiSeedMessages,
 } from './chatMessageRuntimeAdapters'
 import {
-  extractArtifactsFromToolResult,
-  formatPiValue,
-  isRecord,
   readPiAssistantError,
-  readPiAssistantText,
-  readPiToolOutput,
   shellFailureAfterToolCall,
-  toChatToolApproval,
   toCitationPart,
-  toolCallStartBlockReason,
   toPiAgentStreamEvent,
 } from './chatPiRuntimeAdapters'
 import {
   failIncompleteToolParts,
   isIncompleteToolPart,
-  lastNonEmptyMessagePart,
-  shouldSuppressBoundaryTextDelta,
 } from './chatStreamIntegrityPolicy'
 import { buildToolCallDisplay } from './chatToolDisplay'
+import { ChatAgentRuntime } from './ChatAgentRuntime'
+import { ChatApprovalCoordinator } from './ChatApprovalCoordinator'
+import { ChatStreamPresenter } from './ChatStreamPresenter'
+import type { ActiveChatStream, EmitChatStreamEvent } from './ChatStreamTypes'
 
-export type EmitChatStreamEvent = (event: ChatStreamEvent) => void
-
-const MAX_CONTEXT_MESSAGES = 24
-const MAX_WIKI_INDEX_CHARS = 3000
-
-type ActiveChatStream = {
-  streamId: string
-  sessionId: string
-  messageId: string
-  userMessageId: string
-  runId: string
-  mode: ChatPipelineMode
-  model: string
-  controller: AbortController
-  seq: number
-  cancelled: boolean
-  paused?: boolean
-  clientViewId?: string
-  activeToolNames: Set<string>
-  approvedToolApprovalKeys: Set<string>
-  blockedToolCallReasons: Map<string, string>
-  streamAbortError?: { code: string; message: string }
-  pendingApproval?: PendingChatApproval
-  debugLogPath?: string
-}
-
-type PendingChatApproval = {
-  approval: ChatToolApproval
-  resolve: (decision: { approved: boolean; remember?: boolean; reason?: string }) => void
-}
-
-type ChatHarnessSession = {
-  configKey: string
-  harness: AgentHarness
-  toolNames: string[]
-}
-
-const ARTIFACT_REQUEST_RE = /\b(pdf|html|htm|png|jpe?g|webp|xlsx|xls|csv|pptx?)\b|产物|导出|生成文件|生成.*文件|生成.*报告|生成.*攻略/i
-
-function upsertToolPart(
-  parts: ChatMessagePart[],
-  nextPart: ChatMessageToolPart,
-): ChatMessagePart[] {
-  const next = [...parts]
-  const targetIndex = next.findIndex(
-    (part): part is ChatMessageToolPart =>
-      part.type === 'tool' && part.toolCallId === nextPart.toolCallId,
-  )
-  if (targetIndex >= 0) {
-    const existing = next[targetIndex] as ChatMessageToolPart
-    next[targetIndex] = {
-      ...existing,
-      ...nextPart,
-      input: nextPart.input ?? existing.input,
-      output: nextPart.output ?? existing.output,
-      display: nextPart.display ?? existing.display,
-    }
-    return next
+function shouldPersistAgentMessage(active: ActiveChatStream, message: unknown): boolean {
+  if (active.cancelled || active.controller.signal.aborted) return false
+  if (!message || typeof message !== 'object') return true
+  const record = message as { role?: unknown; stopReason?: unknown }
+  if (record.role === 'assistant' && (record.stopReason === 'aborted' || record.stopReason === 'error')) {
+    return false
   }
-  next.push(nextPart)
-  return next
-}
-
-function appendArtifactParts(parts: ChatMessagePart[], artifacts: ArtifactRef[]): ChatMessagePart[] {
-  if (artifacts.length === 0) return parts
-  const existingPaths = new Set(
-    parts
-      .filter((part): part is Extract<ChatMessagePart, { type: 'artifact' }> => part.type === 'artifact')
-      .map((part) => part.artifact.path),
-  )
-  const next = [...parts]
-  for (const artifact of artifacts) {
-    if (existingPaths.has(artifact.path)) continue
-    existingPaths.add(artifact.path)
-    next.push({ type: 'artifact', artifact })
-  }
-  return next
-}
-
-function allowedWriteToolsForRequest(message: string, selectedSkillCount: number): string[] {
-  const isArtifactRequest = selectedSkillCount > 0 && ARTIFACT_REQUEST_RE.test(message)
-  return [
-    ...(isArtifactRequest ? [] : ['note_write']),
-    'skill_create',
-    'skill_update',
-    'skill_toggle',
-    'skill_import_zip',
-    'skill_install_from_url',
-    'shell',
-    'resource_download',
-  ]
-}
-
-function flattenWorkspaceRoots(baseCwd: string, additionalWorkingDirectories: string[]): string[] {
-  return [baseCwd, ...additionalWorkingDirectories]
-    .map((item) => path.resolve(item))
-    .filter((item, index, arr) => arr.indexOf(item) === index)
-}
-
-function loadWikiIndexContext(): string | null {
-  try {
-    const indexPage = readWikiPage('index')
-    if (indexPage?.content.trim()) {
-      return indexPage.content.length > MAX_WIKI_INDEX_CHARS
-        ? `${indexPage.content.slice(0, MAX_WIKI_INDEX_CHARS)}…`
-        : indexPage.content
-    }
-
-    const pages = listWikiPages().filter((page) => page.slug !== 'index')
-    if (pages.length === 0) return null
-
-    return pages.map((page) => `- [[${page.slug}]] — ${page.title}`).join('\n')
-  } catch {
-    return null
-  }
+  return true
 }
 
 export class ChatStreamService {
@@ -194,11 +66,26 @@ export class ChatStreamService {
   private readonly debugLogService = new ChatDebugLogService()
   private readonly activeStreams = new Map<string, ActiveChatStream>()
   private readonly logger = getLogger('chat.stream')
+  private readonly runtime: ChatAgentRuntime
+  private readonly presenter: ChatStreamPresenter
+  private readonly approvalCoordinator: ChatApprovalCoordinator
 
   constructor(
     private readonly app: App,
     private readonly emitEvent: EmitChatStreamEvent,
-  ) {}
+  ) {
+    this.runtime = new ChatAgentRuntime(app, this.debugLogService)
+    this.presenter = new ChatStreamPresenter(
+      this.messageService,
+      this.debugLogService,
+      (active, event) => this.emitPiEvent(active, event),
+    )
+    this.approvalCoordinator = new ChatApprovalCoordinator(
+      this.presenter,
+      this.debugLogService,
+      (active, event) => this.emitPiEvent(active, event),
+    )
+  }
 
   private emit<K extends ChatStreamEventKind>(
     active: ActiveChatStream,
@@ -233,141 +120,6 @@ export class ChatStreamService {
     this.emit(active, 'chat.pi.event', 'update', { event })
   }
 
-  private emitSyntheticTextUpdate(active: ActiveChatStream, text: string, partType: 'text' | 'thinking' = 'text'): void {
-    const event: PiAgentStreamEvent = {
-      type: 'message_update',
-      message: {
-        role: 'assistant',
-        content: [{ type: partType, text }],
-        timestamp: Date.now(),
-      },
-      assistantMessageEvent: {
-        type: partType === 'thinking' ? 'thinking_delta' : 'text_delta',
-        delta: text,
-      },
-    }
-    this.emitPiEvent(active, event)
-  }
-
-  private handlePiEvent(active: ActiveChatStream, event: PiAgentStreamEvent): void {
-    if (event.type === 'message_update') {
-      const streamEvent = isRecord(event.assistantMessageEvent) ? event.assistantMessageEvent : null
-      if (!streamEvent) return
-      const type = streamEvent.type
-      if (type === 'text_delta' || type === 'thinking_delta') {
-        const delta = typeof streamEvent.delta === 'string' ? streamEvent.delta : ''
-        if (!delta) return
-        const partType = type === 'thinking_delta' ? 'thinking' : 'text'
-        const beforeMessage = this.messageService.getMessage(active.messageId)
-        if (beforeMessage && shouldSuppressBoundaryTextDelta(beforeMessage.parts, delta, partType)) {
-          this.debugLogService.append(active.debugLogPath, {
-            type: 'message.delta.suppressed',
-            timestamp: Date.now(),
-            streamId: active.streamId,
-            sessionId: active.sessionId,
-            messageId: active.messageId,
-            data: {
-              partType,
-              delta,
-              reason: 'transient-boundary-text',
-              previousPartType: lastNonEmptyMessagePart(beforeMessage.parts)?.type,
-            },
-          })
-          return
-        }
-        this.messageService.appendTextDelta(active.messageId, delta, partType)
-        const currentMessage = this.messageService.getMessage(active.messageId)
-        this.debugLogService.append(active.debugLogPath, {
-          type: 'message.delta.appended',
-          timestamp: Date.now(),
-          streamId: active.streamId,
-          sessionId: active.sessionId,
-          messageId: active.messageId,
-          data: {
-            partType,
-            delta,
-            partCount: currentMessage?.parts.length ?? 0,
-          },
-        })
-      }
-      return
-    }
-
-    if (event.type === 'message_end' && event.message.role === 'assistant') {
-      const message = this.messageService.getMessage(active.messageId)
-      const hasText = Boolean(message?.parts.some((part) => (part.type === 'text' || part.type === 'thinking') && part.text.trim()))
-      const text = readPiAssistantText(event.message)
-      if (!hasText && text.trim()) {
-        this.messageService.appendTextDelta(active.messageId, text, 'text')
-      }
-      return
-    }
-
-    if (event.type === 'tool_execution_start') {
-      const blockReason = toolCallStartBlockReason(event.toolName, active.activeToolNames)
-      this.applyToolPart(active, {
-        type: 'tool',
-        input: formatPiValue(event.args),
-        output: blockReason,
-        status: blockReason ? 'error' : 'running',
-        toolCallId: event.toolCallId,
-        toolName: event.toolName,
-      })
-      if (blockReason) {
-        active.blockedToolCallReasons.set(event.toolCallId, blockReason)
-        active.streamAbortError = {
-          code: 'INVALID_TOOL_CALL',
-          message: blockReason,
-        }
-        this.debugLogService.append(active.debugLogPath, {
-          type: 'tool.start.blocked',
-          timestamp: Date.now(),
-          streamId: active.streamId,
-          sessionId: active.sessionId,
-          messageId: active.messageId,
-          data: {
-            runId: active.runId,
-            toolCallId: event.toolCallId,
-            toolName: event.toolName,
-            reason: blockReason,
-            activeToolNames: [...active.activeToolNames],
-          },
-        })
-        active.controller.abort('invalid_tool_call')
-      }
-      return
-    }
-
-    if (event.type === 'tool_execution_update') {
-      this.applyToolPart(active, {
-        type: 'tool',
-        input: formatPiValue(event.args),
-        output: readPiToolOutput(event.partialResult),
-        status: 'running',
-        toolCallId: event.toolCallId,
-        toolName: event.toolName,
-      })
-      return
-    }
-
-    if (event.type === 'tool_execution_end') {
-      const blockReason = active.blockedToolCallReasons.get(event.toolCallId)
-      if (blockReason) {
-        active.blockedToolCallReasons.delete(event.toolCallId)
-      }
-      this.applyToolPart(active, {
-        type: 'tool',
-        output: blockReason ?? readPiToolOutput(event.result),
-        status: event.isError ? 'error' : 'done',
-        toolCallId: event.toolCallId,
-        toolName: event.toolName,
-      })
-      if (!event.isError) {
-        this.appendArtifacts(active, extractArtifactsFromToolResult(event.result))
-      }
-    }
-  }
-
   private ensureSession(sessionId?: string): ChatSession {
     if (!sessionId) {
       return this.sessionService.createSession()
@@ -379,116 +131,6 @@ export class ChatStreamService {
     return this.sessionService.createSession()
   }
 
-  private applyToolPart(
-    active: ActiveChatStream,
-    toolPart: ChatMessageToolPart,
-  ): void {
-    const message = this.messageService.getMessage(active.messageId)
-    if (!message) return
-    const existing = message.parts.find(
-      (part): part is ChatMessageToolPart =>
-        part.type === 'tool' && part.toolCallId === toolPart.toolCallId,
-    )
-    const mergedToolPart: ChatMessageToolPart = {
-      ...existing,
-      ...toolPart,
-      input: toolPart.input ?? existing?.input,
-      output: toolPart.output ?? existing?.output,
-      approval: toolPart.approval ?? existing?.approval,
-    }
-    mergedToolPart.display = buildToolCallDisplay(mergedToolPart)
-
-    const nextParts = upsertToolPart(message.parts, mergedToolPart)
-    this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
-    this.debugLogService.append(active.debugLogPath, {
-      type: 'message.tool_part.upserted',
-      timestamp: Date.now(),
-      streamId: active.streamId,
-      sessionId: active.sessionId,
-      messageId: active.messageId,
-      data: {
-        runId: active.runId,
-        toolCallId: mergedToolPart.toolCallId,
-        toolName: mergedToolPart.toolName,
-        status: mergedToolPart.status,
-        hasInput: Boolean(mergedToolPart.input),
-        hasOutput: Boolean(mergedToolPart.output),
-        approvalStatus: mergedToolPart.approval?.status,
-        partCountBefore: message.parts.length,
-        partCountAfter: nextParts.length,
-      },
-    })
-  }
-
-  private appendArtifacts(active: ActiveChatStream, artifacts: ArtifactRef[] | undefined): void {
-    if (!artifacts?.length) return
-    const message = this.messageService.getMessage(active.messageId)
-    if (!message) return
-    const nextParts = appendArtifactParts(message.parts, artifacts)
-    if (nextParts === message.parts) return
-    this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
-    this.debugLogService.append(active.debugLogPath, {
-      type: 'message.artifacts.appended',
-      timestamp: Date.now(),
-      streamId: active.streamId,
-      sessionId: active.sessionId,
-      messageId: active.messageId,
-      data: {
-        artifacts,
-        partCountBefore: message.parts.length,
-        partCountAfter: nextParts.length,
-        parts: nextParts,
-      },
-    })
-  }
-
-  private pauseForToolApproval(
-    active: ActiveChatStream,
-    request: PiToolApprovalRequest,
-  ): Promise<{ approved: boolean; remember?: boolean; reason?: string }> {
-    if (active.pendingApproval) {
-      throw new Error('AGENT_APPROVAL_CONFLICT: Another tool approval is already pending.')
-    }
-
-    return new Promise((resolve) => {
-      const approval = toChatToolApproval(request)
-      const inputPreview = stringifyPreview(request.args)
-      this.applyToolPart(active, {
-        type: 'tool',
-        approval,
-        input: inputPreview,
-        status: 'running',
-        toolCallId: request.toolCallId,
-        toolName: request.toolName,
-      })
-      this.emitPiEvent(active, {
-        type: 'tool_approval_required',
-        approval,
-        inputPreview,
-      })
-      this.debugLogService.append(active.debugLogPath, {
-        type: 'tool.approval.requested',
-        timestamp: Date.now(),
-        streamId: active.streamId,
-        sessionId: active.sessionId,
-        messageId: active.messageId,
-        data: {
-          runId: active.runId,
-          approvalId: request.approvalId,
-          toolCallId: request.toolCallId,
-          toolName: request.toolName,
-          riskLevel: request.riskLevel,
-          reason: request.reason,
-        },
-      })
-      active.paused = true
-      active.pendingApproval = {
-        approval,
-        resolve,
-      }
-    })
-  }
-
   respondToolApproval(input: {
     streamId: string
     approvalId: string
@@ -497,80 +139,23 @@ export class ChatStreamService {
     remember?: boolean
     reason?: string
   }): boolean {
-    const active = this.activeStreams.get(input.streamId)
-    if (!active?.pendingApproval) return false
-    const pending = active.pendingApproval
-    if (
-      pending.approval.approvalId !== input.approvalId
-      || pending.approval.toolCallId !== input.toolCallId
-    ) {
-      return false
-    }
-
-    const approval: ChatToolApproval = {
-      ...pending.approval,
-      status: input.approved ? 'approved' : 'rejected',
-    }
-    this.applyToolPart(active, {
-      type: 'tool',
-      approval,
-      output: input.approved ? undefined : (input.reason?.trim() || '已拒绝执行工具。'),
-      status: input.approved ? 'running' : 'done',
-      toolCallId: pending.approval.toolCallId,
-      toolName: pending.approval.toolName,
-    })
-    active.pendingApproval = undefined
-    active.paused = false
-    this.debugLogService.append(active.debugLogPath, {
-      type: 'tool.approval.decided',
-      timestamp: Date.now(),
-      streamId: active.streamId,
-      sessionId: active.sessionId,
-      messageId: active.messageId,
-      data: {
-        runId: active.runId,
-        approvalId: input.approvalId,
-        toolCallId: input.toolCallId,
-        approved: input.approved,
-        remember: input.approved && input.remember === true,
-        hasReason: Boolean(input.reason?.trim()),
-      },
-    })
-    pending.resolve({
-      approved: input.approved,
-      remember: input.approved && input.remember === true,
-      reason: input.reason,
-    })
-    return true
-  }
-
-  private buildContextMessages(sessionId: string, excludeMessageIds = new Set<string>()): ChatModelMessage[] {
-    const persistedMessages = this.messageService.listMessages(sessionId)
-    const modelMessages = persistedMessages
-      .filter((message) => !excludeMessageIds.has(message.id))
-      .map(toModelMessage)
-      .filter((message): message is ChatModelMessage => message !== null)
-
-    const systemMessages = modelMessages.filter((message) => message.role === 'system')
-    const conversationMessages = modelMessages.filter((message) => message.role !== 'system')
-    const trimmedConversation = conversationMessages.slice(-MAX_CONTEXT_MESSAGES)
-
-    return [...systemMessages, ...trimmedConversation]
+    return this.approvalCoordinator.respondToolApproval(this.activeStreams, input)
   }
 
   private maybeUpdateFirstTurnTitle(
     active: ActiveChatStream,
     sessionId: string,
-    contextMessages: ChatModelMessage[],
+    question: string,
   ): void {
-    if (!isFirstConversationTurn(contextMessages)) return
-
     const currentSession = this.sessionService.getSession(sessionId)
     if (!currentSession || currentSession.titleSource !== 'auto') return
     if (currentSession.title.trim() !== DEFAULT_CHAT_SESSION_TITLE) return
-
-    const question = pickLatestUserQuestion(contextMessages)
     if (!question) return
+
+    const userMessages = this.messageService
+      .listMessages(sessionId)
+      .filter((message) => message.role === 'user' && message.status === 'done')
+    if (userMessages.length !== 1) return
 
     const updatedSession = this.sessionService.updateAutoTitle(sessionId, deriveSessionTitleFromQuestion(question))
     if (!updatedSession || active.cancelled) return
@@ -635,123 +220,6 @@ export class ChatStreamService {
     }
   }
 
-  private async buildPromptInput(input: {
-    mode: ChatPipelineMode
-    question: string
-    contextDocumentIds?: string[]
-  }): Promise<{ prompt: string; citations: AgentCitation[] }> {
-    if (input.mode === 'default' || input.mode === 'wiki') {
-      return { prompt: input.question, citations: [] }
-    }
-
-    const retrievalResult = await getHybridSearchService().search({
-      question: input.question,
-      mode: 'global',
-      contextDocumentIds: input.contextDocumentIds,
-      topK: 5,
-    })
-    const citations = retrievalResult.citations.map((citation) => ({
-      chunkId: citation.chunkId,
-      documentId: citation.documentId,
-      documentName: citation.documentName,
-      startOffset: citation.startOffset,
-      endOffset: citation.endOffset,
-      offsetScope: citation.offsetScope,
-      page: citation.page,
-      paragraph: citation.paragraph,
-      quote: citation.quote,
-    })) satisfies AgentCitation[]
-    const knowledgeContext = retrievalResult.chunks
-      .slice(0, 5)
-      .map((chunk, index) => `[${index + 1}] ${chunk.documentName}${chunk.page ? ` 第${chunk.page}页` : chunk.paragraph ? ` 第${chunk.paragraph}段` : ''}\n${chunk.content}`)
-      .join('\n\n')
-    return {
-      citations,
-      prompt: `问题：${input.question}\n\n可用引用：\n${knowledgeContext}`,
-    }
-  }
-
-  private async createChatHarness(input: {
-    allowedWriteTools: string[]
-    contextMessages: ChatModelMessage[]
-    mode: ChatPipelineMode
-    modelId: string
-    sessionId: string
-    systemPromptAppend?: string
-    thinkingEnabled?: boolean
-  }): Promise<ChatHarnessSession> {
-    const { model, apiKey } = resolveModelConfig(this.app, input.modelId)
-    const workspace = loadAgentWorkspaceSettings(this.app)
-    const roots = flattenWorkspaceRoots(process.cwd(), workspace.additionalWorkingDirectories)
-    const searchService = getHybridSearchService()
-    const tools = input.mode === 'wiki'
-      ? buildWikiTools({ allowWrite: false })
-      : buildAgentTools(roots, {
-          allowedWriteTools: input.allowedWriteTools,
-          enableWriteTools: true,
-          getSearchService: () => searchService,
-        })
-    const toolNames = tools.map((tool) => tool.name)
-    const baseSystemPrompt = input.mode === 'wiki'
-      ? (() => {
-          const parts = [
-            '你是 Doiy Wiki 助手。',
-            '你只能基于现有 Wiki 页面回答，不要把回答建立在知识库检索上。',
-            '回答应结构化、简洁、中文输出。',
-            '可以使用 wiki_list、wiki_read 查看已有页面。',
-          ]
-          const wikiIndexContext = loadWikiIndexContext()
-          if (wikiIndexContext) {
-            parts.push('', '## 当前 Wiki 索引', wikiIndexContext)
-          }
-          return parts.join('\n')
-        })()
-      : [
-          '你是 Doiy Agent。若知识库引用存在，必须优先基于引用内容回答。',
-          input.mode === 'knowledge'
-            ? '当前处于知识库模式：必须优先使用本轮提供的引用上下文，也可以用 knowledge_search 追加检索。'
-            : '回答中不要编造未命中的事实；依据不足时明确说明未找到足够依据。',
-          `你有以下工具可用：${toolNames.join('、')}。根据任务需要合理使用工具。`,
-          '你可以使用写入工具来创建笔记、文档或执行命令，但请谨慎操作，执行前确认用户意图。',
-          'Skill 链路规则：Skill 是本地文件夹。若用户点名或任务明显匹配某个 Skill，必须先调用 skill_use 加载该 Skill；如果当前 prompt 已包含 <doiy_skills> 或 <skill> 块，则说明 Skill 已加载，直接依据其中的 SKILL.md 使用 read/glob/rg/shell 等工具继续。不要只口头提到 Skill，也不要绕过已加载的 Skill 指令直接执行 shell。',
-          '生成 PDF、HTML、图片、表格或其他文件产物时，必须在 .doiy/runtime/artifacts/skills 下创建真实文件；不要把最终产物放在工作区根目录，也不要用 note_write 或 knowledge_create 保存中间 HTML、临时文件或最终产物。note_write 只用于用户明确要求创建/更新笔记。',
-          '运行 Skill 脚本时使用 shell；需要隔离执行、安装依赖或使用容器预置能力时，必须设置 envProfile="sandbox"，它会在受控运行容器中执行，不要把依赖安装到宿主系统。若缺少 Python 包，用 shell envProfile="sandbox" 执行 python -m pip install ... 安装到容器后重试；若缺少其他语言包，用对应包管理器安装到容器或工作区。若缺少原生库，更新并重建 sandbox 镜像，不要安装到宿主系统。命令报错时根据 stderr/stdout 调整路径、参数或依赖安装步骤继续推进。',
-          'shell 命令可能 30 秒软超时并返回 processId；这表示进程仍在运行。先用 shell action="observe" 查看 stdout/stderr 和完成状态，再决定继续等待、终止或调整命令，避免重复启动同一长任务。若 shell 结果 ok=false、failed=true 或 exitCode 非 0，必须把该步骤视为失败。',
-          '交付文件前必须用 shell/read 验证目标文件真实存在、大小合理，并确认工具返回 artifacts 中包含最终文件；如果 PDF 没生成，不要声称完成 PDF，只能说明已生成的替代产物和失败原因。',
-          '回答尽量简洁，中文输出。',
-          buildAvailableSkillsPrompt(),
-        ].join('\n')
-    const systemPrompt = input.systemPromptAppend?.trim()
-      ? `${baseSystemPrompt}\n\n${input.systemPromptAppend.trim()}`
-      : baseSystemPrompt
-    const configKey = JSON.stringify({
-      allowedWriteTools: input.allowedWriteTools,
-      mode: input.mode,
-      modelId: model.id,
-      roots,
-      systemPrompt,
-      thinkingEnabled: input.thinkingEnabled === true,
-      toolNames,
-    })
-    const repo = new InMemorySessionRepo()
-    const harnessSession = await repo.create({ id: input.sessionId })
-    for (const message of toPiSeedMessages(input.contextMessages, model)) {
-      await harnessSession.appendMessage(message)
-    }
-
-    const harness = new AgentHarness({
-      activeToolNames: toolNames,
-      env: new NodeExecutionEnv({ cwd: process.cwd() }),
-      getApiKeyAndHeaders: async () => (apiKey ? { apiKey } : undefined),
-      model,
-      session: harnessSession,
-      systemPrompt,
-      thinkingLevel: input.thinkingEnabled ? 'medium' : 'off',
-      tools,
-    })
-    return { configKey, harness, toolNames }
-  }
-
   async startStream(input: StartChatStreamInput): Promise<{
     streamId: string
     session: ChatSession
@@ -780,8 +248,6 @@ export class ChatStreamService {
       parts: createUserMessageParts(input, message, mode, wikiWriteback),
       status: 'done',
     })
-
-    const contextMessages = this.buildContextMessages(session.id, new Set([userMessage.id]))
 
     const assistantMessage = this.messageService.createMessage({
       sessionId: session.id,
@@ -834,7 +300,6 @@ export class ChatStreamService {
         assistantMessageId: assistantMessage.id,
         messageLength: message.length,
         inputDocumentNodeCount: input.inputDocument?.nodes.length ?? 0,
-        contextMessageCount: contextMessages.length,
         userParts: summarizePartsForLog(userMessage.parts),
         assistantParts: summarizePartsForLog(assistantMessage.parts),
       },
@@ -872,7 +337,7 @@ export class ChatStreamService {
       }, 'skill command expansion failed')
     }
 
-    void this.runModelStream(active, session.id, contextMessages, modelMessage, requestedModel, mode, wikiWriteback, {
+    void this.runModelStream(active, session.id, modelMessage, requestedModel, mode, wikiWriteback, {
       initialActivatedSkills,
       systemPromptAppend,
       thinkingEnabled: input.thinkingEnabled === true,
@@ -920,13 +385,7 @@ export class ChatStreamService {
     }
 
     this.activeStreams.delete(streamId)
-    if (active.pendingApproval) {
-      active.pendingApproval.resolve({
-        approved: false,
-        reason: '用户已取消本次请求。',
-      })
-      active.pendingApproval = undefined
-    }
+    this.approvalCoordinator.cancelPending(active, '用户已取消本次请求。')
     active.controller.abort('user_cancelled')
     this.debugLogService.append(active.debugLogPath, {
       type: 'stream.cancel.completed',
@@ -944,7 +403,6 @@ export class ChatStreamService {
   private async runModelStream(
     active: ActiveChatStream,
     sessionId: string,
-    contextMessages: ChatModelMessage[],
     question: string,
     requestedModel: string,
     mode: ChatPipelineMode,
@@ -965,8 +423,6 @@ export class ChatStreamService {
         wikiWriteback,
         skillPromptLength: options?.systemPromptAppend?.length ?? 0,
         thinkingEnabled: options?.thinkingEnabled === true,
-        messageCount: contextMessages.length,
-        messages: toLoggableModelMessages(contextMessages),
       }, 'model request')
       this.debugLogService.append(active.debugLogPath, {
         type: 'model.request',
@@ -980,16 +436,15 @@ export class ChatStreamService {
           wikiWriteback,
           thinkingEnabled: options?.thinkingEnabled === true,
           skillPromptLength: options?.systemPromptAppend?.length ?? 0,
-          contextMessages: toLoggableModelMessages(contextMessages),
           initialActivatedSkills: options?.initialActivatedSkills,
         },
       })
-      const promptInput = await this.buildPromptInput({
+      const promptInput = await this.runtime.buildPromptInput({
         contextDocumentIds: undefined,
         mode,
         question,
       })
-      const allowedWriteTools = allowedWriteToolsForRequest(question, options?.initialActivatedSkills?.length ?? 0)
+      const allowedWriteTools = this.runtime.allowedWriteToolsForRequest(question)
       const runId = active.runId
       this.debugLogService.append(active.debugLogPath, {
         type: 'prompt.built',
@@ -1007,9 +462,8 @@ export class ChatStreamService {
           allowedWriteTools,
         },
       })
-      const harnessSession = await this.createChatHarness({
+      const harnessSession = await this.runtime.resolveSession({
         allowedWriteTools,
-        contextMessages,
         modelId,
         mode,
         sessionId,
@@ -1026,12 +480,13 @@ export class ChatStreamService {
         data: {
           runId,
           harness: true,
-          reused: false,
+          reused: harnessSession.reused,
           mode,
           model: modelId,
           allowedWriteTools,
           activeToolNames: harnessSession.toolNames,
           configKey: harnessSession.configKey,
+          historyMessageCount: harnessSession.historyMessageCount,
         },
       })
       const { harness } = harnessSession
@@ -1055,64 +510,51 @@ export class ChatStreamService {
             argsPreview: stringifyPreview(event.input, 2000),
           },
         })
-        if (!manifest) return undefined
-        const approvalDecision = evaluateToolApproval(manifest, event.input, active.approvedToolApprovalKeys)
-        if (approvalDecision.action === 'allow') {
-          if (manifest.humanIntervention !== 'never') {
-            this.debugLogService.append(active.debugLogPath, {
-              type: 'tool.approval.auto_allowed',
-              timestamp: Date.now(),
-              streamId: active.streamId,
-              sessionId,
-              messageId: active.messageId,
-              data: {
-                runId,
-                toolCallId: event.toolCallId,
-                toolName: event.toolName,
-                reason: approvalDecision.reason,
-              },
-            })
+        if (active.lastAssistantStopReason === 'length') {
+          const reason = '模型在工具参数生成过程中触发 length 停止，已阻断本轮工具执行，避免执行半截参数。请重试，或换用工具调用更稳定的模型。'
+          active.streamAbortError = {
+            code: 'INCOMPLETE_TOOL_CALL',
+            message: reason,
           }
-          return undefined
+          this.debugLogService.append(active.debugLogPath, {
+            type: 'tool.before_call.blocked_length_stop',
+            timestamp: Date.now(),
+            streamId: active.streamId,
+            sessionId,
+            messageId: active.messageId,
+            data: {
+              runId,
+              toolCallId: event.toolCallId,
+              toolName: event.toolName,
+              stopReason: active.lastAssistantStopReason,
+              argsPreview: stringifyPreview(event.input, 2000),
+              reason,
+            },
+          })
+          active.controller.abort('length_stop_tool_call')
+          return {
+            block: true,
+            reason,
+          }
         }
-        const decision = await this.pauseForToolApproval(active, {
-          approvalId: `approval-${event.toolCallId}`,
+        if (!manifest) return undefined
+        return this.approvalCoordinator.reviewToolCall({
+          active,
           args: event.input,
-          kind: 'tool-call',
-          reason: approvalDecision.reason,
-          riskLevel: manifest.riskLevel,
+          manifest,
           toolCallId: event.toolCallId,
           toolName: event.toolName,
         })
-        if (decision.approved) {
-          const cacheKey = decision.remember ? getToolApprovalSessionCacheKey(manifest, event.input) : undefined
-          if (cacheKey) active.approvedToolApprovalKeys.add(cacheKey)
-          return undefined
-        }
-        this.debugLogService.append(active.debugLogPath, {
-          type: 'tool.before_call.blocked',
-          timestamp: Date.now(),
-          streamId: active.streamId,
-          sessionId,
-          messageId: active.messageId,
-          data: {
-            runId,
-            toolCallId: event.toolCallId,
-            toolName: event.toolName,
-            reason: decision.reason?.trim() || 'User rejected this tool call.',
-          },
-        })
-        return {
-          block: true,
-          reason: decision.reason?.trim() || 'User rejected this tool call.',
-        }
       })
       const unsubscribeToolResult = harness.on('tool_result', async (event) => {
         return shellFailureAfterToolCall(event.toolName, { content: event.content, details: event.details })
       })
       const unsubscribe = harness.subscribe((agentEvent) => {
-        if (active.cancelled) return
         if (!isAgentEvent(agentEvent)) return
+        if (agentEvent.type === 'message_end' && shouldPersistAgentMessage(active, agentEvent.message)) {
+          this.runtime.persistAgentMessage(active, agentEvent.message)
+        }
+        if (active.cancelled) return
         const event = toPiAgentStreamEvent(agentEvent)
         this.debugLogService.append(active.debugLogPath, {
           type: 'agent.pi_event.raw',
@@ -1122,7 +564,7 @@ export class ChatStreamService {
           messageId: active.messageId,
           data: event,
         })
-        this.handlePiEvent(active, event)
+        this.presenter.handlePiEvent(active, event)
         if (event.type === 'message_start' || event.type === 'message_end' || event.type === 'turn_end') {
           terminalModelError = readPiAssistantError(event.message) ?? terminalModelError
         } else if (event.type === 'agent_end') {
@@ -1165,6 +607,7 @@ export class ChatStreamService {
         unsubscribe()
         unsubscribeToolCall()
         unsubscribeToolResult()
+        this.runtime.releaseSession(sessionId)
       }
 
       if (active.cancelled) {
@@ -1222,7 +665,7 @@ export class ChatStreamService {
           part.type !== 'text' || part.text.trim(),
         )
         this.messageService.updateMessageParts(active.messageId, [...preservedParts, { type: 'text', text: visibleText }], 'streaming')
-        this.emitSyntheticTextUpdate(active, visibleText)
+        this.presenter.emitSyntheticTextUpdate(active, visibleText)
       }
 
       if (promptInput.citations.length > 0) {
@@ -1311,7 +754,7 @@ export class ChatStreamService {
         throw new Error('Assistant message not found after stream.')
       }
 
-      this.maybeUpdateFirstTurnTitle(active, sessionId, contextMessages)
+      this.maybeUpdateFirstTurnTitle(active, sessionId, question)
       this.sessionService.touchSession(sessionId)
       this.emit(active, 'chat.stream.completed', 'complete', {
         message: finalMessage,
@@ -1421,7 +864,7 @@ export class ChatStreamService {
           }, 'stream recovered from non-fatal error')
           if (currentMessage && !hasTextPart(currentMessage.parts) && disposition.message.trim()) {
             this.messageService.appendTextDelta(active.messageId, disposition.message, 'text')
-            this.emitSyntheticTextUpdate(active, disposition.message)
+            this.presenter.emitSyntheticTextUpdate(active, disposition.message)
           }
           const completedMessage = this.messageService.markDone(active.messageId)
           if (completedMessage) {

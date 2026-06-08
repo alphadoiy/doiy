@@ -41,6 +41,7 @@ export function buildWikiTools(options?: BuildWikiToolsOptions): AgentTool[] {
 }
 
 export { createReadTool } from './readTool'
+export { createFileEditTool, createFileWriteTool } from './fileTools'
 export { createGlobTool } from './globTool'
 export { createRgTool } from './rgTool'
 export { createWebFetchTool } from './webFetchTool'

@@ -56,7 +56,11 @@ export default function ChatInputBar({ onHeightChange }: ChatInputBarProps) {
   return (
     <div ref={rootRef} className="shrink-0 px-6 pb-5 pt-2">
       <div className="relative mx-auto flex w-full max-w-[800px] flex-col gap-2">
-        <ToolApprovalPanel pendingApproval={pendingApproval} />
+        <div className="pointer-events-none absolute inset-x-0 bottom-full z-30 mb-3">
+          <div className="pointer-events-auto">
+            <ToolApprovalPanel pendingApproval={pendingApproval} />
+          </div>
+        </div>
         <AgentInputComposer
           variant="chat"
           placeholder={placeholder}

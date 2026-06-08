@@ -1,19 +1,16 @@
 import path from 'node:path'
 import type { App } from 'electron'
-import type { AssistantMessage as PiAssistantMessage, Message, UserMessage as PiUserMessage } from '@earendil-works/pi-ai'
-import { type AfterToolCallResult, type AgentEvent, type AgentMessage, AgentHarness, InMemorySessionRepo } from '@earendil-works/pi-agent-core'
-import { NodeExecutionEnv } from '@earendil-works/pi-agent-core/node'
-import type { AgentStreamEventKind, AgentStreamEventPayloadMap, PiAgentMessageSnapshot, PiAgentStreamEvent, PiToolApprovalRequest } from '@/shared/ipc'
-import { asRecord, truncateText } from '@/shared/textPreview'
+import type { AgentStreamEventKind, AgentStreamEventPayloadMap, PiAgentStreamEvent, PiToolApprovalRequest } from '@/shared/ipc'
+import { truncateText } from '@/shared/textPreview'
 import { getDatabase } from '../database'
 import { getLogger } from '../logging/LoggerService'
 import { loadAgentWorkspaceSettings } from '../preferences/PreferenceService'
 import type { HybridSearchService } from '../retrieval/HybridSearchService'
-import { buildAvailableSkillsPrompt, expandSkillCommand } from '../skills'
-import { isAgentEvent } from './agentHarnessEvents'
+import { expandSkillCommand } from '../skills'
+import { DoiyAgentHarnessRunner } from './DoiyAgentHarnessRunner'
+import { buildDoiySystemPrompt } from './DoiyPromptBuilder'
 import { resolveModelConfig } from './PiModelResolver'
-import { evaluateToolApproval, getToolApprovalCacheKey } from './toolApprovalPolicy'
-import { buildAgentTools, createDefaultToolRegistry } from './tools'
+import { buildAgentTools, createDefaultToolRegistry, type DoiyToolManifest } from './tools'
 import type { AgentCitation, AgentQueryRequest, AgentQueryResult, DoiyActivatedSkillContext } from './types'
 
 const MAX_CITATIONS = 5
@@ -73,99 +70,6 @@ function flattenWorkspaceRoots(baseCwd: string, additionalWorkingDirectories: st
   return [baseCwd, ...additionalWorkingDirectories]
     .map((item) => path.resolve(item))
     .filter((item, index, arr) => arr.indexOf(item) === index)
-}
-
-function shellResultFailure(details: unknown): string | null {
-  const record = asRecord(details)
-  if (!record) return null
-  if (record.failed === true || record.ok === false) {
-    return typeof record.errorSummary === 'string' && record.errorSummary.trim()
-      ? record.errorSummary.trim()
-      : 'shell command failed'
-  }
-  const status = typeof record.status === 'string' ? record.status : ''
-  const exitCode = typeof record.exitCode === 'number' ? record.exitCode : null
-  if (status === 'failed' || status === 'terminated' || (exitCode !== null && exitCode !== 0)) {
-    const stderr = typeof record.stderr === 'string' ? record.stderr.trim() : ''
-    return [
-      status === 'failed' ? 'process failed to start or crashed' : null,
-      status === 'terminated' ? 'process terminated' : null,
-      exitCode !== null && exitCode !== 0 ? `exit code ${exitCode}` : null,
-      stderr ? stderr.split(/\r?\n/).slice(-4).join('\n') : null,
-    ].filter(Boolean).join('\n')
-  }
-  return null
-}
-
-function shellFailureAfterToolCall(toolName: string, result: unknown): AfterToolCallResult | undefined {
-  if (toolName !== 'shell') return undefined
-  const toolResult = asRecord(result)
-  const details = toolResult?.details
-  const errorSummary = shellResultFailure(details)
-  if (!errorSummary) return undefined
-  const detailsRecord = asRecord(details)
-  const patchedDetails = detailsRecord
-    ? { ...detailsRecord, ok: false, failed: true, errorSummary }
-    : { ok: false, failed: true, errorSummary }
-  return {
-    details: patchedDetails,
-    isError: true,
-    content: [{ type: 'text', text: JSON.stringify(patchedDetails) }],
-  }
-}
-
-function toPiMessageSnapshot(message: AgentMessage): PiAgentMessageSnapshot {
-  return message as unknown as PiAgentMessageSnapshot
-}
-
-function toPiMessageSnapshots(messages: AgentMessage[]): PiAgentMessageSnapshot[] {
-  return messages.map(toPiMessageSnapshot)
-}
-
-function toPiAgentStreamEvent(event: AgentEvent): PiAgentStreamEvent {
-  switch (event.type) {
-    case 'agent_start':
-      return { type: 'agent_start' }
-    case 'agent_end':
-      return { type: 'agent_end', messages: toPiMessageSnapshots(event.messages) }
-    case 'turn_start':
-      return { type: 'turn_start' }
-    case 'turn_end':
-      return { type: 'turn_end', message: toPiMessageSnapshot(event.message), toolResults: toPiMessageSnapshots(event.toolResults) }
-    case 'message_start':
-      return { type: 'message_start', message: toPiMessageSnapshot(event.message) }
-    case 'message_update':
-      return {
-        type: 'message_update',
-        assistantMessageEvent: event.assistantMessageEvent as unknown as { type: string; [key: string]: unknown },
-        message: toPiMessageSnapshot(event.message),
-      }
-    case 'message_end':
-      return { type: 'message_end', message: toPiMessageSnapshot(event.message) }
-    case 'tool_execution_start':
-      return {
-        type: 'tool_execution_start',
-        args: event.args,
-        toolCallId: event.toolCallId,
-        toolName: event.toolName,
-      }
-    case 'tool_execution_update':
-      return {
-        type: 'tool_execution_update',
-        args: event.args,
-        partialResult: event.partialResult,
-        toolCallId: event.toolCallId,
-        toolName: event.toolName,
-      }
-    case 'tool_execution_end':
-      return {
-        type: 'tool_execution_end',
-        isError: event.isError,
-        result: event.result,
-        toolCallId: event.toolCallId,
-        toolName: event.toolName,
-      }
-  }
 }
 
 export class AgentQueryEngine {
@@ -242,25 +146,16 @@ export class AgentQueryEngine {
         getSearchService: () => searchService,
       })
       const toolNames = agentTools.map((t) => t.name)
-      const hasWriteTools = toolNames.some((n) => n === 'note_write' || n === 'shell' || n === 'knowledge_create')
-      const baseSystemPrompt = options?.systemPrompt ?? [
-        '你是 Doiy Agent。若知识库引用存在，必须优先基于引用内容回答。',
-        '回答中不要编造未命中的事实；依据不足时明确说明未找到足够依据。',
-        `你有以下工具可用：${toolNames.join('、')}。根据任务需要合理使用工具。`,
-        hasWriteTools
-          ? '你可以使用写入工具来创建笔记、文档或执行命令，但请谨慎操作，执行前确认用户意图。'
-          : '当需要读取本地文件时，可以调用只读工具，但绝不能提出写操作。',
-        'Skill 链路规则：Skill 是本地文件夹。若用户点名或任务明显匹配某个 Skill，必须先调用 skill_use 加载该 Skill；如果当前 prompt 已包含 <doiy_skills> 或 <skill> 块，则说明 Skill 已加载，直接依据其中的 SKILL.md 使用 read/glob/rg/shell 等工具继续。不要只口头提到 Skill，也不要绕过已加载的 Skill 指令直接执行 shell。',
-        '生成 PDF、HTML、图片、表格或其他文件产物时，必须在 .doiy/runtime/artifacts/skills 下创建真实文件；不要把最终产物放在工作区根目录，也不要用 note_write 或 knowledge_create 保存中间 HTML、临时文件或最终产物。note_write 只用于用户明确要求创建/更新笔记。',
-        '运行 Skill 脚本时使用 shell；需要隔离执行、安装依赖或使用容器预置能力时，必须设置 envProfile="sandbox"，它会在受控运行容器中执行，不要把依赖安装到宿主系统。若缺少 Python 包，用 shell envProfile="sandbox" 执行 python -m pip install ... 安装到容器后重试；若缺少其他语言包，用对应包管理器安装到容器或工作区。若缺少原生库，更新并重建 sandbox 镜像，不要安装到宿主系统。命令报错时根据 stderr/stdout 调整路径、参数或依赖安装步骤继续推进。',
-        'shell 命令可能 30 秒软超时并返回 processId；这表示进程仍在运行。先用 shell action="observe" 查看 stdout/stderr 和完成状态，再决定继续等待、终止或调整命令，避免重复启动同一长任务。若 shell 结果 ok=false、failed=true 或 exitCode 非 0，必须把该步骤视为失败。',
-        '交付文件前必须用 shell/read 验证目标文件真实存在、大小合理，并确认工具返回 artifacts 中包含最终文件；如果 PDF 没生成，不要声称完成 PDF，只能说明已生成的替代产物和失败原因。',
-        '回答尽量简洁，中文输出。',
-        buildAvailableSkillsPrompt(),
-      ].join('\n')
-      const systemPrompt = options?.systemPromptAppend?.trim()
-        ? `${baseSystemPrompt}\n\n${options.systemPromptAppend.trim()}`
-        : baseSystemPrompt
+      const registry = createDefaultToolRegistry()
+      const activeManifests = toolNames
+        .map((name) => registry.get(name))
+        .filter((manifest): manifest is DoiyToolManifest => Boolean(manifest))
+      const systemPrompt = buildDoiySystemPrompt({
+        manifests: activeManifests,
+        profile: 'query',
+        systemPromptAppend: options?.systemPromptAppend,
+        systemPromptOverride: options?.systemPrompt,
+      })
 
       const modelMessages: ModelMessageInput[] = options?.modelMessages?.length
         ? options.modelMessages
@@ -303,164 +198,31 @@ export class AgentQueryEngine {
         }, 'skill command expansion failed')
       }
       const seedMessages = promptIndex >= 0 ? messages.filter((_, index) => index !== promptIndex) : messages
-      const piMessages: Message[] = []
-      let syntheticTimestamp = Date.now()
-      for (const message of seedMessages) {
-        if (message.role === 'system') continue
-        if (message.role === 'user') {
-          piMessages.push({ role: 'user', content: message.content, timestamp: syntheticTimestamp++ } satisfies PiUserMessage)
-        } else {
-          piMessages.push({
-            role: 'assistant',
-            content: [{ type: 'text', text: message.content }],
-            api: model.api,
-            provider: model.provider,
-            model: model.id,
-            usage: {
-              input: 0,
-              output: 0,
-              cacheRead: 0,
-              cacheWrite: 0,
-              totalTokens: 0,
-              cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 },
-            },
-            stopReason: 'stop',
-            timestamp: syntheticTimestamp++,
-          } satisfies PiAssistantMessage)
-        }
-      }
-
-      let fullText = ''
-      let finalText = ''
-      let terminalErrorMessage: string | null = null
-      let hasToolEvent = false
-      const registry = createDefaultToolRegistry()
-      const approvedToolApprovalKeys = new Set<string>()
-
-      const sessionRepo = new InMemorySessionRepo()
-      const harnessSession = await sessionRepo.create({ id: runId })
-      for (const message of piMessages) {
-        await harnessSession.appendMessage(message)
-      }
-      const harness = new AgentHarness({
-        activeToolNames: toolNames,
-        env: new NodeExecutionEnv({ cwd: process.cwd() }),
-        getApiKeyAndHeaders: async () => (apiKey ? { apiKey } : undefined),
+      const runner = new DoiyAgentHarnessRunner()
+      const runResult = await runner.run({
+        abortSignal: options?.abortSignal,
+        apiKey,
+        cwd: process.cwd(),
         model,
-        session: harnessSession,
+        onApprovalRequired: options?.onApprovalRequired,
+        onPiEvent: options?.onPiEvent,
+        prompt: promptContent,
+        runId,
+        seedMessages: seedMessages.flatMap((message) => {
+          if (message.role === 'system') return []
+          return [{ content: message.content, role: message.role }]
+        }),
         systemPrompt,
         thinkingLevel: options?.thinkingEnabled ? 'medium' : 'off',
         tools: agentTools,
       })
 
-      const unsubscribeToolCall = harness.on('tool_call', async (event) => {
-        const manifest = registry.get(event.toolName)
-        if (!manifest) return undefined
-        const approvalDecision = evaluateToolApproval(manifest, event.input, approvedToolApprovalKeys)
-        if (approvalDecision.action === 'allow') return undefined
-        if (!options?.onApprovalRequired) {
-          throw new Error('AGENT_REQUIRES_APPROVAL: This query requested a tool that requires user approval.')
-        }
-        const requestApproval: PiToolApprovalRequest = {
-          approvalId: `approval-${event.toolCallId}`,
-          kind: 'tool-call',
-          reason: approvalDecision.reason,
-          riskLevel: manifest.riskLevel,
-          args: event.input,
-          toolCallId: event.toolCallId,
-          toolName: event.toolName,
-        }
-        const decision = await options.onApprovalRequired(requestApproval)
-        if (decision.approved) {
-          const cacheKey = getToolApprovalCacheKey(manifest, event.input)
-          if (cacheKey) approvedToolApprovalKeys.add(cacheKey)
-          return undefined
-        }
-        return {
-          block: true,
-          reason: decision.reason?.trim() || 'User rejected this tool call.',
-        }
-      })
-      const unsubscribeToolResult = harness.on('tool_result', async (event) => {
-        const patch = shellFailureAfterToolCall(event.toolName, {
-          content: event.content,
-          details: event.details,
-          isError: event.isError,
-        })
-        return patch
-          ? {
-              content: patch.content,
-              details: patch.details,
-              isError: patch.isError,
-              terminate: patch.terminate,
-            }
-          : undefined
-      })
-
-      const handleAgentEvent = (event: AgentEvent): void => {
-        switch (event.type) {
-          case 'message_update': {
-            const streamEvent = event.assistantMessageEvent
-            if (streamEvent.type === 'text_delta') {
-              fullText += streamEvent.delta
-            } else if (
-              streamEvent.type === 'toolcall_start'
-              || streamEvent.type === 'toolcall_delta'
-              || streamEvent.type === 'toolcall_end'
-            ) {
-              hasToolEvent = true
-            }
-            break
-          }
-          case 'message_end': {
-            if (event.message.role !== 'assistant') break
-            const content = Array.isArray(event.message.content)
-              ? event.message.content
-                  .filter((part): part is { type: 'text'; text: string } =>
-                    Boolean(asRecord(part) && asRecord(part)?.type === 'text' && typeof asRecord(part)?.text === 'string'),
-                  )
-                  .map((part) => part.text)
-                  .join('')
-              : ''
-            finalText = content.trim() || finalText
-            if (event.message.errorMessage) {
-              terminalErrorMessage = event.message.errorMessage
-            }
-            break
-          }
-          case 'tool_execution_start':
-          case 'tool_execution_update':
-          case 'tool_execution_end':
-            hasToolEvent = true
-            break
-          default:
-            break
-        }
+      if (runResult.terminalErrorMessage) {
+        throw new Error(`DOIY_AGENT_RUNTIME_ERROR: ${runResult.terminalErrorMessage}`)
       }
 
-      const unsubscribe = harness.subscribe((event) => {
-        if (!isAgentEvent(event)) return
-        options?.onPiEvent?.(toPiAgentStreamEvent(event))
-        handleAgentEvent(event)
-      })
-      const abortHandler = () => { void harness.abort() }
-      options?.abortSignal?.addEventListener('abort', abortHandler, { once: true })
-      try {
-        await harness.prompt(promptContent)
-        await harness.waitForIdle()
-      } finally {
-        options?.abortSignal?.removeEventListener('abort', abortHandler)
-        unsubscribe()
-        unsubscribeToolCall()
-        unsubscribeToolResult()
-      }
-
-      if (terminalErrorMessage) {
-        throw new Error(`DOIY_AGENT_RUNTIME_ERROR: ${terminalErrorMessage}`)
-      }
-
-      const trimmedText = finalText || fullText.trim()
-      if (!trimmedText && !hasToolEvent) {
+      const trimmedText = runResult.finalText || runResult.fullText.trim()
+      if (!trimmedText && !runResult.hasToolEvent) {
         const answer = '模型本轮没有返回内容，也没有发起工具调用。请重试一次，或换一个更明确的请求。'
         this.persistCitations(runId, citations)
         this.logger.warn({ runId, citationCount: citations.length }, 'model returned empty response without tool events')

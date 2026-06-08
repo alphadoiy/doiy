@@ -141,15 +141,33 @@ export function readPiToolOutput(result: unknown): string | undefined {
   return text || formatPiValue(result)
 }
 
-export function readPiAssistantText(message: PiAgentMessageSnapshot): string {
+function readPiThinkingText(part: Record<string, unknown>): string {
+  if (typeof part.thinking === 'string') return part.thinking
+  if (typeof part.text === 'string') return part.text
+  return ''
+}
+
+export function piAssistantMessageContentParts(message: PiAgentMessageSnapshot): ChatMessagePart[] {
   const record = isRecord(message) ? message : null
-  const content = Array.isArray(record?.content) ? record.content : []
-  return content
-    .map((item) => {
-      const part = isRecord(item) ? item : null
-      return part?.type === 'text' && typeof part.text === 'string' ? part.text : ''
-    })
-    .join('')
+  if (record?.role !== 'assistant') return []
+  const content = Array.isArray(record.content) ? record.content : []
+  return content.flatMap((item): ChatMessagePart[] => {
+    const part = isRecord(item) ? item : null
+    if (!part) return []
+    if (part.type === 'text' && typeof part.text === 'string' && part.text) {
+      return [{ type: 'text', text: part.text }]
+    }
+    if (part.type === 'thinking') {
+      const text = readPiThinkingText(part)
+      return text ? [{ type: 'thinking', text }] : []
+    }
+    return []
+  })
+}
+
+export function readPiAssistantStopReason(message: PiAgentMessageSnapshot): string | null {
+  const record = isRecord(message) ? message : null
+  return typeof record?.stopReason === 'string' ? record.stopReason : null
 }
 
 export function readPiAssistantError(message: PiAgentMessageSnapshot): string | null {

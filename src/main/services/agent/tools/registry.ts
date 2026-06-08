@@ -20,6 +20,10 @@ export interface DoiyToolManifest {
   name: string
   title: string
   description: string
+  prompt?: {
+    guidelines?: string[]
+    snippet?: string
+  }
   category: DoiyToolCategory
   riskLevel: DoiyToolRiskLevel
   humanIntervention: DoiyHumanInterventionPolicy
