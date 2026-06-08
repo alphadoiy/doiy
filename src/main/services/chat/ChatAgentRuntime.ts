@@ -68,21 +68,29 @@ export class ChatAgentRuntime {
     ]
   }
 
-  persistAgentMessage(active: ActiveChatStream, message: AgentMessage): void {
-    this.agentSessionStore.appendMessage(active.sessionId, message)
+  commitAgentTurn(active: ActiveChatStream, messages: AgentMessage[]): void {
+    const committedCount = this.agentSessionStore.commitTurn({
+      messages,
+      runId: active.runId,
+      sessionId: active.sessionId,
+      turnId: active.turnId,
+    })
+    if (committedCount === 0) return
+
     const runtimeSession = this.runtimeSessions.get(active.sessionId)
     if (runtimeSession) {
-      runtimeSession.historyMessageCount += 1
+      runtimeSession.historyMessageCount += committedCount
     }
     this.debugLogService.append(active.debugLogPath, {
-      type: 'agent.session.message.persisted',
+      type: 'agent.session.turn.committed',
       timestamp: Date.now(),
       streamId: active.streamId,
       sessionId: active.sessionId,
       messageId: active.messageId,
       data: {
         runId: active.runId,
-        role: (message as { role?: unknown }).role,
+        turnId: active.turnId,
+        messageCount: committedCount,
         historyMessageCount: runtimeSession?.historyMessageCount,
       },
     })
@@ -95,6 +103,23 @@ export class ChatAgentRuntime {
       return
     }
     this.busySessionCounts.set(sessionId, count - 1)
+  }
+
+  discardRuntimeSession(active: ActiveChatStream, reason: string): void {
+    const discarded = this.runtimeSessions.delete(active.sessionId)
+    this.debugLogService.append(active.debugLogPath, {
+      type: 'agent.session.runtime.discarded',
+      timestamp: Date.now(),
+      streamId: active.streamId,
+      sessionId: active.sessionId,
+      messageId: active.messageId,
+      data: {
+        discarded,
+        reason,
+        runId: active.runId,
+        turnId: active.turnId,
+      },
+    })
   }
 
   async buildPromptInput(input: {

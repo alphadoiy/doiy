@@ -119,6 +119,107 @@ function runMigrations(database: Database.Database): void {
   if (userVersion < 16) {
     migrateToV16(database)
   }
+
+  if (userVersion < 17) {
+    migrateToV17(database)
+  }
+
+  if (userVersion < 18) {
+    migrateToV18(database)
+  }
+}
+
+function migrateToV18(database: Database.Database): void {
+  ensureChatAgentMessageSchema(database)
+  ensureChatOperationSchema(database)
+  database.pragma('user_version = 18')
+}
+
+function migrateToV17(database: Database.Database): void {
+  ensureChatAgentMessageSchema(database)
+  ensureChatOperationSchema(database)
+
+  database.pragma('user_version = 17')
+}
+
+function ensureChatAgentMessageSchema(database: Database.Database): void {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS chat_agent_messages (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      message_json TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
+    );
+  `)
+
+  if (!tableHasColumn(database, 'chat_agent_messages', 'run_id')) {
+    database.exec('ALTER TABLE chat_agent_messages ADD COLUMN run_id TEXT')
+  }
+  if (!tableHasColumn(database, 'chat_agent_messages', 'turn_id')) {
+    database.exec('ALTER TABLE chat_agent_messages ADD COLUMN turn_id TEXT')
+  }
+  if (!tableHasColumn(database, 'chat_agent_messages', 'status')) {
+    database.exec("ALTER TABLE chat_agent_messages ADD COLUMN status TEXT NOT NULL DEFAULT 'committed'")
+  }
+  if (!tableHasColumn(database, 'chat_agent_messages', 'seq')) {
+    database.exec('ALTER TABLE chat_agent_messages ADD COLUMN seq INTEGER NOT NULL DEFAULT 0')
+  }
+  if (!tableHasColumn(database, 'chat_agent_messages', 'committed_at')) {
+    database.exec('ALTER TABLE chat_agent_messages ADD COLUMN committed_at INTEGER')
+  }
+
+  database.exec(`
+    CREATE INDEX IF NOT EXISTS idx_chat_agent_messages_session_created
+      ON chat_agent_messages(session_id, created_at ASC);
+    CREATE INDEX IF NOT EXISTS idx_chat_agent_messages_session_status_seq
+      ON chat_agent_messages(session_id, status, seq ASC, created_at ASC);
+    CREATE INDEX IF NOT EXISTS idx_chat_agent_messages_run
+      ON chat_agent_messages(run_id);
+  `)
+}
+
+function ensureChatOperationSchema(database: Database.Database): void {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS chat_operations (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      stream_id TEXT,
+      message_id TEXT,
+      parent_id TEXT,
+      turn_id TEXT,
+      type TEXT NOT NULL,
+      status TEXT NOT NULL,
+      title TEXT,
+      context_json TEXT,
+      error_code TEXT,
+      error_message TEXT,
+      started_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      finished_at INTEGER,
+      FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
+    );
+  `)
+
+  if (tableHasColumn(database, 'chat_operations', 'id') && !tableHasColumn(database, 'chat_operations', 'turn_id')) {
+    database.exec('ALTER TABLE chat_operations ADD COLUMN turn_id TEXT')
+  }
+
+  database.exec(`
+    CREATE INDEX IF NOT EXISTS idx_chat_operations_session_updated
+      ON chat_operations(session_id, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_chat_operations_stream
+      ON chat_operations(stream_id);
+    CREATE INDEX IF NOT EXISTS idx_chat_operations_message
+      ON chat_operations(message_id);
+    CREATE INDEX IF NOT EXISTS idx_chat_operations_parent
+      ON chat_operations(parent_id);
+    CREATE INDEX IF NOT EXISTS idx_chat_operations_turn
+      ON chat_operations(turn_id);
+    CREATE INDEX IF NOT EXISTS idx_chat_operations_status
+      ON chat_operations(status);
+  `)
 }
 
 function migrateToV16(database: Database.Database): void {

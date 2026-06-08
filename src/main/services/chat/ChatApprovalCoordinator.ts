@@ -3,6 +3,7 @@ import { stringifyPreview } from '@/shared/textPreview'
 import { evaluateToolApproval, getToolApprovalSessionCacheKey } from '../agent/toolApprovalPolicy'
 import type { DoiyToolManifest } from '../agent/tools'
 import type { ChatDebugLogService } from './ChatDebugLogService'
+import type { ChatOperationService } from './ChatOperationService'
 import type { ChatStreamPresenter } from './ChatStreamPresenter'
 import { toChatToolApproval } from './chatPiRuntimeAdapters'
 import type { ActiveChatStream, EmitPiAgentEvent } from './ChatStreamTypes'
@@ -28,6 +29,7 @@ export class ChatApprovalCoordinator {
   constructor(
     private readonly presenter: ChatStreamPresenter,
     private readonly debugLogService: ChatDebugLogService,
+    private readonly operationService: ChatOperationService,
     private readonly emitPiEvent: EmitPiAgentEvent,
   ) {}
 
@@ -82,6 +84,16 @@ export class ChatApprovalCoordinator {
         reason,
       },
     })
+    const toolOperationId = active.toolOperationIds.get(toolCallId)
+    this.operationService.finishOperation(toolOperationId, 'rejected', {
+      context: {
+        reason,
+        runId: active.runId,
+        toolCallId,
+      },
+      errorMessage: reason,
+    })
+    active.toolOperationIds.delete(toolCallId)
     return {
       block: true,
       reason,
@@ -99,6 +111,24 @@ export class ChatApprovalCoordinator {
     return new Promise((resolve) => {
       const approval = toChatToolApproval(request)
       const inputPreview = stringifyPreview(request.args)
+      const approvalOperationId = this.operationService.createOperation({
+        context: {
+          approvalId: request.approvalId,
+          reason: request.reason,
+          riskLevel: request.riskLevel,
+          toolCallId: request.toolCallId,
+          toolName: request.toolName,
+        },
+        messageId: active.messageId,
+        parentId: active.toolOperationIds.get(request.toolCallId),
+        sessionId: active.sessionId,
+        status: 'paused',
+        streamId: active.streamId,
+        title: `${request.toolName} approval`,
+        turnId: active.turnId,
+        type: 'approval',
+      })
+      active.approvalOperationIds.set(request.approvalId, approvalOperationId)
       this.presenter.applyToolPart(active, {
         type: 'tool',
         approval,
@@ -153,6 +183,22 @@ export class ChatApprovalCoordinator {
       ...pending.approval,
       status: input.approved ? 'approved' : 'rejected',
     }
+    const approvalOperationId = active.approvalOperationIds.get(input.approvalId)
+    this.operationService.finishOperation(
+      approvalOperationId,
+      input.approved ? 'succeeded' : 'rejected',
+      {
+        context: {
+          approvalId: input.approvalId,
+          approved: input.approved,
+          hasReason: Boolean(input.reason?.trim()),
+          remember: input.approved && input.remember === true,
+          toolCallId: input.toolCallId,
+        },
+        errorMessage: input.approved ? undefined : (input.reason?.trim() || 'Tool approval rejected.'),
+      },
+    )
+    active.approvalOperationIds.delete(input.approvalId)
     this.presenter.applyToolPart(active, {
       type: 'tool',
       approval,
@@ -189,6 +235,16 @@ export class ChatApprovalCoordinator {
   cancelPending(active: ActiveChatStream, reason: string): void {
     const pending = active.pendingApproval
     if (!pending) return
+    const approvalOperationId = active.approvalOperationIds.get(pending.approval.approvalId)
+    this.operationService.finishOperation(approvalOperationId, 'cancelled', {
+      context: {
+        approvalId: pending.approval.approvalId,
+        reason,
+        toolCallId: pending.approval.toolCallId,
+      },
+      errorMessage: reason,
+    })
+    active.approvalOperationIds.delete(pending.approval.approvalId)
     active.pendingApproval = undefined
     active.paused = false
     pending.resolve({

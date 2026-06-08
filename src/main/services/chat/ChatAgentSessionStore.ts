@@ -7,6 +7,13 @@ type ChatAgentMessageRow = {
   message_json: string
 }
 
+type CommitAgentTurnInput = {
+  messages: AgentMessage[]
+  runId: string
+  sessionId: string
+  turnId: string
+}
+
 const logger = getLogger('chat.agent-session')
 
 function readRole(message: AgentMessage): string {
@@ -33,7 +40,8 @@ export class ChatAgentSessionStore {
       SELECT message_json
       FROM chat_agent_messages
       WHERE session_id = ?
-      ORDER BY created_at ASC, rowid ASC
+        AND status = 'committed'
+      ORDER BY seq ASC, created_at ASC, rowid ASC
     `).all(sessionId) as ChatAgentMessageRow[]
 
     return rows
@@ -41,19 +49,42 @@ export class ChatAgentSessionStore {
       .filter((message): message is AgentMessage => message !== null)
   }
 
-  appendMessage(sessionId: string, message: AgentMessage): void {
+  commitTurn(input: CommitAgentTurnInput): number {
+    if (input.messages.length === 0) return 0
+
     const db = getDatabase()
-    db.prepare(`
-      INSERT INTO chat_agent_messages (
-        id, session_id, role, message_json, created_at
-      )
-      VALUES (?, ?, ?, ?, ?)
-    `).run(
-      randomUUID(),
-      sessionId,
-      readRole(message),
-      JSON.stringify(message),
-      Date.now(),
-    )
+    const tx = db.transaction(() => {
+      const now = Date.now()
+      const maxSeqRow = db.prepare(`
+        SELECT COALESCE(MAX(seq), 0) AS max_seq
+        FROM chat_agent_messages
+        WHERE session_id = ?
+      `).get(input.sessionId) as { max_seq: number }
+      let seq = maxSeqRow.max_seq
+      const insert = db.prepare(`
+        INSERT INTO chat_agent_messages (
+          id, session_id, run_id, turn_id, role, message_json, status, seq, created_at, committed_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, 'committed', ?, ?, ?)
+      `)
+
+      for (const message of input.messages) {
+        seq += 1
+        insert.run(
+          randomUUID(),
+          input.sessionId,
+          input.runId,
+          input.turnId,
+          readRole(message),
+          JSON.stringify(message),
+          seq,
+          now,
+          now,
+        )
+      }
+    })
+
+    tx()
+    return input.messages.length
   }
 }

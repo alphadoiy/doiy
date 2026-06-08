@@ -1,4 +1,4 @@
-import type { AgentHarness } from '@earendil-works/pi-agent-core'
+import type { AgentHarness, AgentMessage } from '@earendil-works/pi-agent-core'
 import type {
   ChatPipelineMode,
   ChatStreamEvent,
@@ -19,6 +19,8 @@ export type ActiveChatStream = {
   messageId: string
   userMessageId: string
   runId: string
+  turnId: string
+  operationId: string
   mode: ChatPipelineMode
   model: string
   controller: AbortController
@@ -29,6 +31,9 @@ export type ActiveChatStream = {
   activeToolNames: Set<string>
   approvedToolApprovalKeys: Set<string>
   blockedToolCallReasons: Map<string, string>
+  agentTranscript: AgentMessage[]
+  toolOperationIds: Map<string, string>
+  approvalOperationIds: Map<string, string>
   lastAssistantStopReason?: string | null
   streamAbortError?: { code: string; message: string }
   pendingApproval?: PendingChatApproval
