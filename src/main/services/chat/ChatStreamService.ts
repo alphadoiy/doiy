@@ -50,6 +50,7 @@ import { ChatAgentRuntime } from './ChatAgentRuntime'
 import { ChatApprovalCoordinator } from './ChatApprovalCoordinator'
 import { ChatOperationService } from './ChatOperationService'
 import { ChatStreamPresenter } from './ChatStreamPresenter'
+import { ChatTurnLifecycleService } from './ChatTurnLifecycleService'
 import type { ActiveChatStream, EmitChatStreamEvent } from './ChatStreamTypes'
 
 function shouldBufferAgentMessage(active: ActiveChatStream, message: unknown): boolean {
@@ -60,6 +61,45 @@ function shouldBufferAgentMessage(active: ActiveChatStream, message: unknown): b
     return false
   }
   return true
+}
+
+function summarizeFinalAssistantParts(parts: ChatMessagePart[]): {
+  hasTextContent: boolean
+  normalizedAnswer: string
+  toolParts: ChatMessageToolPart[]
+} {
+  const textChunks: string[] = []
+  const toolParts: ChatMessageToolPart[] = []
+  let hasTextContent = false
+
+  for (const part of parts) {
+    if ((part.type === 'text' || part.type === 'thinking') && part.text.trim()) {
+      hasTextContent = true
+    }
+    if (part.type === 'text') {
+      textChunks.push(part.text)
+      continue
+    }
+    if (part.type === 'tool') {
+      toolParts.push(part)
+    }
+  }
+
+  return {
+    hasTextContent,
+    normalizedAnswer: textChunks.join('').trim(),
+    toolParts,
+  }
+}
+
+function buildToolOnlySummary(normalizedAnswer: string, toolParts: ChatMessageToolPart[]): string {
+  if (normalizedAnswer || toolParts.length === 0) return ''
+
+  const lastTool = toolParts[toolParts.length - 1]
+  if (lastTool.status === 'error') {
+    return `工具 ${lastTool.toolName} 调用失败：${lastTool.output ?? '请展开工具卡片查看详情。'}`
+  }
+  return `已完成工具 ${lastTool.toolName} 调用。`
 }
 
 export class ChatStreamService {
@@ -73,6 +113,7 @@ export class ChatStreamService {
   private readonly runtime: ChatAgentRuntime
   private readonly presenter: ChatStreamPresenter
   private readonly approvalCoordinator: ChatApprovalCoordinator
+  private readonly turnLifecycle: ChatTurnLifecycleService
 
   constructor(
     private readonly app: App,
@@ -89,6 +130,11 @@ export class ChatStreamService {
       this.debugLogService,
       this.operationService,
       (active, event) => this.emitPiEvent(active, event),
+    )
+    this.turnLifecycle = new ChatTurnLifecycleService(
+      this.operationService,
+      this.runtime,
+      this.debugLogService,
     )
   }
 
@@ -419,25 +465,13 @@ export class ChatStreamService {
 
     this.activeStreams.delete(streamId)
     this.approvalCoordinator.cancelPending(active, '用户已取消本次请求。')
-    for (const [toolCallId, operationId] of active.toolOperationIds) {
-      this.operationService.finishOperation(operationId, 'cancelled', {
-        context: {
-          reason: 'user_cancelled',
-          toolCallId,
-        },
-        errorMessage: '用户已取消本次请求。',
-      })
-    }
-    active.toolOperationIds.clear()
-    this.operationService.finishOperation(active.operationId, 'cancelled', {
+    this.turnLifecycle.cancelTurn(active, {
+      message: '用户已取消本次请求。',
+      reason: 'cancelled',
       context: {
-        runId: active.runId,
-        turnId: active.turnId,
-        transcriptMessageCount: active.agentTranscript.length,
+        cancelReason: 'user_cancelled',
       },
-      errorMessage: '用户已取消本次请求。',
     })
-    this.runtime.discardRuntimeSession(active, 'cancelled')
     active.controller.abort('user_cancelled')
     this.debugLogService.append(active.debugLogPath, {
       type: 'stream.cancel.completed',
@@ -458,47 +492,66 @@ export class ChatStreamService {
     }
   }
 
-  private commitAgentTranscript(active: ActiveChatStream): void {
-    if (active.agentTranscript.length === 0) {
-      this.debugLogService.append(active.debugLogPath, {
-        type: 'agent.session.turn.commit_skipped',
-        timestamp: Date.now(),
-        streamId: active.streamId,
-        sessionId: active.sessionId,
-        messageId: active.messageId,
-        data: {
-          runId: active.runId,
-          turnId: active.turnId,
-          reason: 'empty_transcript',
-        },
-      })
-      return
-    }
-
-    try {
-      this.runtime.commitAgentTurn(active, active.agentTranscript)
-    } catch (error) {
-      const message = error instanceof Error ? error.message : String(error)
-      throw Object.assign(new Error(message), { code: 'TRANSCRIPT_COMMIT_FAILED' })
-    }
+  private emitStreamCompleted(
+    active: ActiveChatStream,
+    message: ChatMessage,
+    finishReason: 'stop' | 'error',
+    data: Record<string, unknown> = {},
+  ): void {
+    this.emit(active, 'chat.stream.completed', 'complete', {
+      message,
+      finishReason,
+    })
+    this.debugLogService.append(active.debugLogPath, {
+      type: 'stream.completed',
+      timestamp: Date.now(),
+      streamId: active.streamId,
+      sessionId: active.sessionId,
+      messageId: active.messageId,
+      data: {
+        runId: active.runId,
+        finishReason,
+        ...data,
+        finalStatus: message.status,
+        parts: summarizePartsForLog(message.parts),
+      },
+    })
   }
 
-  private finishRemainingToolOperations(
+  private emitStreamError(
     active: ActiveChatStream,
-    status: 'cancelled' | 'failed' | 'interrupted',
+    message: ChatMessage | null | undefined,
+    code: string,
     errorMessage: string,
+    options: {
+      data?: Record<string, unknown>
+      emitEvent?: boolean
+    } = {},
   ): void {
-    for (const [toolCallId, operationId] of active.toolOperationIds) {
-      this.operationService.finishOperation(operationId, status, {
-        context: {
-          runId: active.runId,
-          toolCallId,
-          turnId: active.turnId,
+    if (message && options.emitEvent !== false) {
+      this.emit(active, 'chat.stream.error', 'complete', {
+        message,
+        error: {
+          code,
+          message: errorMessage,
         },
-        errorMessage,
       })
     }
-    active.toolOperationIds.clear()
+    this.debugLogService.append(active.debugLogPath, {
+      type: 'stream.failed',
+      timestamp: Date.now(),
+      streamId: active.streamId,
+      sessionId: active.sessionId,
+      messageId: active.messageId,
+      data: {
+        runId: active.runId,
+        code,
+        message: errorMessage,
+        ...options.data,
+        finalStatus: message?.status,
+        parts: summarizePartsForLog(message?.parts ?? []),
+      },
+    })
   }
 
   private async runModelStream(
@@ -815,15 +868,7 @@ export class ChatStreamService {
       })
 
       const current = this.messageService.getMessage(active.messageId)
-      const hasTextContent = Boolean(
-        current?.parts.some((part) => (part.type === 'text' || part.type === 'thinking') && part.text.trim()),
-      )
-      const normalizedAnswer = (current?.parts ?? [])
-        .filter((part): part is Extract<ChatMessagePart, { type: 'text' }> => part.type === 'text')
-        .map((part) => part.text)
-        .join('')
-        .trim()
-      const toolParts = (current?.parts ?? []).filter((part): part is ChatMessageToolPart => part.type === 'tool')
+      const { hasTextContent, normalizedAnswer, toolParts } = summarizeFinalAssistantParts(current?.parts ?? [])
       this.debugLogService.append(active.debugLogPath, {
         type: 'message.snapshot.before_finalize',
         timestamp: Date.now(),
@@ -838,14 +883,7 @@ export class ChatStreamService {
           parts: summarizePartsForLog(current?.parts ?? []),
         },
       })
-      const toolOnlySummary = (() => {
-        if (normalizedAnswer || toolParts.length === 0) return ''
-        const lastTool = toolParts[toolParts.length - 1]
-        if (lastTool.status === 'error') {
-          return `工具 ${lastTool.toolName} 调用失败：${lastTool.output ?? '请展开工具卡片查看详情。'}`
-        }
-        return `已完成工具 ${lastTool.toolName} 调用。`
-      })()
+      const toolOnlySummary = buildToolOnlySummary(normalizedAnswer, toolParts)
 
       if (!hasTextContent && (normalizedAnswer || toolOnlySummary)) {
         const visibleText = normalizedAnswer || toolOnlySummary
@@ -910,78 +948,35 @@ export class ChatStreamService {
             errorText,
           },
         })
-        this.finishRemainingToolOperations(active, 'failed', errorText)
-        this.operationService.finishOperation(active.operationId, 'failed', {
+        this.turnLifecycle.failTurn(active, {
+          code: 'INCOMPLETE_TOOL_CALL',
           context: {
-            code: 'INCOMPLETE_TOOL_CALL',
-            runId: active.runId,
-            transcriptMessageCount: active.agentTranscript.length,
-            turnId: active.turnId,
+            incompleteTools: incompleteTools.length,
           },
-          errorCode: 'INCOMPLETE_TOOL_CALL',
-          errorMessage: errorText,
+          discardReason: 'incomplete_tool_call',
+          message: errorText,
         })
-        this.runtime.discardRuntimeSession(active, 'incomplete_tool_call')
         if (errorMessage) {
           this.sessionService.touchSession(sessionId)
-          this.emit(active, 'chat.stream.error', 'complete', {
-            message: errorMessage,
-            error: {
-              code: 'INCOMPLETE_TOOL_CALL',
-              message: errorText,
-            },
-          })
-          this.debugLogService.append(active.debugLogPath, {
-            type: 'stream.failed',
-            timestamp: Date.now(),
-            streamId: active.streamId,
-            sessionId,
-            messageId: active.messageId,
-            data: {
-              runId: active.runId,
-              code: 'INCOMPLETE_TOOL_CALL',
-              message: errorText,
-              finalStatus: errorMessage.status,
-              parts: summarizePartsForLog(errorMessage.parts),
-            },
-          })
+          this.emitStreamError(active, errorMessage, 'INCOMPLETE_TOOL_CALL', errorText)
         }
         return
       }
 
-      this.commitAgentTranscript(active)
+      this.turnLifecycle.commitTranscript(active)
       const finalMessage = this.messageService.markDone(active.messageId)
       if (!finalMessage) {
         throw new Error('Assistant message not found after stream.')
       }
 
-      this.operationService.finishOperation(active.operationId, 'succeeded', {
+      this.turnLifecycle.finishStream(active, 'succeeded', {
         context: {
           finishReason: 'stop',
-          runId: active.runId,
-          transcriptMessageCount: active.agentTranscript.length,
-          turnId: active.turnId,
         },
       })
       this.maybeUpdateFirstTurnTitle(active, sessionId, question)
       this.sessionService.touchSession(sessionId)
-      this.emit(active, 'chat.stream.completed', 'complete', {
-        message: finalMessage,
-        finishReason: 'stop',
-      })
-      this.debugLogService.append(active.debugLogPath, {
-        type: 'stream.completed',
-        timestamp: Date.now(),
-        streamId: active.streamId,
-        sessionId,
-        messageId: active.messageId,
-        data: {
-          runId: active.runId,
-          finishReason: 'stop',
-          finalStatus: finalMessage.status,
-          parts: summarizePartsForLog(finalMessage.parts),
-        },
-      })
+      this.emitStreamCompleted(active, finalMessage, 'stop')
     } catch (error) {
       if (active.controller.signal.aborted) {
         this.logger.info({
@@ -995,60 +990,39 @@ export class ChatStreamService {
             active.streamAbortError.code,
             active.streamAbortError.message,
           )
-          this.finishRemainingToolOperations(active, 'failed', active.streamAbortError.message)
-          this.operationService.finishOperation(active.operationId, 'failed', {
+          this.turnLifecycle.failTurn(active, {
+            code: active.streamAbortError.code,
             context: {
-              code: active.streamAbortError.code,
               reason: String(active.controller.signal.reason ?? 'aborted'),
-              runId: active.runId,
-              transcriptMessageCount: active.agentTranscript.length,
-              turnId: active.turnId,
             },
-            errorCode: active.streamAbortError.code,
-            errorMessage: active.streamAbortError.message,
+            discardReason: active.streamAbortError.code,
+            message: active.streamAbortError.message,
           })
-          this.runtime.discardRuntimeSession(active, active.streamAbortError.code)
-          if (errorMessage && this.activeStreams.has(active.streamId)) {
-            this.emit(active, 'chat.stream.error', 'complete', {
-              message: errorMessage,
-              error: {
-                code: active.streamAbortError.code,
-                message: active.streamAbortError.message,
+          this.emitStreamError(
+            active,
+            errorMessage,
+            active.streamAbortError.code,
+            active.streamAbortError.message,
+            {
+              emitEvent: this.activeStreams.has(active.streamId),
+              data: {
+                reason: String(active.controller.signal.reason ?? 'aborted'),
               },
-            })
-          }
-          this.debugLogService.append(active.debugLogPath, {
-            type: 'stream.failed',
-            timestamp: Date.now(),
-            streamId: active.streamId,
-            sessionId,
-            messageId: active.messageId,
-            data: {
-              runId: active.runId,
-              code: active.streamAbortError.code,
-              message: active.streamAbortError.message,
-              reason: String(active.controller.signal.reason ?? 'aborted'),
-              finalStatus: errorMessage?.status,
-              parts: summarizePartsForLog(errorMessage?.parts ?? []),
             },
-          })
+          )
           return
         }
         if (!active.cancelled) {
           active.cancelled = true
         }
         const cancelledMessage = this.messageService.markCancelled(active.messageId)
-        this.finishRemainingToolOperations(active, 'cancelled', 'Stream aborted.')
-        this.operationService.finishOperation(active.operationId, 'cancelled', {
+        this.turnLifecycle.cancelTurn(active, {
           context: {
-            reason: String(active.controller.signal.reason ?? 'aborted'),
-            runId: active.runId,
-            transcriptMessageCount: active.agentTranscript.length,
-            turnId: active.turnId,
+            abortReason: String(active.controller.signal.reason ?? 'aborted'),
           },
-          errorMessage: 'Stream aborted.',
+          message: 'Stream aborted.',
+          reason: 'aborted',
         })
-        this.runtime.discardRuntimeSession(active, 'aborted')
         if (cancelledMessage && this.activeStreams.has(active.streamId)) {
           this.emit(active, 'chat.stream.cancelled', 'complete', {
             message: cancelledMessage,
@@ -1100,7 +1074,7 @@ export class ChatStreamService {
             this.presenter.emitSyntheticTextUpdate(active, disposition.message)
           }
           try {
-            this.commitAgentTranscript(active)
+            this.turnLifecycle.commitTranscript(active)
           } catch (commitError) {
             const commitMessage = commitError instanceof Error ? commitError.message : String(commitError)
             const failedMessage = this.messageService.markError(
@@ -1108,56 +1082,26 @@ export class ChatStreamService {
               'TRANSCRIPT_COMMIT_FAILED',
               commitMessage,
             )
-            this.runtime.discardRuntimeSession(active, 'transcript_commit_failed')
-            this.operationService.finishOperation(active.operationId, 'failed', {
-              context: {
-                code: 'TRANSCRIPT_COMMIT_FAILED',
-                runId: active.runId,
-                transcriptMessageCount: active.agentTranscript.length,
-                turnId: active.turnId,
-              },
-              errorCode: 'TRANSCRIPT_COMMIT_FAILED',
-              errorMessage: commitMessage,
+            this.turnLifecycle.failTurn(active, {
+              code: 'TRANSCRIPT_COMMIT_FAILED',
+              discardReason: 'transcript_commit_failed',
+              message: commitMessage,
             })
             if (failedMessage) {
-              this.emit(active, 'chat.stream.error', 'complete', {
-                message: failedMessage,
-                error: {
-                  code: 'TRANSCRIPT_COMMIT_FAILED',
-                  message: commitMessage,
-                },
-              })
+              this.emitStreamError(active, failedMessage, 'TRANSCRIPT_COMMIT_FAILED', commitMessage)
             }
             return
           }
           const completedMessage = this.messageService.markDone(active.messageId)
           if (completedMessage) {
-            this.operationService.finishOperation(active.operationId, 'succeeded', {
+            this.turnLifecycle.finishStream(active, 'succeeded', {
               context: {
                 finishReason: 'error',
                 recovered: true,
-                runId: active.runId,
-                transcriptMessageCount: active.agentTranscript.length,
-                turnId: active.turnId,
               },
             })
-            this.emit(active, 'chat.stream.completed', 'complete', {
-              message: completedMessage,
-              finishReason: 'error',
-            })
-            this.debugLogService.append(active.debugLogPath, {
-              type: 'stream.completed',
-              timestamp: Date.now(),
-              streamId: active.streamId,
-              sessionId,
-              messageId: active.messageId,
-              data: {
-                runId: active.runId,
-                finishReason: 'error',
-                recovered: true,
-                finalStatus: completedMessage.status,
-                parts: summarizePartsForLog(completedMessage.parts),
-              },
+            this.emitStreamCompleted(active, completedMessage, 'error', {
+              recovered: true,
             })
           }
           return
@@ -1169,41 +1113,14 @@ export class ChatStreamService {
           errorMessage: disposition.message,
         }, 'stream failed')
         const errorMessage = this.messageService.markError(active.messageId, disposition.code, disposition.message)
-        this.finishRemainingToolOperations(active, 'failed', disposition.message)
-        this.operationService.finishOperation(active.operationId, 'failed', {
-          context: {
-            code: disposition.code,
-            runId: active.runId,
-            transcriptMessageCount: active.agentTranscript.length,
-            turnId: active.turnId,
-          },
-          errorCode: disposition.code,
-          errorMessage: disposition.message,
+        this.turnLifecycle.failTurn(active, {
+          code: disposition.code,
+          discardReason: disposition.code,
+          message: disposition.message,
         })
-        this.runtime.discardRuntimeSession(active, disposition.code)
 
         if (errorMessage) {
-          this.emit(active, 'chat.stream.error', 'complete', {
-            message: errorMessage,
-            error: {
-              code: disposition.code,
-              message: disposition.message,
-            },
-          })
-          this.debugLogService.append(active.debugLogPath, {
-            type: 'stream.failed',
-            timestamp: Date.now(),
-            streamId: active.streamId,
-            sessionId,
-            messageId: active.messageId,
-            data: {
-              runId: active.runId,
-              code: disposition.code,
-              message: disposition.message,
-              finalStatus: errorMessage.status,
-              parts: summarizePartsForLog(errorMessage.parts),
-            },
-          })
+          this.emitStreamError(active, errorMessage, disposition.code, disposition.message)
         }
       }
     } finally {

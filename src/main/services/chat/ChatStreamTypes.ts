@@ -34,6 +34,8 @@ export type ActiveChatStream = {
   agentTranscript: AgentMessage[]
   toolOperationIds: Map<string, string>
   approvalOperationIds: Map<string, string>
+  streamOperationFinalized?: boolean
+  runtimeSessionDiscarded?: boolean
   lastAssistantStopReason?: string | null
   streamAbortError?: { code: string; message: string }
   pendingApproval?: PendingChatApproval
