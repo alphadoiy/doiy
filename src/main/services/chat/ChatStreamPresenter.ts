@@ -1,73 +1,35 @@
 import type {
   ArtifactRef,
+  ChatMessage,
   ChatMessagePart,
   ChatMessageToolPart,
   PiAgentMessageSnapshot,
   PiAgentStreamEvent,
 } from '@/shared/ipc'
+import {
+  appendArtifactParts,
+  isAssistantTextPart,
+  upsertChatToolPart,
+} from '@/shared/chatMessageParts'
 import type { ChatDebugLogService } from './ChatDebugLogService'
 import type { ChatMessageService } from './ChatMessageService'
 import {
   extractArtifactsFromToolResult,
   formatPiValue,
-  isRecord,
   piAssistantMessageContentParts,
   readPiAssistantStopReason,
   readPiToolOutput,
   toolCallStartBlockReason,
 } from './chatPiRuntimeAdapters'
 import { buildToolCallDisplay } from './chatToolDisplay'
-import type { ActiveChatStream, EmitPiAgentEvent } from './ChatStreamTypes'
+import type { ActiveChatStream } from './ChatStreamTypes'
 
-function upsertToolPart(
-  parts: ChatMessagePart[],
-  nextPart: ChatMessageToolPart,
-): ChatMessagePart[] {
-  const next = [...parts]
-  const targetIndex = next.findIndex(
-    (part): part is ChatMessageToolPart =>
-      part.type === 'tool' && part.toolCallId === nextPart.toolCallId,
-  )
-  if (targetIndex >= 0) {
-    const existing = next[targetIndex] as ChatMessageToolPart
-    next[targetIndex] = {
-      ...existing,
-      ...nextPart,
-      input: nextPart.input ?? existing.input,
-      output: nextPart.output ?? existing.output,
-      display: nextPart.display ?? existing.display,
-    }
-    return next
-  }
-  next.push(nextPart)
-  return next
-}
-
-function appendArtifactParts(parts: ChatMessagePart[], artifacts: ArtifactRef[]): ChatMessagePart[] {
-  if (artifacts.length === 0) return parts
-  const existingPaths = new Set(
-    parts
-      .filter((part): part is Extract<ChatMessagePart, { type: 'artifact' }> => part.type === 'artifact')
-      .map((part) => part.artifact.path),
-  )
-  const next = [...parts]
-  for (const artifact of artifacts) {
-    if (existingPaths.has(artifact.path)) continue
-    existingPaths.add(artifact.path)
-    next.push({ type: 'artifact', artifact })
-  }
-  return next.length === parts.length ? parts : next
-}
-
-function isPiTextualPart(part: ChatMessagePart): part is Extract<ChatMessagePart, { type: 'text' | 'thinking' }> {
-  return part.type === 'text' || part.type === 'thinking'
-}
-
-function mergePiAssistantContentParts(
+function mergeAssistantContentSnapshot(
   existingParts: ChatMessagePart[],
   contentParts: ChatMessagePart[],
 ): ChatMessagePart[] {
-  const preservedParts = existingParts.filter((part) => !isPiTextualPart(part))
+  if (contentParts.length === 0) return existingParts
+  const preservedParts = existingParts.filter((part) => !isAssistantTextPart(part))
   const pipelineParts = preservedParts.filter((part) => part.type === 'pipeline')
   const trailingParts = preservedParts.filter((part) => part.type !== 'pipeline')
   return [...pipelineParts, ...contentParts, ...trailingParts]
@@ -77,43 +39,10 @@ export class ChatStreamPresenter {
   constructor(
     private readonly messageService: ChatMessageService,
     private readonly debugLogService: ChatDebugLogService,
-    private readonly emitPiEvent: EmitPiAgentEvent,
   ) {}
-
-  emitSyntheticTextUpdate(
-    active: ActiveChatStream,
-    text: string,
-    partType: 'text' | 'thinking' = 'text',
-  ): void {
-    this.emitPiEvent(active, {
-      type: 'message_update',
-      message: {
-        role: 'assistant',
-        content: [{ type: partType, text }],
-        timestamp: Date.now(),
-      },
-      assistantMessageEvent: {
-        type: partType === 'thinking' ? 'thinking_delta' : 'text_delta',
-        delta: text,
-      },
-    })
-  }
 
   handlePiEvent(active: ActiveChatStream, event: PiAgentStreamEvent): void {
     if (event.type === 'message_update') {
-      const streamEvent = isRecord(event.assistantMessageEvent) ? event.assistantMessageEvent : null
-      if (!streamEvent) return
-      const type = streamEvent.type
-      if (
-        type === 'text_start'
-        || type === 'text_delta'
-        || type === 'text_end'
-        || type === 'thinking_start'
-        || type === 'thinking_delta'
-        || type === 'thinking_end'
-      ) {
-        this.syncAssistantMessageContent(active, event.message)
-      }
       return
     }
 
@@ -192,8 +121,7 @@ export class ChatStreamPresenter {
     active: ActiveChatStream,
     toolPart: ChatMessageToolPart,
   ): void {
-    const message = this.messageService.getMessage(active.messageId)
-    if (!message) return
+    const message = this.requireMessage(active)
     const existing = message.parts.find(
       (part): part is ChatMessageToolPart =>
         part.type === 'tool' && part.toolCallId === toolPart.toolCallId,
@@ -207,7 +135,7 @@ export class ChatStreamPresenter {
     }
     mergedToolPart.display = buildToolCallDisplay(mergedToolPart)
 
-    const nextParts = upsertToolPart(message.parts, mergedToolPart)
+    const nextParts = upsertChatToolPart(message.parts, mergedToolPart)
     this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
     this.debugLogService.append(active.debugLogPath, {
       type: 'message.tool_part.upserted',
@@ -231,8 +159,7 @@ export class ChatStreamPresenter {
 
   private appendArtifacts(active: ActiveChatStream, artifacts: ArtifactRef[] | undefined): void {
     if (!artifacts?.length) return
-    const message = this.messageService.getMessage(active.messageId)
-    if (!message) return
+    const message = this.requireMessage(active)
     const nextParts = appendArtifactParts(message.parts, artifacts)
     if (nextParts === message.parts) return
     this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
@@ -251,14 +178,16 @@ export class ChatStreamPresenter {
     })
   }
 
-  private syncAssistantMessageContent(active: ActiveChatStream, message: PiAgentMessageSnapshot): void {
-    const contentParts = piAssistantMessageContentParts(message)
-    const currentMessage = this.messageService.getMessage(active.messageId)
-    if (!currentMessage) return
-    if (contentParts.length === 0 && !currentMessage.parts.some(isPiTextualPart)) return
-
-    const nextParts = mergePiAssistantContentParts(currentMessage.parts, contentParts)
-    this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
+  private syncAssistantMessageContent(active: ActiveChatStream, snapshot: PiAgentMessageSnapshot): void {
+    const contentParts = piAssistantMessageContentParts(snapshot)
+    if (contentParts.length === 0) return
+    const message = this.requireMessage(active)
+    const nextParts = mergeAssistantContentSnapshot(message.parts, contentParts)
+    if (nextParts === message.parts) return
+    const updated = this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
+    if (!updated) {
+      throw new Error(`CHAT_STREAM_INVARIANT: Assistant message ${active.messageId} disappeared while syncing content snapshot.`)
+    }
     this.debugLogService.append(active.debugLogPath, {
       type: 'message.pi_snapshot.synced',
       timestamp: Date.now(),
@@ -268,9 +197,17 @@ export class ChatStreamPresenter {
       data: {
         runId: active.runId,
         contentPartCount: contentParts.length,
-        partCountBefore: currentMessage.parts.length,
-        partCountAfter: nextParts.length,
+        partCountBefore: message.parts.length,
+        partCountAfter: updated.parts.length,
       },
     })
+  }
+
+  private requireMessage(active: ActiveChatStream): ChatMessage {
+    const message = this.messageService.getMessage(active.messageId)
+    if (!message) {
+      throw new Error(`CHAT_STREAM_INVARIANT: Assistant message ${active.messageId} is missing for stream ${active.streamId}.`)
+    }
+    return message
   }
 }

@@ -53,7 +53,7 @@ export function createReadTool(roots: string[]): AgentTool {
           skillSlug: skillHint?.slug,
           recommendedReadPath: skillHint?.skillMdPath,
           guidance: skillHint
-            ? `This is an app-managed Skill directory. Read ${skillHint.skillMdPath} for the Skill instructions. Use glob/read for support files and shell for any scripts described by the Skill.`
+            ? `This is an app-managed Skill directory. Read ${skillHint.skillMdPath} for the Skill instructions. Use glob/read for support files. Prefer skill_action_run for detected Skill runtime actions, and use shell only for commands that are not represented as actions.`
             : 'This path is a directory. Use glob for recursive discovery, or call read again with a specific file path from entries.',
         }
         return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result }

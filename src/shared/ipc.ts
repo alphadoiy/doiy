@@ -1223,6 +1223,7 @@ export type ChatStreamEventPayloadMap = {
   }
   'chat.pi.event': {
     event: PiAgentStreamEvent
+    message?: ChatMessage
   }
   'chat.stream.meta': {
     model?: string

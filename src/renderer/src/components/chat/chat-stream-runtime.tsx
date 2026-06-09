@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, CheckCircle2, FileText, Pause, Play, RotateCcw, SkipForward } from 'lucide-react'
-import type { ChatStreamEvent, ChatStreamEventKind, ChatStreamEventPayloadMap, PiAgentStreamEvent, WorkbenchApi } from '@/shared/ipc'
+import type { ChatMessagePart, ChatStreamEvent, ChatStreamEventKind, ChatStreamEventPayloadMap, PiAgentStreamEvent, WorkbenchApi } from '@/shared/ipc'
+import { appendAssistantTextDelta, upsertChatToolPart } from '@/shared/chatMessageParts'
 import { useShallow } from 'zustand/react/shallow'
 import {
   selectChatIsSending,
@@ -139,6 +140,7 @@ function StreamDebuggerRuntime({
   const storeUpdateCountRef = useRef(0)
   const sampleRef = useRef({ time: 0, chars: 0 })
   const analyzerRef = useRef(createStreamAnalyzer())
+  const scriptPartsRef = useRef<ChatMessagePart[]>([])
   renderCountRef.current += 1
 
   const isComplete = started && !isSending && scriptIndex >= scenario.script.length
@@ -258,6 +260,7 @@ function StreamDebuggerRuntime({
 
   const dispatchScriptItem = useCallback((item: StreamScenario['script'][number]) => {
     if (item.kind === 'delta') {
+      scriptPartsRef.current = appendAssistantTextDelta(scriptPartsRef.current, item.text, item.partType)
       const event: PiAgentStreamEvent = {
         type: 'message_update',
         message: {
@@ -274,6 +277,7 @@ function StreamDebuggerRuntime({
       return
     }
 
+    scriptPartsRef.current = upsertChatToolPart(scriptPartsRef.current, item.part)
     const event: PiAgentStreamEvent = item.part.status === 'running'
       ? {
           type: 'tool_execution_start',
@@ -288,7 +292,14 @@ function StreamDebuggerRuntime({
           toolCallId: item.part.toolCallId,
           toolName: item.part.toolName,
         }
-    emitEvent('chat.pi.event', 'update', { event })
+    emitEvent('chat.pi.event', 'update', {
+      event,
+      message: {
+        ...emptyAssistantMessage,
+        parts: [...scriptPartsRef.current],
+        updatedAt: Date.now(),
+      },
+    })
   }, [emitEvent])
 
   const resetRuntimeState = useCallback((options: {
@@ -298,6 +309,7 @@ function StreamDebuggerRuntime({
     startedAt: number | null
   }) => {
     seqRef.current = 0
+    scriptPartsRef.current = []
     storeUpdateCountRef.current = 0
     analyzerRef.current.reset()
     renderCountRef.current = 0

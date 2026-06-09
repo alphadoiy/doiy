@@ -13,7 +13,6 @@ import {
 import { useTabStore } from '../../store/useTabStore'
 import MessageList from './MessageList'
 import ChatInputBar from './ChatInputBar'
-import { useChatStreamBuffer } from './useChatStreamBuffer'
 
 type ChatScrollSnapshot = {
   atBottom: boolean
@@ -29,8 +28,6 @@ const SCROLL_INTENT_KEYS = new Set(['ArrowDown', 'ArrowUp', 'End', 'Home', 'Page
 const chatScrollSnapshots = new Map<string, ChatScrollSnapshot>()
 
 export default function ChatConversation() {
-  useChatStreamBuffer()
-
   const currentSessionId = useChatStore(selectCurrentChatSessionId)
   const messageIds = useChatStore(useShallow(selectCurrentChatMessageIds))
   const messagesUpdatedAt = useChatStore(selectCurrentMessagesUpdatedAt)

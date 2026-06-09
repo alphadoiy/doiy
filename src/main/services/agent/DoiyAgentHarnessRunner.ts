@@ -62,7 +62,7 @@ function shellResultFailure(details: unknown): string | null {
 }
 
 function shellFailureAfterToolCall(toolName: string, result: unknown): AfterToolCallResult | undefined {
-  if (toolName !== 'shell') return undefined
+  if (toolName !== 'shell' && toolName !== 'skill_action_run') return undefined
   const toolResult = asRecord(result)
   const details = toolResult?.details
   const errorSummary = shellResultFailure(details)

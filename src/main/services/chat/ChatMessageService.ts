@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import type { ChatMessage, ChatMessagePart, ChatMessageRole, ChatMessageStatus } from '@/shared/ipc'
-import { removeToolResultThinkingPlaceholders, TOOL_RESULT_THINKING_PLACEHOLDER } from '@/shared/chatThinking'
+import { removeToolResultThinkingPlaceholders } from '@/shared/chatThinking'
 import { getDatabase } from '../database'
 import { getLogger } from '../logging/LoggerService'
 
@@ -141,34 +141,6 @@ export class ChatMessageService {
       errorMessage: null,
       updatedAt,
     }
-  }
-
-  appendTextDelta(messageId: string, delta: string, partType: 'text' | 'thinking' = 'text'): ChatMessage | null {
-    const existing = this.getMessage(messageId)
-    if (!existing || !delta) return existing
-
-    const parts = partType === 'text' || (partType === 'thinking' && delta !== TOOL_RESULT_THINKING_PLACEHOLDER)
-      ? removeToolResultThinkingPlaceholders(existing.parts)
-      : [...existing.parts]
-
-    if (partType === 'thinking' && parts.length === 1 && parts[0]?.type === 'text' && parts[0].text === '') {
-      parts[0] = { type: 'thinking', text: delta } as ChatMessagePart
-      return this.updateMessageParts(messageId, parts, 'streaming')
-    }
-
-    const last = parts[parts.length - 1]
-
-    if (last && last.type === partType) {
-      const currentText = 'text' in last ? last.text : ''
-      parts[parts.length - 1] = {
-        ...last,
-        text: `${currentText}${delta}`,
-      }
-    } else {
-      parts.push({ type: partType, text: delta } as ChatMessagePart)
-    }
-
-    return this.updateMessageParts(messageId, parts, 'streaming')
   }
 
   markDone(messageId: string): ChatMessage | null {

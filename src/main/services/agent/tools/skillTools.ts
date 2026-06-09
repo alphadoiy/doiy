@@ -37,7 +37,7 @@ function summarizeSkill(skill: SkillDetail): Record<string, unknown> {
     files: skill.files.slice(0, 200),
     fileCount: skill.files.length,
     truncatedFiles: skill.files.length > 200,
-    guidance: 'Use skill_use to load SKILL.md as task instructions when this skill matches the user request. Use normal read/glob tools for support files, then run scripts with shell. Skill scripts that need isolated execution or dependency installation should use shell envProfile="sandbox"; install missing dependencies inside that envProfile.',
+    guidance: 'Use skill_use to load SKILL.md as task instructions when this skill matches the user request. Use normal read/glob tools for support files. When runtimeManifest.actions contains a suitable action, prefer skill_action_run over hand-written shell commands; otherwise use shell envProfile="sandbox" for Skill scripts that need isolated execution or dependency installation.',
   }
 }
 
@@ -70,7 +70,7 @@ export function createSkillUseTool(): AgentTool {
           name: skill.name,
           path: skill.path,
           runtimeManifest: skill.runtimeManifest,
-          guidance: 'Continue the task using the loaded Skill instructions. Use shell/read/glob/rg as needed.',
+          guidance: 'Continue the task using the loaded Skill instructions. Use read/glob/rg for support files. If runtimeManifest.actions exposes a suitable script, prefer skill_action_run; use shell only for commands that are not represented as Skill actions.',
         },
       }
     },

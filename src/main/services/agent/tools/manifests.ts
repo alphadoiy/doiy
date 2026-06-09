@@ -9,6 +9,7 @@ import { createReadTool } from './readTool'
 import { createRgTool } from './rgTool'
 import { createArchiveInspectTool, createResourceDownloadTool } from './resourceTools'
 import { createShellTool } from './shellTool'
+import { createSkillActionRunTool } from './skillActionRunTool'
 import { createSkillCreateTool, createSkillImportZipTool, createSkillInstallFromUrlTool, createSkillListTool, createSkillReadTool, createSkillToggleTool, createSkillUpdateTool, createSkillUseTool } from './skillTools'
 import { createWebFetchTool } from './webFetchTool'
 import { createWikiDeleteTool } from './wikiDeleteTool'
@@ -185,6 +186,26 @@ export const doiyToolManifests: DoiyToolManifest[] = [
     name: 'shell',
     riskLevel: 'dangerous',
     title: '执行命令',
+  }),
+  createToolManifest({
+    category: 'run',
+    create: (context) => maybeTool(writeEnabled(context, 'skill_action_run'), () => createSkillActionRunTool(context.roots)),
+    description: 'Run a detected Skill runtime action with managed cwd, runtime selection and artifact path normalization.',
+    display: { defaultExpanded: true, title: '运行 Skill 动作', variant: 'run' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'always',
+    name: 'skill_action_run',
+    prompt: {
+      guidelines: [
+        'When a loaded Skill exposes runtimeManifest.actions, prefer skill_action_run over hand-written shell commands.',
+        'Pass only action arguments in args; do not include python/node/bash or the action entrypoint.',
+        'Use artifact://skills/<file>, skill://<relative-file>, workspace://<relative-file>, or .doiy/... for file path arguments.',
+      ],
+      snippet: 'Run a Skill runtime action by skill slug/name and actionId; the host resolves cwd, entrypoint, runtime environment and common path arguments.',
+    },
+    riskLevel: 'dangerous',
+    title: '运行 Skill 动作',
   }),
   createToolManifest({
     category: 'memory',

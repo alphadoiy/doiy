@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import { AlertCircle, Check, ChevronDown, ChevronRight, Circle, Clock3, ListChecks } from 'lucide-react'
 import type { ChatMessageToolPart } from '@/shared/ipc'
@@ -81,7 +81,7 @@ function PlanPreview({ part }: { part: ChatMessageToolPart }) {
       : []
 
   return (
-    <div className="rounded-md border border-(--chat-tool-border) bg-(--surface) px-3 py-2">
+    <div className="py-1">
       <div className="mb-2 flex items-center gap-2 text-[11px] font-medium text-(--outline-variant)">
         <ListChecks size={13} strokeWidth={2} />
         <span>{goal ?? '执行计划'}</span>
@@ -121,6 +121,9 @@ export function ToolCallCard({ part, initialExpanded = false, shinyTitle = false
   const canExpand = Boolean(display?.expandable && !isApprovalGate)
   const defaultExpanded = canExpand && (initialExpanded || Boolean(display?.defaultExpanded) || part.status === 'running' || isPendingApproval)
   const [expanded, setExpanded] = useState(defaultExpanded)
+  const [userToggled, setUserToggled] = useState(false)
+  const previousToolCallIdRef = useRef(part.toolCallId)
+  const previousStatusRef = useRef(part.status)
   const titleColor = part.status === 'error' ? 'var(--kb-danger-fg)' : 'var(--on-surface-variant)'
   const shineColor = part.status === 'error' ? 'var(--on-surface)' : 'var(--on-surface)'
   const title = display?.title ?? part.toolName
@@ -137,18 +140,47 @@ export function ToolCallCard({ part, initialExpanded = false, shinyTitle = false
   const isPlan = display?.variant === 'plan' || part.toolName === 'doiy_plan' || part.toolName === 'doiy_plan_update'
 
   useEffect(() => {
-    if (defaultExpanded) setExpanded(true)
-  }, [defaultExpanded, part.toolCallId])
+    const previousStatus = previousStatusRef.current
+    const isNewToolCall = previousToolCallIdRef.current !== part.toolCallId
+
+    if (isNewToolCall) {
+      previousToolCallIdRef.current = part.toolCallId
+      previousStatusRef.current = part.status
+      setUserToggled(false)
+      setExpanded(defaultExpanded)
+      return
+    }
+
+    if (!canExpand) {
+      previousStatusRef.current = part.status
+      setExpanded(false)
+      return
+    }
+
+    if (!userToggled) {
+      if (isActive || part.status === 'error') {
+        setExpanded(true)
+      } else if (previousStatus === 'running' && part.status === 'done') {
+        setExpanded(false)
+      } else if (!defaultExpanded) {
+        setExpanded(false)
+      }
+    }
+
+    previousStatusRef.current = part.status
+  }, [canExpand, defaultExpanded, isActive, part.status, part.toolCallId, userToggled])
 
   if (isPendingApproval) return null
 
   return (
-    <div className="overflow-hidden rounded-lg border border-(--chat-tool-border) bg-(--chat-tool-bg)">
+    <div className="min-w-0">
       <button
         type="button"
-        className={`flex w-full items-center gap-2 border-0 bg-transparent px-3 py-2 text-left text-[12px] font-medium text-(--on-surface-variant) transition-colors duration-100 ${canExpand ? 'cursor-pointer hover:bg-(--hover-bg)' : 'cursor-default'}`}
+        className={`flex min-h-7 w-full max-w-full items-center gap-2 rounded-md border-0 bg-transparent px-0 py-0.5 text-left text-[13px] font-medium text-(--on-surface-variant) transition-colors duration-100 ${canExpand ? 'cursor-pointer hover:text-(--on-surface)' : 'cursor-default'}`}
         onClick={() => {
-          if (canExpand) setExpanded(!expanded)
+          if (!canExpand) return
+          setUserToggled(true)
+          setExpanded(!expanded)
         }}
         aria-expanded={canExpand ? expanded : undefined}
       >
@@ -171,19 +203,23 @@ export function ToolCallCard({ part, initialExpanded = false, shinyTitle = false
           )}
         </span>
         {part.status === 'running' && (
-          <span className="inline-flex items-center gap-1 text-[11px] text-(--outline-variant)">
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-(--outline-variant)">
             <HypotrochoidLoader size={11} className="!gap-0 text-(--on-surface-variant)" />
             {detailLabel}
           </span>
         )}
-        {part.status === 'done' && <span className="text-[11px] text-(--outline-variant)">{detailLabel}</span>}
+        {part.status === 'done' && <span className="shrink-0 text-[11px] text-(--outline-variant)">{detailLabel}</span>}
         {part.status === 'error' && (
-          <span className="inline-flex items-center gap-1 text-[11px] text-(--kb-danger-fg)">
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] text-(--kb-danger-fg)">
             <AlertCircle size={11} strokeWidth={2} />
             {detailLabel}
           </span>
         )}
-        {canExpand && (expanded ? <ChevronDown size={12} strokeWidth={2} /> : <ChevronRight size={12} strokeWidth={2} />)}
+        {canExpand && (expanded ? (
+          <ChevronDown size={13} strokeWidth={2} className="shrink-0 text-(--outline-variant)" />
+        ) : (
+          <ChevronRight size={13} strokeWidth={2} className="shrink-0 text-(--outline-variant)" />
+        ))}
       </button>
       <AnimatePresence>
         {canExpand && expanded && (
@@ -195,7 +231,7 @@ export function ToolCallCard({ part, initialExpanded = false, shinyTitle = false
             className="grid overflow-hidden"
           >
             <div className="min-h-0 overflow-hidden">
-              <div className="space-y-2 border-t border-(--chat-tool-border) px-3 py-2">
+              <div className="ml-3 mt-1 space-y-2 border-l border-(--chat-tool-border) py-1.5 pl-5">
                 {isPlan && <PlanPreview part={part} />}
                 {!isApprovalGate && part.input && (
                   <div>

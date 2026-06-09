@@ -73,7 +73,7 @@ function ThinkingPartView({ part, isStreaming }: { part: ChatMessageThinkingPart
   const [expanded, setExpanded] = useState(isStreaming)
   const [userToggled, setUserToggled] = useState(false)
   const isPlaceholder = isToolResultThinkingPlaceholder(part)
-  const label = isStreaming || isPlaceholder ? '正在思考' : '思考过程'
+  const label = isStreaming || isPlaceholder ? '正在思考' : '已思考'
 
   useEffect(() => {
     if (userToggled) return
@@ -89,39 +89,45 @@ function ThinkingPartView({ part, isStreaming }: { part: ChatMessageThinkingPart
   if (!part.text) return null
 
   return (
-    <div className="rounded-lg border border-(--chat-thinking-border) bg-(--chat-thinking-bg) overflow-hidden">
+    <div className="min-w-0">
       <button
         type="button"
-        className="w-full flex items-center gap-2 px-3 py-2 text-[12px] font-medium text-(--on-surface-variant) hover:bg-(--hover-bg) transition-colors duration-100 cursor-pointer border-0 bg-transparent text-left"
+        className="flex min-h-7 max-w-full items-center gap-2 rounded-md border-0 bg-transparent px-0 py-0.5 text-left text-[13px] font-medium text-(--on-surface-variant) transition-colors duration-100 hover:text-(--on-surface) cursor-pointer"
         onClick={() => {
           setUserToggled(true)
           setExpanded(!expanded)
         }}
+        aria-expanded={expanded}
       >
-        {expanded ? (
-          <ChevronDown size={13} strokeWidth={2} />
-        ) : (
-          <ChevronRight size={13} strokeWidth={2} />
-        )}
-        <span>{label}</span>
+        <span className="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-md border border-(--chat-thinking-border) bg-transparent text-(--on-surface-variant)">
+          <BrainCircuit size={14} strokeWidth={1.8} className={isStreaming ? 'animate-pulse' : undefined} />
+        </span>
+        <span className="min-w-0 truncate">{label}</span>
         {isStreaming && (
-          <span className="ml-auto inline-flex items-center gap-1 text-[11px] font-normal text-(--outline-variant)">
+          <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-normal text-(--outline-variant)">
             <span className="h-1.5 w-1.5 rounded-full bg-current animate-pulse" aria-hidden="true" />
             生成中
           </span>
+        )}
+        {expanded ? (
+          <ChevronDown size={13} strokeWidth={2} className="shrink-0 text-(--outline-variant)" />
+        ) : (
+          <ChevronRight size={13} strokeWidth={2} className="shrink-0 text-(--outline-variant)" />
         )}
       </button>
       <AnimatePresence>
         {expanded && (
           <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
+            initial={{ gridTemplateRows: '0fr', opacity: 0 }}
+            animate={{ gridTemplateRows: '1fr', opacity: 1 }}
+            exit={{ gridTemplateRows: '0fr', opacity: 0 }}
             transition={{ duration: 0.2 }}
-            className="overflow-hidden"
+            className="grid overflow-hidden"
           >
-            <div className="px-3 pb-3 text-[13px] leading-6 text-(--on-surface-variant) whitespace-pre-wrap border-t border-(--chat-thinking-border)">
-              {part.text}
+            <div className="min-h-0 overflow-hidden">
+              <div className="ml-3 mt-1 border-l border-(--chat-thinking-border) py-1.5 pl-5 text-[13px] leading-6 text-(--on-surface-variant) whitespace-pre-wrap">
+                {part.text}
+              </div>
             </div>
           </motion.div>
         )}

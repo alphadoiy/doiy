@@ -24,6 +24,7 @@ import KnowledgePage from "./components/knowledge/KnowledgePage";
 import NotesPage from "./components/notes/NotesPage";
 import SettingsPage from './components/settings/SettingsPage'
 import ChatPage from './components/chat/ChatPage'
+import { useChatStreamBuffer } from './components/chat/useChatStreamBuffer'
 import ArtifactsPage from './components/artifacts/ArtifactsPage'
 import SkillsPage from './components/skills/SkillsPage'
 import MarkdownPreviewPage from './components/wiki/MarkdownPreviewPage'
@@ -193,58 +194,67 @@ function PythonRuntimeProvisionIndicator() {
   const isActive = !["idle", "complete"].includes(progress.phase)
   const isFailed = progress.phase === "failed"
   if (!isActive && !isFailed) return null
-  const panelWidthClass = isFailed
-    ? "max-w-[min(560px,calc(100vw-6rem))]"
-    : "max-w-[320px] group-hover/runtime:max-w-[320px]"
-  const detailWidthClass = isFailed
-    ? "w-[min(506px,calc(100vw-9.5rem))] grid-rows-[1fr] opacity-100"
-    : "w-0 grid-rows-[0fr] opacity-0 group-hover/runtime:w-[270px] group-hover/runtime:grid-rows-[1fr] group-hover/runtime:opacity-100"
   return (
-    <div
-      className="group/runtime no-drag fixed right-4 top-14 z-50 flex items-start justify-end"
-      aria-label={isFailed ? "运行容器准备失败" : "运行容器准备中"}
-      role={isFailed ? "status" : "progressbar"}
-      aria-live="polite"
-      aria-valuemin={isFailed ? undefined : 0}
-      aria-valuemax={isFailed ? undefined : 100}
-      aria-valuenow={isFailed ? undefined : Math.round(progress.progress)}
-    >
-      <div className={`flex min-w-9 items-center overflow-hidden rounded-lg bg-[color-mix(in_srgb,var(--on-surface)_7%,transparent)] text-[var(--on-surface)] shadow-sm ring-1 ring-[color-mix(in_srgb,var(--on-surface)_9%,transparent)] backdrop-blur-xl transition-[max-width,background-color] duration-200 ${panelWidthClass}`}>
-        <div className="grid size-9 shrink-0 place-items-center">
+    <Tooltip.Root delayDuration={180}>
+      <Tooltip.Trigger asChild>
+        <button
+          type="button"
+          className="grid size-10 place-items-center rounded-[10px] border-0 bg-transparent text-[var(--on-surface-variant)] transition-colors duration-140 hover:bg-[var(--hover-bg)] hover:text-[var(--on-surface)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[var(--ui-focus)]"
+          aria-label={isFailed ? "运行容器准备失败" : "运行容器准备中"}
+        >
           {isFailed ? (
-            <AlertTriangle size={15} strokeWidth={1.9} />
+            <AlertTriangle size={16} strokeWidth={1.9} />
           ) : (
-            <RefreshCw size={15} strokeWidth={1.9} className="animate-spin" />
+            <RefreshCw size={16} strokeWidth={1.9} className="animate-spin" />
           )}
-        </div>
-        <div className={`grid transition-[width,grid-template-rows,opacity] duration-200 ${detailWidthClass}`}>
-          <div className="min-h-0 overflow-hidden py-2 pr-3">
-            <div className="flex items-center justify-between gap-3">
-              <span className="truncate text-[12px] font-medium">{progress.label}</span>
-              <span className="shrink-0 text-[11px] text-[var(--on-surface-variant)]">
-                {Math.round(progress.progress)}%
-              </span>
+        </button>
+      </Tooltip.Trigger>
+      <Tooltip.Portal>
+        <Tooltip.Content
+          className="z-[100] w-[min(360px,calc(100vw-5rem))] rounded-xl border border-[color-mix(in_srgb,var(--on-surface)_14%,var(--surface-container))] bg-[var(--surface-container)] p-3 text-[var(--on-surface)] shadow-[0_18px_48px_rgba(0,0,0,0.28)] animate-[tooltip-in_120ms_ease-out]"
+          side="right"
+          sideOffset={10}
+          align="end"
+        >
+          <div className="flex items-start gap-3">
+            <div className="grid size-7 shrink-0 place-items-center rounded-md border border-[color-mix(in_srgb,var(--on-surface)_12%,var(--surface-container))] bg-[var(--surface)]">
+              {isFailed ? (
+                <AlertTriangle size={15} strokeWidth={1.9} />
+              ) : (
+                <RefreshCw size={15} strokeWidth={1.9} className="animate-spin" />
+              )}
             </div>
-            <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--on-surface)_10%,transparent)]">
-              <div
-                className="h-full rounded-full bg-[var(--on-surface)] transition-[width] duration-300"
-                style={{ width: `${Math.max(4, Math.min(100, progress.progress))}%` }}
-              />
-            </div>
-            <div className="mt-1.5 flex items-start justify-between gap-3 text-[11px] text-[var(--on-surface-variant)]">
-              <span className={`${isFailed ? "line-clamp-2 whitespace-normal break-words leading-4" : "truncate"} min-w-0`}>
-                {progress.detail ?? "准备运行时资源"}
-              </span>
-              <span className="shrink-0">{formatElapsedMs(progress.elapsedMs)}</span>
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center justify-between gap-3">
+                <span className="truncate text-[12px] font-semibold">{progress.label}</span>
+                <span className="shrink-0 text-[11px] text-[var(--on-surface-variant)]">
+                  {Math.round(progress.progress)}%
+                </span>
+              </div>
+              <div className="mt-2 h-1.5 overflow-hidden rounded-full bg-[color-mix(in_srgb,var(--on-surface)_13%,var(--surface-container))]">
+                <div
+                  className="h-full rounded-full bg-[var(--on-surface)] transition-[width] duration-300"
+                  style={{ width: `${Math.max(4, Math.min(100, progress.progress))}%` }}
+                />
+              </div>
+              <div className="mt-2 flex items-start justify-between gap-3 text-[11px] text-[var(--on-surface-variant)]">
+                <span className={`${isFailed ? "line-clamp-3 whitespace-normal break-words leading-4" : "truncate"} min-w-0`}>
+                  {progress.detail ?? "准备运行时资源"}
+                </span>
+                <span className="shrink-0">{formatElapsedMs(progress.elapsedMs)}</span>
+              </div>
             </div>
           </div>
-        </div>
-      </div>
-    </div>
+          <Tooltip.Arrow className="fill-[var(--surface-container)]" />
+        </Tooltip.Content>
+      </Tooltip.Portal>
+    </Tooltip.Root>
   )
 }
 
 export default function App() {
+  useChatStreamBuffer()
+
   const isMac = useWindowStore(selectIsMac);
   const isElectronEnv = useWindowStore(selectIsElectronEnv);
   const isDark = useWindowStore(selectIsDark);
@@ -533,7 +543,6 @@ export default function App() {
 
           <div className="flex-1 min-w-10 h-full" />
 
-          <PythonRuntimeProvisionIndicator />
           <AgentRuntimeIndicator />
 
         </header>
@@ -557,6 +566,7 @@ export default function App() {
                 </div>
                 <div className="flex flex-col items-center gap-0.5 w-full mt-auto pt-2">
                   {secondarySidebarItems.map(renderSidebarItem)}
+                  <PythonRuntimeProvisionIndicator />
                 </div>
               </nav>
             )}

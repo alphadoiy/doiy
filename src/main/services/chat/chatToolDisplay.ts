@@ -34,6 +34,7 @@ const EXPANDABLE_TOOL_DISPLAY = new Set([
   'skill_toggle',
   'skill_import_zip',
   'skill_install_from_url',
+  'skill_action_run',
   'resource_download',
   'doc_plan',
   'doc_plan_update',
@@ -149,7 +150,8 @@ export function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay
   const command = pickString(input, ['command'])
   const url = pickString(input, ['url'])
   const noteId = pickString(input, ['noteId'])
-  const slug = pickString(input, ['slug'])
+  const slug = pickString(input, ['slug', 'skill'])
+  const actionId = pickString(input, ['actionId'])
   const title = pickString(input, ['title', 'name'])
   const outputTitle = pickString(output, ['title', 'name', 'originalName'])
     ?? pickStringFromJsonLikeText(part.output, ['title', 'name', 'originalName'])
@@ -218,6 +220,14 @@ export function buildToolCallDisplay(part: ChatMessageToolPart): ToolCallDisplay
       return { title: '导入 Skill Zip', detail: status, expandable: true, variant: 'write' }
     case 'skill_install_from_url':
       return { title: '从 URL 安装 Skill', detail: status, expandable: true, variant: 'write' }
+    case 'skill_action_run':
+      return {
+        title: `运行 Skill 动作：${compact([slug, actionId].filter(Boolean).join(' / ') || 'Action')}`,
+        detail: status,
+        expandable: true,
+        defaultExpanded: part.status === 'error',
+        variant: 'run',
+      }
     case 'resource_download':
       return { title: `下载资源：${compact(url ?? title ?? '文件')}`, detail: status, expandable: true, variant: 'web' }
     case 'archive_inspect':

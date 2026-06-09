@@ -4,7 +4,6 @@ import type {
   ChatPipelineMode,
   ChatSession,
   ChatStreamEvent,
-  ChatMessagePart,
   ChatMessageErrorPart,
   ChatToolApproval,
   PiAgentStreamEvent,
@@ -13,13 +12,15 @@ import type {
   SkillMention,
   SettingsChangedPayload,
 } from '@/shared/ipc'
-import { removeToolResultThinkingPlaceholders, TOOL_RESULT_THINKING_PLACEHOLDER } from '@/shared/chatThinking'
+import { appendAssistantTextDelta } from '@/shared/chatMessageParts'
+import { removeToolResultThinkingPlaceholders } from '@/shared/chatThinking'
 import { useTabStore } from './useTabStore'
 import { getLogger } from '../lib/logger'
 import { getCaughtErrorMessage, getErrorMessage } from './apiResult'
 
 const logger = getLogger('chat.store')
 let releaseSettingsChangedSubscription: (() => void) | null = null
+let bootstrapPromise: Promise<void> | null = null
 
 let nextErrorId = 0
 
@@ -96,144 +97,8 @@ function mergeMessage(list: ChatMessage[], message: ChatMessage): ChatMessage[] 
   return next
 }
 
-function mergeCompletedMessage(list: ChatMessage[], incoming: ChatMessage): ChatMessage[] {
-  const idx = list.findIndex((item) => item.id === incoming.id)
-  if (idx < 0) return [...list, incoming]
-
-  const existing = list[idx]
-  const existingHasVisibleParts = hasVisibleParts(existing)
-  const existingHasTextContent = hasTextContent(existing)
-  if (existingHasVisibleParts && !existingHasTextContent) {
-    const next = [...list]
-    next[idx] = incoming
-    return next
-  }
-
-  let mergedParts = existing.parts
-
-  for (const part of incoming.parts) {
-    if (part.type === 'tool') {
-      mergedParts = upsertToolPart(mergedParts, part)
-    }
-  }
-
-  const existingCitationKeys = new Set(
-    mergedParts
-      .filter((part): part is Extract<ChatMessagePart, { type: 'citation' }> => part.type === 'citation')
-      .map((part) => `${part.documentId ?? ''}:${part.title}:${part.startOffset ?? ''}:${part.endOffset ?? ''}`),
-  )
-  const missingCitations = incoming.parts.filter((part): part is Extract<ChatMessagePart, { type: 'citation' }> => {
-    if (part.type !== 'citation') return false
-    const key = `${part.documentId ?? ''}:${part.title}:${part.startOffset ?? ''}:${part.endOffset ?? ''}`
-    return !existingCitationKeys.has(key)
-  })
-  if (missingCitations.length > 0) {
-    mergedParts = [...mergedParts, ...missingCitations]
-  }
-
-  const next = [...list]
-  next[idx] = existingHasVisibleParts
-    ? {
-        ...incoming,
-        parts: mergedParts,
-        status: incoming.status,
-        updatedAt: incoming.updatedAt,
-      }
-    : incoming
-  return next
-}
-
-function withoutRecordKey<T>(record: Record<string, T>, key: string): Record<string, T> {
-  if (!(key in record)) return record
-  const next = { ...record }
-  delete next[key]
-  return next
-}
-
-function isAnyStreaming(record: Record<string, true>): boolean {
-  return Object.keys(record).length > 0
-}
-
-function hasVisibleParts(message: ChatMessage): boolean {
-  return message.parts.some((part) => {
-    if (part.type === 'text' || part.type === 'thinking') {
-      return part.text.trim().length > 0
-    }
-    if (part.type === 'pipeline') return false
-    if (part.type === 'input_document') return false
-    return true
-  })
-}
-
-function hasTextContent(message: ChatMessage): boolean {
-  return message.parts.some((part) =>
-    (part.type === 'text' || part.type === 'thinking') && part.text.trim().length > 0,
-  )
-}
-
-function asRecord(value: unknown): Record<string, unknown> | null {
-  return value && typeof value === 'object' && !Array.isArray(value)
-    ? value as Record<string, unknown>
-    : null
-}
-
-function readPiTextDelta(event: PiAgentStreamEvent): {
-  partType: 'text' | 'thinking'
-  delta: string
-  fullText?: string
-} | null {
-  if (event.type !== 'message_update') return null
-  const streamEvent = asRecord(event.assistantMessageEvent)
-  if (!streamEvent) return null
-  const type = streamEvent?.type
-  if (type !== 'text_delta' && type !== 'thinking_delta') return null
-  const delta = typeof streamEvent.delta === 'string' ? streamEvent.delta : ''
-  if (!delta) return null
-  const fullText = typeof streamEvent.fullText === 'string' ? streamEvent.fullText : undefined
-  return {
-    delta,
-    fullText,
-    partType: type === 'thinking_delta' ? 'thinking' : 'text',
-  }
-}
-
-function formatPiValue(value: unknown): string | undefined {
-  if (value === undefined || value === null) return undefined
-  if (typeof value === 'string') return value
-  try {
-    return JSON.stringify(value)
-  } catch {
-    return String(value)
-  }
-}
-
-function readPiToolOutput(result: unknown): string | undefined {
-  const record = asRecord(result)
-  const content = Array.isArray(record?.content) ? record.content : []
-  const text = content
-    .map((item) => {
-      const part = asRecord(item)
-      return part?.type === 'text' && typeof part.text === 'string' ? part.text : ''
-    })
-    .filter(Boolean)
-    .join('\n')
-  return text || formatPiValue(result)
-}
-
-function mergeMessagePreservingProgress(list: ChatMessage[], incoming: ChatMessage): ChatMessage[] {
-  const idx = list.findIndex((item) => item.id === incoming.id)
-  if (idx < 0) {
-    return [...list, incoming]
-  }
-
-  const existing = list[idx]
-  const shouldKeepExisting =
-    existing.updatedAt > incoming.updatedAt
-    || (hasVisibleParts(existing) && !hasVisibleParts(incoming))
-
-  const next = [...list]
-  next[idx] = shouldKeepExisting ? existing : incoming
-  return next
+function appendMessageIfMissing(list: ChatMessage[], message: ChatMessage): ChatMessage[] {
+  return list.some((item) => item.id === message.id) ? list : [...list, message]
 }
 
 function makeStreamingAssistantMessage(sessionId: string, messageId: string, timestamp: number): ChatMessage {
@@ -248,81 +113,51 @@ function makeStreamingAssistantMessage(sessionId: string, messageId: string, tim
   }
 }
 
-function replaceLastTypedPart(
-  parts: ChatMessagePart[],
-  partType: 'text' | 'thinking',
-  fullText?: string,
-  delta?: string,
-): ChatMessagePart[] {
-  const incomingText = fullText ?? delta ?? ''
-  if (!incomingText) return parts
-
-  const next = partType === 'text' || (partType === 'thinking' && incomingText !== TOOL_RESULT_THINKING_PLACEHOLDER)
-    ? removeToolResultThinkingPlaceholders(parts)
-    : [...parts]
-
-  if (partType === 'thinking' && next.length === 1 && next[0]?.type === 'text' && next[0].text === '') {
-    next[0] = { type: 'thinking', text: incomingText }
-    return next
+function readPiTextDelta(event: PiAgentStreamEvent): {
+  partType: 'text' | 'thinking'
+  delta: string
+} | null {
+  if (event.type !== 'message_update') return null
+  const type = event.assistantMessageEvent.type
+  if (type !== 'text_delta' && type !== 'thinking_delta') return null
+  const delta = typeof event.assistantMessageEvent.delta === 'string' ? event.assistantMessageEvent.delta : ''
+  if (!delta) return null
+  return {
+    delta,
+    partType: type === 'thinking_delta' ? 'thinking' : 'text',
   }
-
-  const last = next[next.length - 1]
-  if (last?.type === partType) {
-    const mergedText = fullText ?? `${last.text}${delta ?? ''}`
-    next[next.length - 1] = { ...last, text: mergedText }
-    return next
-  }
-
-  if (partType === 'text') {
-    return [...next, { type: 'text', text: incomingText }]
-  }
-
-  return [...next, { type: 'thinking', text: incomingText }]
 }
 
-function upsertToolPart(
-  parts: ChatMessagePart[],
-  payload: {
-    toolCallId: string
-    toolName: string
-    status: 'running' | 'done' | 'error'
-    input?: string
-    output?: string
-    display?: Extract<ChatMessagePart, { type: 'tool' }>['display']
-    approval?: ChatToolApproval
-  },
-): ChatMessagePart[] {
-  const next = [...parts]
-  const idx = next.findIndex(
-    (part): part is Extract<ChatMessagePart, { type: 'tool' }> =>
-      part.type === 'tool' && part.toolCallId === payload.toolCallId,
-  )
-
-  const nextPart: Extract<ChatMessagePart, { type: 'tool' }> = {
-    type: 'tool',
-    toolCallId: payload.toolCallId,
-    toolName: payload.toolName,
-    status: payload.status,
-    ...(payload.input ? { input: payload.input } : {}),
-    ...(payload.output ? { output: payload.output } : {}),
-    ...(payload.display ? { display: payload.display } : {}),
-    ...(payload.approval ? { approval: payload.approval } : {}),
+function mergeAssistantTextDelta(
+  list: ChatMessage[],
+  sessionId: string,
+  messageId: string,
+  timestamp: number,
+  delta: { partType: 'text' | 'thinking'; delta: string },
+): ChatMessage[] {
+  const idx = list.findIndex((item) => item.id === messageId)
+  const target = idx >= 0 ? list[idx] : makeStreamingAssistantMessage(sessionId, messageId, timestamp)
+  const updated: ChatMessage = {
+    ...target,
+    status: 'streaming',
+    parts: appendAssistantTextDelta(target.parts, delta.delta, delta.partType),
+    updatedAt: timestamp,
   }
-
-  if (idx < 0) {
-    return [...next, nextPart]
-  }
-
-  const existing = next[idx] as Extract<ChatMessagePart, { type: 'tool' }>
-  next[idx] = {
-    ...existing,
-    ...nextPart,
-    input: payload.input ?? existing.input,
-    output: payload.output ?? existing.output,
-    display: payload.display ?? existing.display,
-    approval: payload.approval ?? existing.approval,
-  }
+  if (idx < 0) return [...list, updated]
+  const next = [...list]
+  next[idx] = updated
   return next
+}
+
+function withoutRecordKey<T>(record: Record<string, T>, key: string): Record<string, T> {
+  if (!(key in record)) return record
+  const next = { ...record }
+  delete next[key]
+  return next
+}
+
+function isAnyStreaming(record: Record<string, true>): boolean {
+  return Object.keys(record).length > 0
 }
 
 function updateApprovalStatusInMessages(
@@ -391,17 +226,15 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
 
       if (event.kind === 'chat.stream.started') {
         const e = event as ChatStreamEvent<'chat.stream.started'>
-        const nextMessages = mergeMessagePreservingProgress(
-          mergeMessagePreservingProgress(messages, e.payload.userMessage),
-          e.payload.assistantMessage,
-        )
-
         return {
           sessions: upsertSession(state.sessions, e.payload.session),
           currentSessionId: e.payload.session.id,
           messagesBySession: {
             ...state.messagesBySession,
-            [event.sessionId]: nextMessages,
+            [event.sessionId]: mergeMessage(
+              mergeMessage(messages, e.payload.userMessage),
+              e.payload.assistantMessage,
+            ),
           },
           activeStream: {
             streamId: event.streamId,
@@ -419,96 +252,33 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
 
       if (event.kind === 'chat.pi.event') {
         const e = event as ChatStreamEvent<'chat.pi.event'>
-        const piDelta = readPiTextDelta(e.payload.event)
-        if (piDelta) {
-          const idx = messages.findIndex((item) => item.id === event.messageId)
-          const target = idx >= 0
-            ? messages[idx]
-            : makeStreamingAssistantMessage(event.sessionId, event.messageId, event.timestamp)
-          const updated: ChatMessage = {
-            ...target,
-            status: 'streaming',
-            parts: replaceLastTypedPart(target.parts, piDelta.partType, piDelta.fullText, piDelta.delta),
-            updatedAt: event.timestamp,
-          }
-          const nextMessages = idx >= 0 ? [...messages] : [...messages, updated]
-          if (idx >= 0) {
-            nextMessages[idx] = updated
-          }
-
+        if (e.payload.message) {
           return {
             messagesBySession: {
               ...state.messagesBySession,
-              [event.sessionId]: nextMessages,
+              [event.sessionId]: mergeMessage(messages, e.payload.message),
             },
             isSending: true,
           }
         }
-
-        if (e.payload.event.type === 'tool_execution_start' || e.payload.event.type === 'tool_execution_end') {
-          const piEvent = e.payload.event
-          const idx = messages.findIndex((item) => item.id === event.messageId)
-          const target = idx >= 0
-            ? messages[idx]
-            : makeStreamingAssistantMessage(event.sessionId, event.messageId, event.timestamp)
-          const updated: ChatMessage = {
-            ...target,
-            status: 'streaming',
-            parts: upsertToolPart(target.parts, {
-              toolCallId: piEvent.toolCallId,
-              toolName: piEvent.toolName,
-              status: piEvent.type === 'tool_execution_end'
-                ? (piEvent.isError ? 'error' : 'done')
-                : 'running',
-              input: piEvent.type === 'tool_execution_start' ? formatPiValue(piEvent.args) : undefined,
-              output: piEvent.type === 'tool_execution_end' ? readPiToolOutput(piEvent.result) : undefined,
-            }),
-            updatedAt: event.timestamp,
-          }
-          const nextMessages = idx >= 0 ? [...messages] : [...messages, updated]
-          if (idx >= 0) {
-            nextMessages[idx] = updated
-          }
-
+        const textDelta = readPiTextDelta(e.payload.event)
+        if (textDelta) {
           return {
             messagesBySession: {
               ...state.messagesBySession,
-              [event.sessionId]: nextMessages,
+              [event.sessionId]: mergeAssistantTextDelta(
+                messages,
+                event.sessionId,
+                event.messageId,
+                event.timestamp,
+                textDelta,
+              ),
             },
             isSending: true,
           }
         }
-
-        if (e.payload.event.type === 'tool_approval_required') {
-          const piEvent = e.payload.event
-          const idx = messages.findIndex((item) => item.id === event.messageId)
-          const target = idx >= 0
-            ? messages[idx]
-            : makeStreamingAssistantMessage(event.sessionId, event.messageId, event.timestamp)
-          const updated: ChatMessage = {
-            ...target,
-            status: 'streaming',
-            parts: upsertToolPart(target.parts, {
-              approval: piEvent.approval,
-              input: piEvent.inputPreview,
-              status: piEvent.approval.status === 'rejected' ? 'done' : 'running',
-              toolCallId: piEvent.approval.toolCallId,
-              toolName: piEvent.approval.toolName,
-            }),
-            updatedAt: event.timestamp,
-          }
-          const nextMessages = idx >= 0 ? [...messages] : [...messages, updated]
-          if (idx >= 0) {
-            nextMessages[idx] = updated
-          }
-
-          return {
-            messagesBySession: {
-              ...state.messagesBySession,
-              [event.sessionId]: nextMessages,
-            },
-            isSending: true,
-          }
+        return {
+          isSending: true,
         }
       }
 
@@ -522,7 +292,7 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         return {
           messagesBySession: {
             ...state.messagesBySession,
-            [event.sessionId]: mergeCompletedMessage(messages, message),
+            [event.sessionId]: mergeMessage(messages, message),
           },
           activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
           streamingMessageIds,
@@ -595,29 +365,43 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       const api = window.workbench
       if (!api) return
       if (get().isInitialized) return
-
-      if (!releaseSettingsChangedSubscription && api.onSettingsChanged) {
-        releaseSettingsChangedSubscription = api.onSettingsChanged((payload: SettingsChangedPayload) => {
-          if (!payload.chatModel) return
-          set({ model: payload.chatModel.model })
-        })
+      if (bootstrapPromise) {
+        await bootstrapPromise
+        return
       }
 
-      await get().loadSessions()
+      bootstrapPromise = (async () => {
+        if (get().isInitialized) return
 
-      const settingsResult = await api.getChatModelSettings()
-      if (settingsResult.ok) {
-        set({ model: settingsResult.data.settings.model })
+        if (!releaseSettingsChangedSubscription && api.onSettingsChanged) {
+          releaseSettingsChangedSubscription = api.onSettingsChanged((payload: SettingsChangedPayload) => {
+            if (!payload.chatModel) return
+            set({ model: payload.chatModel.model })
+          })
+        }
+
+        await get().loadSessions()
+
+        const settingsResult = await api.getChatModelSettings()
+        if (settingsResult.ok) {
+          set({ model: settingsResult.data.settings.model })
+        }
+
+        const { sessions } = get()
+        const first = sessions[0]
+        if (first) {
+          set({ currentSessionId: first.id })
+          await get().loadMessages(first.id)
+        }
+
+        set({ isInitialized: true })
+      })()
+
+      try {
+        await bootstrapPromise
+      } finally {
+        bootstrapPromise = null
       }
-
-      const { sessions } = get()
-      const first = sessions[0]
-      if (first) {
-        set({ currentSessionId: first.id })
-        await get().loadMessages(first.id)
-      }
-
-      set({ isInitialized: true })
     },
 
     loadSessions: async () => {
@@ -665,14 +449,31 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
           return
         }
 
-        set((state) => ({
-          messagesBySession: {
-            ...state.messagesBySession,
-            [sessionId]: result.data.messages,
-          },
-          isLoadingMessages: false,
-          error: null,
-        }))
+        set((state) => {
+          let streamingMessageIds = state.streamingMessageIds
+          for (const message of result.data.messages) {
+            if (message.status !== 'streaming') {
+              streamingMessageIds = withoutRecordKey(streamingMessageIds, message.id)
+            }
+          }
+          const activeStream = state.activeStream
+            && state.activeStream.sessionId === sessionId
+            && !streamingMessageIds[state.activeStream.messageId]
+            ? null
+            : state.activeStream
+
+          return {
+            messagesBySession: {
+              ...state.messagesBySession,
+              [sessionId]: result.data.messages,
+            },
+            activeStream,
+            streamingMessageIds,
+            isSending: isAnyStreaming(streamingMessageIds),
+            isLoadingMessages: false,
+            error: null,
+          }
+        })
       } catch (error) {
         set({
           isLoadingMessages: false,
@@ -865,8 +666,8 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         currentSessionId: result.data.session.id,
         messagesBySession: {
           ...state.messagesBySession,
-          [result.data.session.id]: mergeMessagePreservingProgress(
-            mergeMessagePreservingProgress(state.messagesBySession[result.data.session.id] ?? [], result.data.userMessage),
+          [result.data.session.id]: appendMessageIfMissing(
+            appendMessageIfMissing(state.messagesBySession[result.data.session.id] ?? [], result.data.userMessage),
             result.data.assistantMessage,
           ),
         },

@@ -95,6 +95,11 @@ export function getToolIconSrc(toolName: string): string | null {
 export function ToolIcon({ toolName, status, size = 16, className, shiny = false }: ToolIconProps) {
   const iconSrc = getToolIconSrc(toolName)
   const shouldShine = shiny && status !== 'done' && status !== 'error'
+  const iconColor = status === 'error'
+    ? 'var(--kb-danger-fg)'
+    : status === 'running'
+      ? 'var(--on-surface)'
+      : 'var(--on-surface-variant)'
   const statusClass =
     status === 'error'
       ? 'border-(--chat-error-border) bg-(--chat-error-bg)'
@@ -105,8 +110,8 @@ export function ToolIcon({ toolName, status, size = 16, className, shiny = false
   if (!iconSrc) {
     return (
       <span
-        className={`inline-flex shrink-0 items-center justify-center rounded-md border ${statusClass} ${className ?? ''}`}
-        style={{ width: size + 8, height: size + 8 }}
+        className={`inline-flex shrink-0 items-center justify-center rounded-md border text-[var(--tool-icon-color)] ${statusClass} ${className ?? ''}`}
+        style={{ '--tool-icon-color': iconColor, width: size + 8, height: size + 8 } as CSSProperties}
         aria-hidden="true"
       >
         <Wrench size={Math.max(12, size - 2)} strokeWidth={2} />
@@ -117,7 +122,7 @@ export function ToolIcon({ toolName, status, size = 16, className, shiny = false
   if (shouldShine) {
     const shinyStyle = {
       '--tool-icon-mask': `url(${iconSrc})`,
-      '--tool-icon-base': 'var(--on-surface-variant)',
+      '--tool-icon-base': iconColor,
       '--tool-icon-shine': 'var(--on-surface)',
       '--tool-icon-speed': '1.35s',
     } as CSSProperties
@@ -128,11 +133,18 @@ export function ToolIcon({ toolName, status, size = 16, className, shiny = false
         style={{ width: size + 8, height: size + 8 }}
         aria-hidden="true"
       >
-        <img src={iconSrc} alt="" className="block object-contain opacity-25 mix-blend-multiply grayscale dark:mix-blend-normal dark:invert" style={{ width: size, height: size }} />
+        <span className="absolute opacity-25 tool-icon-mask" style={{ '--tool-icon-mask': `url(${iconSrc})`, '--tool-icon-color': iconColor, width: size, height: size } as CSSProperties} />
         <span className="tool-icon-shiny-mask absolute" style={{ ...shinyStyle, width: size, height: size }} />
       </span>
     )
   }
+
+  const iconStyle = {
+    '--tool-icon-mask': `url(${iconSrc})`,
+    '--tool-icon-color': iconColor,
+    width: size,
+    height: size,
+  } as CSSProperties
 
   return (
     <span
@@ -140,7 +152,7 @@ export function ToolIcon({ toolName, status, size = 16, className, shiny = false
       style={{ width: size + 8, height: size + 8 }}
       aria-hidden="true"
     >
-      <img src={iconSrc} alt="" className="block object-contain mix-blend-multiply dark:mix-blend-normal" style={{ width: size, height: size }} />
+      <span className="tool-icon-mask block" style={iconStyle} />
     </span>
   )
 }
