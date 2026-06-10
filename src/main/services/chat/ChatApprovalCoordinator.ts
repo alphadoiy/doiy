@@ -55,7 +55,7 @@ export class ChatApprovalCoordinator {
       return undefined
     }
 
-    const decision = await this.pauseForToolApproval(active, {
+    const decision = await this.requestToolApproval(active, {
       approvalId: `approval-${toolCallId}`,
       args,
       kind: 'tool-call',
@@ -100,7 +100,7 @@ export class ChatApprovalCoordinator {
     }
   }
 
-  private pauseForToolApproval(
+  requestToolApproval(
     active: ActiveChatStream,
     request: PiToolApprovalRequest,
   ): Promise<{ approved: boolean; remember?: boolean; reason?: string }> {

@@ -16,6 +16,8 @@ export type AgentQueryStreamEvent = {
 export interface PipelineContext {
   question: string
   contextMessages: ChatModelMessage[]
+  contextDocumentIds?: string[]
+  queryMode?: 'global' | 'focused'
   modelId: string
   runId: string
   thinkingEnabled?: boolean

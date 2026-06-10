@@ -10,6 +10,16 @@ function normalizePipelineMode(value: unknown): ChatPipelineMode | null {
   return value === 'default' || value === 'knowledge' || value === 'wiki' ? value : null
 }
 
+function normalizeQueryMode(value: unknown): 'global' | 'focused' {
+  return value === 'focused' ? 'focused' : 'global'
+}
+
+function normalizeContextDocumentIds(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const ids = value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+  return ids.length > 0 ? ids : undefined
+}
+
 type ExecutePipelineQueryTaskInput = {
   app: App
   payload: Record<string, unknown>
@@ -42,8 +52,10 @@ export async function executePipelineQueryTask(
   const pipeline = resolvePipeline(pipelineMode)
   const result = await pipeline.execute({
     question,
+    contextDocumentIds: normalizeContextDocumentIds(input.payload.contextDocumentIds),
     contextMessages,
     modelId,
+    queryMode: normalizeQueryMode(input.payload.mode),
     runId: input.runId,
     wikiWriteback: input.payload.wikiWriteback !== false,
     abortSignal: input.abortSignal,

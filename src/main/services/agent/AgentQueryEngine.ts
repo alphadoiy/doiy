@@ -50,8 +50,48 @@ function buildNoEvidenceAnswer(question: string): string {
   return `当前索引范围未找到足够依据来回答「${question}」。请缩小范围、补充文档，或等待索引完成后再试。`
 }
 
+function buildKnowledgeGroundedPrompt(question: string, knowledgeContext: string): string {
+  const trimmedContext = knowledgeContext.trim()
+  if (!trimmedContext) return question
+  return [
+    `问题：${question.trim() || question}`,
+    '',
+    '请优先基于以下知识库引用回答。若引用不足以支持结论，请明确说明依据不足，不要编造未在引用中出现的事实。',
+    '',
+    '可用引用：',
+    trimmedContext,
+  ].join('\n')
+}
+
 function clipForLog(value: string): string {
   return truncateText(value, MAX_AGENT_LOG_CHARS)
+}
+
+function injectKnowledgeContextIntoLastUserMessage(
+  messages: ModelMessageInput[],
+  fallbackQuestion: string,
+  knowledgeContext: string,
+): ModelMessageInput[] {
+  if (!knowledgeContext.trim()) return messages
+
+  const next = [...messages]
+  for (let index = next.length - 1; index >= 0; index -= 1) {
+    const message = next[index]
+    if (message?.role !== 'user') continue
+    next[index] = {
+      ...message,
+      content: buildKnowledgeGroundedPrompt(message.content, knowledgeContext),
+    }
+    return next
+  }
+
+  return [
+    ...next,
+    {
+      role: 'user',
+      content: buildKnowledgeGroundedPrompt(fallbackQuestion, knowledgeContext),
+    },
+  ]
 }
 
 function normalizeModelMessages(messages: ModelMessageInput[]): ModelMessageInput[] {
@@ -157,9 +197,12 @@ export class AgentQueryEngine {
         systemPromptOverride: options?.systemPrompt,
       })
 
-      const modelMessages: ModelMessageInput[] = options?.modelMessages?.length
+      const baseModelMessages: ModelMessageInput[] = options?.modelMessages?.length
         ? options.modelMessages
-        : [{ role: 'user', content: `问题：${question}\n\n可用引用：\n${knowledgeContext}` }]
+        : [{ role: 'user', content: question }]
+      const modelMessages = skipKnowledgeRetrieval
+        ? baseModelMessages
+        : injectKnowledgeContextIntoLastUserMessage(baseModelMessages, question, knowledgeContext)
       const messages = normalizeModelMessages(modelMessages)
 
       this.logger.info({
@@ -167,6 +210,7 @@ export class AgentQueryEngine {
         mode: request.mode ?? 'global',
         contextDocumentIds: request.contextDocumentIds ?? [],
         citationCount: citations.length,
+        knowledgeContextLength: knowledgeContext.length,
         retrievalModel: retrievalResult.searchMeta.model,
       }, 'query start')
 

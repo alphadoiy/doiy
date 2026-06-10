@@ -2,6 +2,7 @@ import type { App } from 'electron'
 import { randomUUID } from 'node:crypto'
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import type {
+  AgentCitation,
   ChatMessage,
   ChatMessagePart,
   ChatPipelineMode,
@@ -10,6 +11,7 @@ import type {
   ChatStreamEventKind,
   ChatStreamEventPayloadMap,
   PiAgentStreamEvent,
+  PiToolApprovalRequest,
   StartChatStreamInput,
 } from '@/shared/ipc'
 import {
@@ -17,8 +19,6 @@ import {
   replaceCitationParts,
 } from '@/shared/chatMessageParts'
 import { stringifyPreview } from '@/shared/textPreview'
-import { startAgentJob } from '../agent/AgentJobStarter'
-import { isAgentEvent } from '../agent/agentHarnessEvents'
 import { DEFAULT_DOIY_APPROVAL_RUNTIME_POLICY } from '../agent/toolApprovalPolicy'
 import { createDefaultToolRegistry } from '../agent/tools'
 import { loadChatModelSettings } from '../preferences/PreferenceService'
@@ -27,7 +27,6 @@ import { ChatSessionService, DEFAULT_CHAT_SESSION_TITLE } from './ChatSessionSer
 import { getLogger } from '../logging/LoggerService'
 import type { DoiyActivatedSkillContext } from '../agent/types'
 import { buildSkillContextPrompt, expandSkillCommand } from '../skills'
-import { appendWikiLog } from '../wiki'
 import { classifyChatStreamError } from './streamErrorPolicy'
 import { ChatDebugLogService } from './ChatDebugLogService'
 import {
@@ -39,9 +38,7 @@ import {
 } from './chatMessageRuntimeAdapters'
 import {
   readPiAssistantError,
-  shellFailureAfterToolCall,
   toCitationPart,
-  toPiAgentStreamEvent,
 } from './chatPiRuntimeAdapters'
 import {
   failIncompleteToolParts,
@@ -53,6 +50,7 @@ import { ChatApprovalCoordinator } from './ChatApprovalCoordinator'
 import { ChatOperationService } from './ChatOperationService'
 import { ChatStreamPresenter } from './ChatStreamPresenter'
 import { ChatTurnLifecycleService } from './ChatTurnLifecycleService'
+import { resolvePipeline, type AgentQueryStreamEvent, type ChatModelMessage } from './pipelines'
 import type { ActiveChatStream, EmitChatStreamEvent } from './ChatStreamTypes'
 
 function shouldBufferAgentMessage(active: ActiveChatStream, message: unknown): boolean {
@@ -98,6 +96,25 @@ function hasVisibleAssistantText(parts: ChatMessagePart[]): boolean {
   return parts.some((part) =>
     (part.type === 'text' || part.type === 'thinking') && part.text.trim().length > 0,
   )
+}
+
+function textFromMessageParts(parts: ChatMessagePart[]): string {
+  return parts
+    .filter((part): part is Extract<ChatMessagePart, { type: 'text' | 'thinking' }> =>
+      part.type === 'text' || part.type === 'thinking',
+    )
+    .map((part) => part.text)
+    .join('')
+    .trim()
+}
+
+function chatMessageToModelMessage(message: ChatMessage): ChatModelMessage | null {
+  const content = textFromMessageParts(message.parts)
+  if (!content) return null
+  if (message.role === 'user') return { role: 'user', content }
+  if (message.role === 'assistant') return { role: 'assistant', content }
+  if (message.role === 'system') return { role: 'system', content }
+  return null
 }
 
 function summarizePiMessageSnapshot(message: unknown): Record<string, unknown> | undefined {
@@ -151,6 +168,7 @@ export class ChatStreamService {
   private readonly activeStreams = new Map<string, ActiveChatStream>()
   private readonly activeSessionStreams = new Map<string, string>()
   private readonly logger = getLogger('chat.stream')
+  private readonly toolRegistry = createDefaultToolRegistry()
   private readonly operationService = new ChatOperationService()
   private readonly runtime: ChatAgentRuntime
   private readonly presenter: ChatStreamPresenter
@@ -264,61 +282,6 @@ export class ChatStreamService {
     this.emit(active, 'chat.session.updated', 'update', {
       session: updatedSession,
     })
-  }
-
-  private scheduleWikiWriteback(input: {
-    answer: string
-    question: string
-    runId: string
-    active?: ActiveChatStream
-  }): void {
-    this.debugLogService.append(input.active?.debugLogPath, {
-      type: 'wiki.writeback.scheduling',
-      timestamp: Date.now(),
-      streamId: input.active?.streamId ?? input.runId,
-      sessionId: input.active?.sessionId ?? '',
-      messageId: input.active?.messageId,
-      data: {
-        runId: input.runId,
-        answerLength: input.answer.length,
-        questionLength: input.question.length,
-      },
-    })
-    appendWikiLog({
-      kind: 'query',
-      title: input.question.slice(0, 80),
-      runId: input.runId,
-      trigger: 'chat',
-      status: 'succeeded',
-    })
-
-    try {
-      startAgentJob({
-        taskType: 'wiki_persist_insight',
-        payload: {
-          question: input.question,
-          answer: input.answer,
-          trigger: 'post-query',
-          sourceRunId: input.runId,
-        },
-      })
-    } catch (error) {
-      this.debugLogService.append(input.active?.debugLogPath, {
-        type: 'wiki.writeback.schedule_failed',
-        timestamp: Date.now(),
-        streamId: input.active?.streamId ?? input.runId,
-        sessionId: input.active?.sessionId ?? '',
-        messageId: input.active?.messageId,
-        data: {
-          runId: input.runId,
-          error: error instanceof Error ? error.message : String(error),
-        },
-      })
-      this.logger.warn({
-        runId: input.runId,
-        error: error instanceof Error ? error.message : String(error),
-      }, 'wiki writeback scheduling failed')
-    }
   }
 
   async startStream(input: StartChatStreamInput): Promise<{
@@ -604,6 +567,202 @@ export class ChatStreamService {
     })
   }
 
+  private buildPipelineContextMessages(
+    sessionId: string,
+    active: ActiveChatStream,
+    question: string,
+  ): ChatModelMessage[] {
+    const messages = this.messageService
+      .listMessages(sessionId)
+      .filter((message) => message.id !== active.messageId && message.status === 'done')
+      .map(chatMessageToModelMessage)
+      .filter((message): message is ChatModelMessage => Boolean(message))
+
+    const last = messages[messages.length - 1]
+    if (!last || last.role !== 'user' || last.content.trim() !== question.trim()) {
+      messages.push({ role: 'user', content: question })
+    }
+
+    return messages
+  }
+
+  private ensureToolOperation(
+    active: ActiveChatStream,
+    input: {
+      args?: unknown
+      toolCallId: string
+      toolName: string
+    },
+  ): string {
+    const existing = active.toolOperationIds.get(input.toolCallId)
+    if (existing) return existing
+
+    const manifest = this.toolRegistry.get(input.toolName)
+    const argsPreview = stringifyPreview(input.args, 2000)
+    const toolOperationId = this.operationService.createOperation({
+      context: {
+        argsPreview,
+        humanIntervention: manifest?.humanIntervention ?? 'unknown',
+        riskLevel: manifest?.riskLevel,
+        runId: active.runId,
+        toolCallId: input.toolCallId,
+        toolName: input.toolName,
+        turnId: active.turnId,
+      },
+      messageId: active.messageId,
+      parentId: active.operationId,
+      sessionId: active.sessionId,
+      streamId: active.streamId,
+      title: input.toolName,
+      turnId: active.turnId,
+      type: 'tool_call',
+    })
+    active.toolOperationIds.set(input.toolCallId, toolOperationId)
+    this.debugLogService.append(active.debugLogPath, {
+      type: 'tool.before_call',
+      timestamp: Date.now(),
+      streamId: active.streamId,
+      sessionId: active.sessionId,
+      messageId: active.messageId,
+      data: {
+        runId: active.runId,
+        toolCallId: input.toolCallId,
+        toolName: input.toolName,
+        humanIntervention: manifest?.humanIntervention ?? 'unknown',
+        riskLevel: manifest?.riskLevel,
+        approvalPolicy: DEFAULT_DOIY_APPROVAL_RUNTIME_POLICY,
+        argsPreview,
+      },
+    })
+
+    return toolOperationId
+  }
+
+  private async requestPipelineToolApproval(
+    active: ActiveChatStream,
+    request: PiToolApprovalRequest,
+  ): Promise<{ approved: boolean; reason?: string }> {
+    if (active.cancelled || active.controller.signal.aborted) {
+      return {
+        approved: false,
+        reason: 'Stream was cancelled before tool execution.',
+      }
+    }
+
+    this.ensureToolOperation(active, {
+      args: request.args,
+      toolCallId: request.toolCallId,
+      toolName: request.toolName,
+    })
+    const decision = await this.approvalCoordinator.requestToolApproval(active, request)
+    return {
+      approved: decision.approved,
+      reason: decision.reason,
+    }
+  }
+
+  private resolvePipelineToolNames(mode: ChatPipelineMode, allowedWriteTools: string[]): Set<string> {
+    if (mode === 'wiki') {
+      return new Set(['wiki_list', 'wiki_read'])
+    }
+
+    const allowedWriteToolSet = new Set(allowedWriteTools)
+    return new Set(
+      this.toolRegistry
+        .list()
+        .filter((manifest) =>
+          manifest.enabledByDefault
+          && (manifest.humanIntervention === 'never' || allowedWriteToolSet.has(manifest.name)),
+        )
+        .map((manifest) => manifest.name),
+    )
+  }
+
+  private applyPipelineEvent(
+    active: ActiveChatStream,
+    event: AgentQueryStreamEvent,
+  ): AgentCitation[] | null {
+    if (event.kind === 'agent.query.meta') {
+      return event.payload.citations
+    }
+    if (event.kind === 'agent.query.pi.event') {
+      this.applyPipelinePiEvent(active, event.payload.event)
+    }
+    return null
+  }
+
+  private applyPipelinePiEvent(active: ActiveChatStream, event: PiAgentStreamEvent): string | null {
+    if (event.type === 'message_end' && shouldBufferAgentMessage(active, event.message)) {
+      active.agentTranscript.push(event.message as AgentMessage)
+      this.debugLogService.append(active.debugLogPath, {
+        type: 'agent.session.message.buffered',
+        timestamp: Date.now(),
+        streamId: active.streamId,
+        sessionId: active.sessionId,
+        messageId: active.messageId,
+        data: {
+          bufferedMessageCount: active.agentTranscript.length,
+          role: (event.message as { role?: unknown }).role,
+          runId: active.runId,
+          turnId: active.turnId,
+        },
+      })
+    }
+    if (active.cancelled) return null
+
+    this.debugLogService.append(active.debugLogPath, {
+      type: 'agent.pi_event.raw',
+      timestamp: Date.now(),
+      streamId: active.streamId,
+      sessionId: active.sessionId,
+      messageId: active.messageId,
+      data: summarizePiStreamEventForLog(event),
+    })
+
+    if (event.type === 'tool_execution_start' || event.type === 'tool_execution_update') {
+      this.ensureToolOperation(active, {
+        args: event.args,
+        toolCallId: event.toolCallId,
+        toolName: event.toolName,
+      })
+    }
+
+    this.presenter.handlePiEvent(active, event)
+
+    if (event.type === 'tool_execution_end') {
+      const toolOperationId = active.toolOperationIds.get(event.toolCallId)
+      this.operationService.finishOperation(
+        toolOperationId,
+        event.isError ? 'failed' : 'succeeded',
+        {
+          context: {
+            isError: event.isError,
+            runId: active.runId,
+            resultPreview: stringifyPreview(event.result, 2000),
+            toolCallId: event.toolCallId,
+            toolName: event.toolName,
+            turnId: active.turnId,
+          },
+          errorMessage: event.isError ? stringifyPreview(event.result, 500) : undefined,
+        },
+      )
+      active.toolOperationIds.delete(event.toolCallId)
+    }
+
+    this.emitPiEvent(active, event)
+
+    if (event.type === 'message_start' || event.type === 'message_end' || event.type === 'turn_end') {
+      return readPiAssistantError(event.message)
+    }
+    if (event.type === 'agent_end') {
+      for (const message of event.messages) {
+        const error = readPiAssistantError(message)
+        if (error) return error
+      }
+    }
+    return null
+  }
+
   private async runModelStream(
     active: ActiveChatStream,
     sessionId: string,
@@ -643,29 +802,23 @@ export class ChatStreamService {
           initialActivatedSkills: options?.initialActivatedSkills,
         },
       })
-      const promptInput = await this.runtime.buildPromptInput({
-        contextDocumentIds: undefined,
-        mode,
-        question,
-      })
-      if (active.cancelled || active.controller.signal.aborted) {
-        return
-      }
       const allowedWriteTools = this.runtime.allowedWriteToolsForRequest(question)
       const runId = active.runId
+      const contextMessages = this.buildPipelineContextMessages(sessionId, active, question)
+      active.activeToolNames = this.resolvePipelineToolNames(mode, allowedWriteTools)
       this.operationService.updateOperation(active.operationId, {
         context: {
+          activeToolNames: [...active.activeToolNames],
           allowedWriteTools,
-          citationCount: promptInput.citations.length,
+          contextMessageCount: contextMessages.length,
           mode,
           model: modelId,
-          promptLength: promptInput.prompt.length,
           runId,
           turnId: active.turnId,
         },
       })
       this.debugLogService.append(active.debugLogPath, {
-        type: 'prompt.built',
+        type: 'pipeline.request.built',
         timestamp: Date.now(),
         streamId: active.streamId,
         sessionId,
@@ -674,231 +827,51 @@ export class ChatStreamService {
           runId,
           mode,
           questionLength: question.length,
-          promptLength: promptInput.prompt.length,
-          citationCount: promptInput.citations.length,
-          citationDocuments: [...new Set(promptInput.citations.map((citation) => citation.documentName || citation.documentId))].slice(0, 20),
+          contextMessageCount: contextMessages.length,
+          activeToolNames: [...active.activeToolNames],
           allowedWriteTools,
         },
       })
-      const harnessSession = await this.runtime.resolveSession({
-        allowedWriteTools,
-        modelId,
-        mode,
-        sessionId,
-        systemPromptAppend: options?.systemPromptAppend,
-        thinkingEnabled: options?.thinkingEnabled === true,
-      })
       if (active.cancelled || active.controller.signal.aborted) {
-        this.runtime.releaseSession(sessionId)
         return
       }
-      active.activeToolNames = new Set(harnessSession.toolNames)
+      const pipeline = resolvePipeline(mode)
+      let terminalModelError: string | null = null
+      let pipelineCitations: AgentCitation[] = []
       this.debugLogService.append(active.debugLogPath, {
-        type: 'agent.session.resolved',
+        type: 'pipeline.execute.started',
         timestamp: Date.now(),
         streamId: active.streamId,
         sessionId,
         messageId: active.messageId,
         data: {
           runId,
-          harness: true,
-          reused: harnessSession.reused,
           mode,
-          model: modelId,
-          allowedWriteTools,
-          activeToolNames: harnessSession.toolNames,
-          configKey: harnessSession.configKey,
-          historyMessageCount: harnessSession.historyMessageCount,
         },
       })
-      const { harness } = harnessSession
-      const registry = createDefaultToolRegistry()
-      let terminalModelError: string | null = null
-      const unsubscribeToolCall = harness.on('tool_call', async (event) => {
-        if (active.cancelled || active.controller.signal.aborted) {
-          return {
-            block: true,
-            reason: 'Stream was cancelled before tool execution.',
-          }
-        }
-        const manifest = registry.get(event.toolName)
-        const argsPreview = stringifyPreview(event.input, 2000)
-        const toolOperationId = this.operationService.createOperation({
-          context: {
-            argsPreview,
-            humanIntervention: manifest?.humanIntervention ?? 'unknown',
-            riskLevel: manifest?.riskLevel,
-            runId,
-            toolCallId: event.toolCallId,
-            toolName: event.toolName,
-            turnId: active.turnId,
-          },
-          messageId: active.messageId,
-          parentId: active.operationId,
-          sessionId,
-          streamId: active.streamId,
-          title: event.toolName,
-          turnId: active.turnId,
-          type: 'tool_call',
-        })
-        active.toolOperationIds.set(event.toolCallId, toolOperationId)
-        this.debugLogService.append(active.debugLogPath, {
-          type: 'tool.before_call',
-          timestamp: Date.now(),
-          streamId: active.streamId,
-          sessionId,
-          messageId: active.messageId,
-          data: {
-            runId,
-            toolCallId: event.toolCallId,
-            toolName: event.toolName,
-            humanIntervention: manifest?.humanIntervention ?? 'unknown',
-            riskLevel: manifest?.riskLevel,
-            approvalPolicy: DEFAULT_DOIY_APPROVAL_RUNTIME_POLICY,
-            argsPreview,
-          },
-        })
-        if (active.lastAssistantStopReason === 'length') {
-          const reason = '模型在工具参数生成过程中触发 length 停止，已阻断本轮工具执行，避免执行半截参数。请重试，或换用工具调用更稳定的模型。'
-          active.streamAbortError = {
-            code: 'INCOMPLETE_TOOL_CALL',
-            message: reason,
-          }
-          this.debugLogService.append(active.debugLogPath, {
-            type: 'tool.before_call.blocked_length_stop',
-            timestamp: Date.now(),
-            streamId: active.streamId,
-            sessionId,
-            messageId: active.messageId,
-            data: {
-              runId,
-              toolCallId: event.toolCallId,
-              toolName: event.toolName,
-              stopReason: active.lastAssistantStopReason,
-              argsPreview,
-              reason,
-            },
-          })
-          this.operationService.finishOperation(toolOperationId, 'failed', {
-            context: {
-              reason,
-              runId,
-              toolCallId: event.toolCallId,
-              turnId: active.turnId,
-            },
-            errorCode: 'INCOMPLETE_TOOL_CALL',
-            errorMessage: reason,
-          })
-          active.toolOperationIds.delete(event.toolCallId)
-          active.controller.abort('length_stop_tool_call')
-          return {
-            block: true,
-            reason,
-          }
-        }
-        if (!manifest) return undefined
-        return this.approvalCoordinator.reviewToolCall({
-          active,
-          args: event.input,
-          manifest,
-          toolCallId: event.toolCallId,
-          toolName: event.toolName,
-        })
+      const result = await pipeline.execute({
+        abortSignal: active.controller.signal,
+        allowedWriteTools,
+        contextMessages,
+        initialActivatedSkills: options?.initialActivatedSkills,
+        modelId,
+        onApprovalRequired: (request) => this.requestPipelineToolApproval(active, request),
+        onEvent: (event) => {
+          const citations = this.applyPipelineEvent(active, event)
+          if (citations) pipelineCitations = citations
+        },
+        onPiEvent: (event) => {
+          terminalModelError = this.applyPipelinePiEvent(active, event) ?? terminalModelError
+        },
+        question,
+        queryMode: 'global',
+        runId,
+        systemPromptAppend: options?.systemPromptAppend,
+        thinkingEnabled: options?.thinkingEnabled === true,
+        wikiWriteback,
       })
-      const unsubscribeToolResult = harness.on('tool_result', async (event) => {
-        return shellFailureAfterToolCall(event.toolName, { content: event.content, details: event.details })
-      })
-      const unsubscribe = harness.subscribe((agentEvent) => {
-        if (!isAgentEvent(agentEvent)) return
-        if (agentEvent.type === 'message_end' && shouldBufferAgentMessage(active, agentEvent.message)) {
-          active.agentTranscript.push(agentEvent.message as AgentMessage)
-          this.debugLogService.append(active.debugLogPath, {
-            type: 'agent.session.message.buffered',
-            timestamp: Date.now(),
-            streamId: active.streamId,
-            sessionId,
-            messageId: active.messageId,
-            data: {
-              bufferedMessageCount: active.agentTranscript.length,
-              role: (agentEvent.message as { role?: unknown }).role,
-              runId,
-              turnId: active.turnId,
-            },
-          })
-        }
-        if (active.cancelled) return
-        const event = toPiAgentStreamEvent(agentEvent)
-        this.debugLogService.append(active.debugLogPath, {
-          type: 'agent.pi_event.raw',
-          timestamp: Date.now(),
-          streamId: active.streamId,
-          sessionId,
-          messageId: active.messageId,
-          data: summarizePiStreamEventForLog(event),
-        })
-        this.presenter.handlePiEvent(active, event)
-        if (event.type === 'message_start' || event.type === 'message_end' || event.type === 'turn_end') {
-          terminalModelError = readPiAssistantError(event.message) ?? terminalModelError
-        } else if (event.type === 'agent_end') {
-          for (const message of event.messages) {
-            terminalModelError = readPiAssistantError(message) ?? terminalModelError
-          }
-        }
-        if (event.type === 'tool_execution_end') {
-          const toolOperationId = active.toolOperationIds.get(event.toolCallId)
-          this.operationService.finishOperation(
-            toolOperationId,
-            event.isError ? 'failed' : 'succeeded',
-            {
-              context: {
-                isError: event.isError,
-                runId,
-                resultPreview: stringifyPreview(event.result, 2000),
-                toolCallId: event.toolCallId,
-                toolName: event.toolName,
-                turnId: active.turnId,
-              },
-              errorMessage: event.isError ? stringifyPreview(event.result, 500) : undefined,
-            },
-          )
-          active.toolOperationIds.delete(event.toolCallId)
-        }
-        this.emitPiEvent(active, event)
-      })
-      const abortHandler = () => {
-        void harness.abort()
-      }
-      active.controller.signal.addEventListener('abort', abortHandler, { once: true })
-      try {
-        this.debugLogService.append(active.debugLogPath, {
-          type: 'agent.prompt.started',
-          timestamp: Date.now(),
-          streamId: active.streamId,
-          sessionId,
-          messageId: active.messageId,
-          data: {
-            runId,
-            promptLength: promptInput.prompt.length,
-          },
-        })
-        await harness.prompt(promptInput.prompt)
-        await harness.waitForIdle()
-        this.debugLogService.append(active.debugLogPath, {
-          type: 'agent.prompt.idle',
-          timestamp: Date.now(),
-          streamId: active.streamId,
-          sessionId,
-          messageId: active.messageId,
-          data: {
-            runId,
-          },
-        })
-      } finally {
-        active.controller.signal.removeEventListener('abort', abortHandler)
-        unsubscribe()
-        unsubscribeToolCall()
-        unsubscribeToolResult()
-        this.runtime.releaseSession(sessionId)
+      if (pipelineCitations.length === 0) {
+        pipelineCitations = result.citations
       }
 
       if (active.cancelled) {
@@ -917,6 +890,26 @@ export class ChatStreamService {
         model: modelId,
       })
 
+      const returnedAnswer = result.answer.trim()
+      const currentBeforeAnswer = this.messageService.getMessage(active.messageId)
+      const existingAnswerText = summarizeFinalAssistantParts(currentBeforeAnswer?.parts ?? []).normalizedAnswer
+      if (returnedAnswer && currentBeforeAnswer && !existingAnswerText) {
+        const nextParts = appendAssistantTextDelta(currentBeforeAnswer.parts, returnedAnswer, 'text')
+        const updatedMessage = this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
+        this.debugLogService.append(active.debugLogPath, {
+          type: 'message.pipeline_answer.appended',
+          timestamp: Date.now(),
+          streamId: active.streamId,
+          sessionId,
+          messageId: active.messageId,
+          data: {
+            runId: active.runId,
+            answerLength: returnedAnswer.length,
+            partCountAfter: updatedMessage?.parts.length ?? nextParts.length,
+          },
+        })
+      }
+
       const current = this.messageService.getMessage(active.messageId)
       const { hasTextContent, normalizedAnswer, toolCount } = summarizeFinalAssistantParts(current?.parts ?? [])
       this.debugLogService.append(active.debugLogPath, {
@@ -934,10 +927,10 @@ export class ChatStreamService {
         },
       })
 
-      if (promptInput.citations.length > 0) {
+      if (pipelineCitations.length > 0) {
         const latestMessage = this.messageService.getMessage(active.messageId)
         if (latestMessage) {
-          const citationParts = promptInput.citations.slice(0, 8).map(toCitationPart)
+          const citationParts = pipelineCitations.slice(0, 8).map(toCitationPart)
           this.messageService.updateMessageParts(active.messageId, replaceCitationParts(latestMessage.parts, citationParts), 'streaming')
           this.debugLogService.append(active.debugLogPath, {
             type: 'message.citations.appended',
@@ -948,20 +941,11 @@ export class ChatStreamService {
             data: {
               runId: active.runId,
               citationCount: citationParts.length,
-              totalCitationCount: promptInput.citations.length,
+              totalCitationCount: pipelineCitations.length,
               documents: citationParts.map((part) => part.documentName || part.documentId),
             },
           })
         }
-      }
-
-      if (mode === 'wiki' && wikiWriteback && normalizedAnswer) {
-        this.scheduleWikiWriteback({
-          answer: normalizedAnswer,
-          active,
-          question,
-          runId,
-        })
       }
 
       const messageBeforeDone = this.messageService.getMessage(active.messageId)
