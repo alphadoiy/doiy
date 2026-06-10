@@ -4,6 +4,7 @@ import { AgentHarness, InMemorySessionRepo } from '@earendil-works/pi-agent-core
 import type { AgentMessage } from '@earendil-works/pi-agent-core'
 import { NodeExecutionEnv } from '@earendil-works/pi-agent-core/node'
 import type { AgentCitation, ChatPipelineMode } from '@/shared/ipc'
+import { buildDoiyOperationalPromptRules } from '../agent/DoiyPromptRules'
 import { resolveModelConfig } from '../agent/PiModelResolver'
 import { buildAgentTools, buildWikiTools } from '../agent/tools'
 import { loadAgentWorkspaceSettings } from '../preferences/PreferenceService'
@@ -187,12 +188,13 @@ export class ChatAgentRuntime {
             : '回答中不要编造未命中的事实；依据不足时明确说明未找到足够依据。',
           `你有以下工具可用：${toolNames.join('、')}。根据任务需要合理使用工具。`,
           '你可以使用写入工具来创建笔记、文档或执行命令，但请谨慎操作，执行前确认用户意图。',
-          'Skill 链路规则：Skill 是本地文件夹。若用户点名或任务明显匹配某个 Skill，必须先调用 skill_use 加载该 Skill；如果当前 prompt 已包含 <doiy_skills> 或 <skill> 块，则说明 Skill 已加载，直接依据其中的 SKILL.md 使用 read/glob/rg、skill_action_run 或 shell 等工具继续。不要只口头提到 Skill，也不要绕过已加载的 Skill 指令直接执行 shell。',
-          '生成 HTML、Markdown、JSON、CSV、SVG、脚本或其他文本文件时，优先使用 file_write 写入真实文件；修改已有文件时使用 file_edit 做精确替换。不要用 shell heredoc、python - <<EOF 或 note_write/knowledge_create 保存中间 HTML、临时文件或最终产物。note_write 只用于用户明确要求创建/更新笔记。',
-          '生成 PDF、图片、表格等需要程序转换的产物时，先用 file_write 写入源文件，再用 shell 运行转换命令；最终文件必须在 .doiy/runtime/artifacts/skills 下，不能放在工作区根目录。',
-          '运行 Skill 脚本或转换命令时，如果 skill_read/skill_use 返回的 runtimeManifest.actions 有合适动作，优先用 skill_action_run，并只传脚本参数 args，不要把 python/node/bash 或 entrypoint 放进 args。没有合适 action 时再用 shell；需要隔离执行、安装依赖或使用容器预置能力时，必须设置 envProfile="sandbox"，它会在受控运行容器中执行，不要把依赖安装到宿主系统。若缺少 Python 包，用 shell envProfile="sandbox" 执行 python -m pip install ... 安装到容器后重试；若缺少其他语言包，用对应包管理器安装到容器或工作区。若缺少原生库，更新并重建 sandbox 镜像，不要安装到宿主系统。命令报错时根据 stderr/stdout 调整路径、参数或依赖安装步骤继续推进。',
-          'shell 命令可能 30 秒软超时并返回 processId；这表示进程仍在运行。先用 shell action="observe" 查看 stdout/stderr 和完成状态，再决定继续等待、终止或调整命令，避免重复启动同一长任务。若 shell 结果 ok=false、failed=true 或 exitCode 非 0，必须把该步骤视为失败。',
-          '交付文件前必须用 shell/read 验证目标文件真实存在、大小合理，并确认工具返回 artifacts 中包含最终文件；如果 PDF 没生成，不要声称完成 PDF，只能说明已生成的替代产物和失败原因。',
+          ...buildDoiyOperationalPromptRules({
+            artifactRule: 'chat',
+            deliveryVerification: 'full',
+            shellTimeout: true,
+            skillRuntimeRule: 'conversion',
+            strictSkillChain: true,
+          }),
           '回答尽量简洁，中文输出。',
           buildAvailableSkillsPrompt(),
         ].join('\n')

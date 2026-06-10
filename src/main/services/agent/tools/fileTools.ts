@@ -5,6 +5,8 @@ import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import { diffArtifacts, scanArtifactCandidateRoots } from './artifactScan'
 import { isPathWithinRoots, normalizePath, toReadableFilePath } from './pathUtils'
 
+const MAX_INLINE_DOCUMENT_WRITE_CHARS = 12_000
+
 type FileEdit = {
   oldText: string
   newText: string
@@ -19,6 +21,24 @@ function ensureWorkspacePath(inputPath: string, roots: string[]): string {
   const resolved = normalizePath(inputPath)
   if (!isPathWithinRoots(resolved, roots)) throw new Error('Path is outside approved workspace roots.')
   return resolved
+}
+
+function looksLikeLongGeneratedDocument(filePath: string, content: string): boolean {
+  if (content.length <= MAX_INLINE_DOCUMENT_WRITE_CHARS) return false
+  const ext = path.extname(filePath).toLowerCase()
+  if (ext === '.html' || ext === '.htm' || ext === '.md' || ext === '.json') return true
+  return /<(?:!doctype|html|head|body|style|section)\b/i.test(content)
+}
+
+function longDocumentWriteGuidance(filePath: string, contentLength: number): string {
+  return [
+    `file_write content is too large for a single model-generated tool call (${contentLength} chars).`,
+    `Target: ${filePath}`,
+    'For long document or PDF deliverables, do not inline the complete HTML/Markdown in one file_write call.',
+    'Split the source into smaller file_write calls using mode="append", or write a genuinely compact payload, then render or convert from the written file path.',
+    'skill_action_run does not carry large document content; it should receive paths to files that already exist.',
+    'For Kami PDF tasks: create the source/payload under .doiy/runtime/artifacts/skills, then call skill_action_run with skill="kami", actionId="render_pdf", and args like ["--input", "artifact://skills/<payload>.json", "--out-dir", "artifact://skills/<output-dir>"].',
+  ].join('\n')
 }
 
 function stripBom(content: string): { bom: string; text: string } {
@@ -115,21 +135,37 @@ export function createFileWriteTool(roots: string[]): AgentTool {
   return {
     name: 'file_write',
     label: '写入文件',
-    description: 'Create or overwrite a UTF-8 file inside approved workspace roots. Use this for generated HTML, Markdown, JSON, CSV, SVG, text, scripts, and other file artifacts instead of shell heredocs.',
+    description: 'Create, overwrite, or append to a UTF-8 file inside approved workspace roots. Use this for generated HTML, Markdown, JSON, CSV, SVG, text, scripts, and other file artifacts instead of shell heredocs. For long generated documents, write smaller append chunks; skill_action_run should only receive paths to files already written.',
     parameters: Type.Object({
-      path: Type.String({ description: 'Absolute or workspace-relative file path to create or overwrite.' }),
-      content: Type.String({ description: 'Complete UTF-8 file content to write.' }),
+      path: Type.String({ description: 'Absolute or workspace-relative target file path.' }),
+      content: Type.String({ description: 'UTF-8 content for this write or append operation.' }),
+      mode: Type.Optional(Type.Union([
+        Type.Literal('overwrite'),
+        Type.Literal('append'),
+      ], { description: 'Defaults to "overwrite". Use "append" for long files split into multiple chunks.' })),
     }),
     execute: async (toolCallId, rawParams): Promise<AgentToolResult<any>> => {
-      const params = rawParams as { path: string; content: string }
+      const params = rawParams as { path: string; content: string; mode?: string }
       const resolved = ensureWorkspacePath(params.path, roots)
+      if (looksLikeLongGeneratedDocument(resolved, params.content)) {
+        throw new Error(longDocumentWriteGuidance(toReadableFilePath(resolved, roots), params.content.length))
+      }
+      const mode = params.mode ?? 'overwrite'
+      if (mode !== 'overwrite' && mode !== 'append') {
+        throw new Error(`Unsupported file_write mode: ${mode}`)
+      }
       const existed = fs.existsSync(resolved)
       const beforeArtifacts = scanArtifactCandidateRoots(path.dirname(resolved), roots)
       fs.mkdirSync(path.dirname(resolved), { recursive: true })
-      fs.writeFileSync(resolved, params.content, 'utf8')
+      if (mode === 'append') {
+        fs.appendFileSync(resolved, params.content, 'utf8')
+      } else {
+        fs.writeFileSync(resolved, params.content, 'utf8')
+      }
       const result = {
         ...buildResult(toolCallId, 'file_write', resolved, roots, beforeArtifacts),
-        action: existed ? 'overwritten' : 'created',
+        action: mode === 'append' ? (existed ? 'appended' : 'created') : (existed ? 'overwritten' : 'created'),
+        mode,
       }
       return { content: [{ type: 'text', text: JSON.stringify(result) }], details: result }
     },

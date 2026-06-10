@@ -160,6 +160,13 @@ export const doiyToolManifests: DoiyToolManifest[] = [
     executionScope: 'main',
     humanIntervention: 'required',
     name: 'file_write',
+    prompt: {
+      guidelines: [
+        'Use file_write for short or moderate UTF-8 files, not for very long generated HTML/Markdown document bodies.',
+        'For long PDF/report/guide deliverables, split source files across multiple file_write calls with mode="append", or write a genuinely compact payload. skill_action_run should receive paths to already-written files, not large document content.',
+      ],
+      snippet: 'Create, overwrite, or append to a UTF-8 file inside approved workspace roots. Keep each content chunk moderate; for long document artifacts, write source chunks first, then render via skill_action_run.',
+    },
     riskLevel: 'review',
     title: '写入文件',
   }),
