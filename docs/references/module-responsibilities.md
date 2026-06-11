@@ -1,7 +1,7 @@
 # 模块职责边界
 
-版本：v0.4  
-更新时间：2026-04-19
+版本：v0.5  
+更新时间：2026-06-11
 
 ## Main（src/main/index.ts 及后续 services）
 
@@ -68,8 +68,8 @@
 职责：
 
 1. Agent 任务统一入口与任务队列管理
-2. Query 最小可用检索执行（内容切块 + 片段引用返回）、后台任务调度、运行日志追加
-3. Agent 运行状态广播、本地审计记录与任务持久化恢复
+2. `AgentQueryEngine` 负责 query 模型执行面：Hybrid Search 预检索、RAG 上下文注入、citation 事件、工具集、pi-agent 流式事件与回答组装
+3. `AgentOrchestrator` 负责任务创建、队列执行、取消、运行状态广播、本地审计记录与任务持久化恢复
 4. Agent Repository 分层（Job/Run/Idempotency）与重试/退避策略执行
 
 非职责：
@@ -77,6 +77,25 @@
 1. 直接承担渲染层状态管理
 2. 直接持有 UI 组件逻辑
 3. 绕过 IPC 直接暴露给 Renderer
+4. 决定聊天/知识库/wiki 模式路由策略（由 `services/chat/pipelines/*` 负责）
+
+### `services/chat/*`
+
+职责：
+
+1. Chat 会话、消息、parts 与 stream 事件的持久化和前端适配
+2. `ChatStreamService` 负责 `chat:start-stream` 生命周期、工具审批、取消、消息落库与 `chat:stream-event` 推送
+3. `services/chat/pipelines/*` 负责统一 Pipeline Mode 路由：
+   - `default`：复用 `AgentQueryEngine`，跳过前置 RAG 注入
+   - `knowledge`：复用 `AgentQueryEngine`，运行 Hybrid Search 并将检索上下文注入 prompt
+   - `wiki`：委托 `WikiQueryService` 基于 wiki 文档回答，可选写回 insight
+4. 为主聊天页和知识库页流式查询提供同一套 pipeline 策略入口
+
+非职责：
+
+1. 文档导入、分块、embedding 与索引重建
+2. 直接实现 Hybrid Search 排序策略
+3. 直接管理 wiki 文档编译与存储
 
 ### `services/aiEdit/*`
 

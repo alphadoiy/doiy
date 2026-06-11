@@ -1,5 +1,7 @@
 # Doiy Agent 工作区与工具化执行方案（2026-04-15）
 
+> 已归档：该计划记录 2026-04 的实现方向，后续已由 pi-agent 事件、ChatStreamService 适配层与 PipelineRegistry 收敛。当前规范以 `docs/references/`、`docs/architecture/` 与 2026-06 查询链路收敛记录为准。
+
 ## 背景
 
 当前 Doiy 主进程已具备 Agent 基础运行骨架（`AgentOrchestrator`、`AgentJobQueue`、`AgentScheduler`、`AgentRunLogger`、`agent:*` IPC），但尚未形成“可控工作区 + 统一工具协议 + 子代理执行 + 完整流式工具事件”的闭环能力。

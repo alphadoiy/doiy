@@ -1,6 +1,6 @@
 # Doiy 目标架构与模块设计（MVP -> v0.3）
 
-更新时间：2026-04-29
+更新时间：2026-06-11
 
 ## 1. 架构目标
 
@@ -100,8 +100,8 @@ doiy/
 - 定时/空闲触发后台 Agent 任务，负责周期性 lint 等调度。
 
 11. `AgentQueryEngine`
-- Agent 统一模型执行面，负责上下文归并、工具调用、流式事件与回答组装；`agent:query*` 与 `chat:start-stream` 共享该执行链路。
-- 所有 Pipeline 模式（default / knowledge / 未来扩展）共享同一 QueryEngine 实例与同一 tools 集合。
+- Agent query 模型执行面，负责 Hybrid Search 预检索、RAG 上下文注入、citation、工具调用、pi-agent 流式事件与回答组装。
+- `default/knowledge` Pipeline 共享同一 QueryEngine 实例与同一 tools 集合；`wiki` Pipeline 使用独立 `WikiQueryService`。
 
 12. `RuntimeRegistry`
 - 多运行时注册中心，统一管理 Node/Python 等 provider 的 detect / health / provision / execute。
@@ -116,8 +116,11 @@ doiy/
 - 提供跨平台（darwin/win/linux, arch）可执行路径与 venv python/pip 解析。
 
 15. `ChatPipelineRegistry`
-- Chat 请求前置路由层，根据 `mode` 字段将请求分派到不同 Pipeline 策略。
-- 每个 Pipeline 仅控制 `skipKnowledgeRetrieval`、`systemPrompt`、`modelMessages` 等 `ExecuteOptions`，不干预工具集或执行引擎。
+- Chat 与知识库流式 query 的前置路由层，根据 `mode/pipelineMode` 将请求分派到不同 Pipeline 策略。
+- 当前 Pipeline：
+  - `DefaultPipeline`：复用 `AgentQueryEngine`，`skipKnowledgeRetrieval=true`
+  - `KnowledgePipeline`：复用 `AgentQueryEngine`，`skipKnowledgeRetrieval=false`，并下传 `queryMode/contextDocumentIds`
+  - `WikiPipeline`：委托 `WikiQueryService`，基于 wiki 文档回答，并支持可选 insight 写回
 - 位于 `src/main/services/chat/pipelines/`，通过 `registerPipeline` / `resolvePipeline` 管理。
 
 16. `AgentRunLogger`
@@ -142,7 +145,7 @@ doiy/
 
 2. `chat` 域
 - 消息流、消息块、重试/追问/改写。
-- 渲染层仍消费 `chat.stream.*` 协议；主进程执行链路统一复用 `AgentQueryEngine`（不再维护独立 LLM pipeline）。
+- 渲染层仍消费 `chat.stream.*` 协议；主进程先经 `PipelineRegistry` 路由，随后由 `AgentQueryEngine` 或 `WikiQueryService` 执行。
 - 输入框支持 Pipeline Mode 选择器（默认模式 / 知识库模式 / Wiki 模式），通过 `useChatStore.pipelineMode` 管理，经 IPC `mode` 字段传递至后端 `PipelineRegistry` 路由。
 
 3. `knowledge` 域
@@ -160,10 +163,11 @@ doiy/
 ## 4.1 模型问答流
 
 1. Renderer 提交问题与上下文
-2. Main `ModelRoutingService` 选择模型
-3. Provider 适配器执行请求
-4. 主进程通过统一流事件封套回传流式事件
-5. Renderer 按 `streamId` 归并事件并组装消息块渲染
+2. Main 根据入口选择链路：`chat:start-stream` 直接进入 `ChatStreamService`，知识库页 `agent:query-stream` 创建 query job
+3. 两个入口在 `PipelineRegistry` 收敛到 `default/knowledge/wiki` Pipeline
+4. `default/knowledge` 由 `AgentQueryEngine` 解析模型配置并通过 pi-agent 运行模型与工具；`wiki` 由 `WikiQueryService` 基于 wiki 文档回答
+5. 主进程通过统一流事件封套回传流式事件
+6. Renderer 按 `streamId` 归并事件并组装消息块渲染
 
 推荐流事件建模：
 
@@ -177,8 +181,10 @@ doiy/
 1. 用户导入文档
 2. `KnowledgeIngestService` 解析+切块+向量化
 3. 写入 SQLite（元数据）与向量索引
-4. 提问时 `HybridSearchService` 返回片段
-5. LLM 生成答案并附带引用
+4. 知识库模式提问时，`KnowledgePipeline` 调用 `AgentQueryEngine`
+5. `AgentQueryEngine` 调用 `HybridSearchService`，执行向量召回 + FTS 召回 + RRF 融合 + rerank
+6. 检索命中的 chunks 被注入最终模型 prompt，并通过 citation 事件返回给前端
+7. LLM 生成答案并附带引用
 
 ## 4.3 Agent Runtime 流（当前已落地骨架）
 
@@ -222,8 +228,8 @@ doiy/
 6. `src/main/ipc/handlers/agent.ts`
 7. `src/preload/index.ts` 已新增 Agent API 桥接
 8. `src/shared/ipc.ts` 已新增 Agent 类型定义
-9. `src/main/services/chat/ChatStreamService.ts` 已改为委托 `AgentQueryEngine` 执行模型与工具调用
-10. `src/main/services/chat/pipelines/` Pipeline Mode 路由层（DefaultPipeline / KnowledgePipeline / PipelineRegistry）
+9. `src/main/services/chat/ChatStreamService.ts` 负责聊天 stream 生命周期、消息落库、工具审批与前端事件适配
+10. `src/main/services/chat/pipelines/` Pipeline Mode 路由层（DefaultPipeline / KnowledgePipeline / WikiPipeline / PipelineRegistry）
 11. `src/renderer/src/components/chat/ModeSelector.tsx` 前端 Pipeline 模式选择器组件
 
 当前新增映射（Runtime）：
@@ -278,7 +284,7 @@ doiy/
 4. Agent 能力优先沉入 Main 层统一运行时，不把队列、调度、日志散落到各业务服务。
 5. 后台任务必须统一走状态机/队列模型，避免各模块私有定时器失控。
 
-## 8. Agent 当前落地状态（2026-04-11）
+## 8. Agent 当前落地状态（2026-06-11）
 
 已完成：
 
@@ -292,16 +298,18 @@ doiy/
 4. 本地 `wiki/log.md` 运行日志追加
 5. 周期性 scheduler 骨架
 6. `agent_jobs` 持久化与重启恢复（queued 回放、running 中断恢复）
-7. Query 最小可用检索链路（轻量词匹配 + 段落/页级引用）
+7. Hybrid Search 检索链路（向量召回 + FTS 召回 + RRF 融合 + rerank）与段落/页级引用
 8. P1 Runtime hardening：Repo 分层、任务 retry/backoff、`agent:start-job` 幂等键
+9. 主聊天页与知识库页流式 query 收敛到 `PipelineRegistry`
+10. 知识库模式 RAG：检索 chunks 注入最终模型 prompt，并返回 citation
+11. Wiki 查询 Pipeline：基于 wiki 文档回答，支持可选 insight 写回
 
 未完成：
 
-1. 真实模型网关接入
-2. Hybrid Search（BM25+向量）与 embedding
-3. Wiki 页面自维护
-4. verification / memory extraction 的真实执行链路
-5. 可配置 token budget 与模型路由策略
+1. 后台 lint / extract / write / verification 的真实业务闭环
+2. Wiki 编译与自维护质量继续增强
+3. 可配置 token budget 与更细粒度模型路由策略
+4. 更完整的工具审批恢复与失败补偿
 
 ## 9. Notes 编辑器架构（2026-04-19 更新，Lexical → ProseMirror 迁移完成）
 

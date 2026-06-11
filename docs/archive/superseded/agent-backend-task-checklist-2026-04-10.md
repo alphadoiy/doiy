@@ -1,5 +1,7 @@
 # Doiy Agent 后端任务清单（一次性全量版）
 
+> 已归档：该清单是 2026-04 的一次性规划，部分事项已落地，部分事项已被当前 Pipeline/Agent/Wiki 实现替代。当前规范以 `docs/references/`、`docs/architecture/` 与 2026-06 查询链路收敛记录为准。
+
 版本：v1.0  
 更新时间：2026-04-10
 
