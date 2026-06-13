@@ -55,7 +55,7 @@ const shellApproval: PendingChatToolApproval = {
   },
   inputPreview: JSON.stringify(
     {
-      command: 'pnpm -s typecheck',
+      command: 'pnpm -s typecheck --pretty false --project tsconfig.json --noErrorTruncation && pnpm -s lint --max-warnings 0 && pnpm -s ui:build',
       cwd: '/Users/alphadoiy/Coding/doiy-pi-event-migration',
       envProfile: 'default',
     },
