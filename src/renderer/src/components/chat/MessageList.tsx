@@ -1,7 +1,7 @@
 import { memo, useMemo, type Ref } from 'react'
 import { VList } from 'virtua'
 import type { VListHandle } from 'virtua'
-import MessageBubble from './MessageBubble'
+import MessageBubble, { AssistantPendingLoader } from './MessageBubble'
 import {
   selectChatMessageById,
   selectIsChatMessageStreaming,
@@ -18,6 +18,7 @@ interface MessageListProps {
   onVirtualScroll?: (offset: number) => void
   onVirtualScrollEnd?: () => void
   disableMountAnimation?: boolean
+  showPendingStreamLoader?: boolean
 }
 
 interface MessageItemProps {
@@ -57,6 +58,7 @@ export default function MessageList({
   onVirtualScroll,
   onVirtualScrollEnd,
   disableMountAnimation = false,
+  showPendingStreamLoader = false,
 }: MessageListProps) {
   const keepMounted = useMemo(() => {
     if (!keepMountedMessageIds?.length) return undefined
@@ -69,10 +71,12 @@ export default function MessageList({
     return indices
   }, [keepMountedMessageIds, messageIds])
 
-  const data = useMemo(
-    () => bottomPadding > 0 ? [...messageIds, '__chat-bottom-spacer__'] : messageIds,
-    [bottomPadding, messageIds],
-  )
+  const data = useMemo(() => {
+    const items = showPendingStreamLoader
+      ? [...messageIds, '__chat-pending-stream-loader__']
+      : messageIds
+    return bottomPadding > 0 ? [...items, '__chat-bottom-spacer__'] : items
+  }, [bottomPadding, messageIds, showPendingStreamLoader])
 
   if (virtualized) {
     return (
@@ -90,6 +94,14 @@ export default function MessageList({
         {(messageId) => {
           if (messageId === '__chat-bottom-spacer__') {
             return <div style={{ height: bottomPadding }} />
+          }
+
+          if (messageId === '__chat-pending-stream-loader__') {
+            return (
+              <div className="pb-5">
+                <AssistantPendingLoader shouldAnimateMount={!disableMountAnimation} />
+              </div>
+            )
           }
 
           return (
@@ -116,6 +128,9 @@ export default function MessageList({
           disableMountAnimation={disableMountAnimation}
         />
       ))}
+      {showPendingStreamLoader && (
+        <AssistantPendingLoader shouldAnimateMount={!disableMountAnimation} />
+      )}
     </div>
   )
 }

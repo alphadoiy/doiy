@@ -6,13 +6,12 @@ import type {
   ChatStreamEvent,
   ChatMessageErrorPart,
   ChatToolApproval,
-  PiAgentStreamEvent,
   RichInputDocument,
   RichInputSubmitPayload,
   SkillMention,
   SettingsChangedPayload,
 } from '@/shared/ipc'
-import { appendAssistantTextDelta } from '@/shared/chatMessageParts'
+import { appendAssistantTextDelta, readPiTextStreamDelta } from '@/shared/chatMessageParts'
 import { removeToolResultThinkingPlaceholders } from '@/shared/chatThinking'
 import { useTabStore } from './useTabStore'
 import { getLogger } from '../lib/logger'
@@ -110,21 +109,6 @@ function makeStreamingAssistantMessage(sessionId: string, messageId: string, tim
     status: 'streaming',
     createdAt: timestamp,
     updatedAt: timestamp,
-  }
-}
-
-function readPiTextDelta(event: PiAgentStreamEvent): {
-  partType: 'text' | 'thinking'
-  delta: string
-} | null {
-  if (event.type !== 'message_update') return null
-  const type = event.assistantMessageEvent.type
-  if (type !== 'text_delta' && type !== 'thinking_delta') return null
-  const delta = typeof event.assistantMessageEvent.delta === 'string' ? event.assistantMessageEvent.delta : ''
-  if (!delta) return null
-  return {
-    delta,
-    partType: type === 'thinking_delta' ? 'thinking' : 'text',
   }
 }
 
@@ -261,7 +245,7 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
             isSending: true,
           }
         }
-        const textDelta = readPiTextDelta(e.payload.event)
+        const textDelta = readPiTextStreamDelta(e.payload.event)
         if (textDelta) {
           return {
             messagesBySession: {

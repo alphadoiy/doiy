@@ -3,7 +3,6 @@ import {
   Profiler,
   useEffect,
   useMemo,
-  useRef,
   useSyncExternalStore,
 } from 'react'
 import ReactMarkdown from 'react-markdown'
@@ -308,12 +307,10 @@ function OpenMarkdownBlock({
 }
 
 function StreamingMarkdown({
-  text,
   isStreaming,
   markdownComponents,
   partKey,
 }: {
-  text: string
   isStreaming: boolean
   markdownComponents: Components
   partKey?: string
@@ -324,18 +321,6 @@ function StreamingMarkdown({
   )
   const streamAnimateState = useMemo<StreamAnimateState>(() => ({ births: [], partKey }), [partKey])
   const snapshot = useSyncExternalStore(runtime.subscribe, runtime.getSnapshot, runtime.getSnapshot)
-
-  useEffect(() => {
-    if (!partKey || !text) return
-
-    // Reconcile if the engine has less data than the current text.
-    // This handles remounts where the store continued receiving updates
-    // while this component was unmounted.
-    const { rawLength } = runtime.getSnapshot().metrics
-    if (rawLength >= text.length) return
-
-    streamingRenderEngine.dispatch({ type: 'reconcile', partKey: partKey as StreamPartKey, text })
-  }, [partKey, runtime, text])
 
   const openBlock = snapshot.openBlock
 
@@ -374,13 +359,6 @@ export default function ChatMarkdownRenderer({
     [options],
   )
   const visualStreaming = isStreaming
-  const hasStreamedRef = useRef(false)
-
-  useEffect(() => {
-    if (isStreaming) {
-      hasStreamedRef.current = true
-    }
-  }, [isStreaming])
 
   useEffect(() => {
     onVisualStreamingChange?.(visualStreaming)
@@ -390,13 +368,10 @@ export default function ChatMarkdownRenderer({
     return null
   }
 
-  const useStreamingRuntime = visualStreaming || hasStreamedRef.current
-
   return (
     <div className="text-[14px] leading-7">
-      {useStreamingRuntime ? (
+      {visualStreaming ? (
         <StreamingMarkdown
-          text={text}
           isStreaming={visualStreaming}
           markdownComponents={markdownComponents}
           partKey={partKey}

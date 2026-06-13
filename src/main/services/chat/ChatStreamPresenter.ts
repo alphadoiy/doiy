@@ -29,6 +29,10 @@ function mergeAssistantContentSnapshot(
   contentParts: ChatMessagePart[],
 ): ChatMessagePart[] {
   if (contentParts.length === 0) return existingParts
+  if (existingParts.some((part) => isAssistantTextPart(part) && part.text.length > 0)) {
+    return existingParts
+  }
+
   const preservedParts = existingParts.filter((part) => !isAssistantTextPart(part))
   const pipelineParts = preservedParts.filter((part) => part.type === 'pipeline')
   const trailingParts = preservedParts.filter((part) => part.type !== 'pipeline')

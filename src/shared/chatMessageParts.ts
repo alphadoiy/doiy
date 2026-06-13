@@ -2,11 +2,16 @@ import type {
   ArtifactRef,
   ChatMessagePart,
   ChatMessageToolPart,
+  PiAgentStreamEvent,
 } from './ipc'
 import { removeToolResultThinkingPlaceholders, TOOL_RESULT_THINKING_PLACEHOLDER } from './chatThinking'
 
 export type AssistantTextPartType = 'text' | 'thinking'
 export type AssistantTextPart = Extract<ChatMessagePart, { type: AssistantTextPartType }>
+export type AssistantTextDelta = {
+  partType: AssistantTextPartType
+  delta: string
+}
 
 export function isAssistantTextPart(part: ChatMessagePart): part is AssistantTextPart {
   return part.type === 'text' || part.type === 'thinking'
@@ -16,6 +21,20 @@ function stripEmptyAssistantTextPlaceholders(parts: ChatMessagePart[]): ChatMess
   return parts.filter((part) => !isAssistantTextPart(part) || part.text.length > 0)
 }
 
+function prepareAssistantTextDeltaParts(
+  parts: ChatMessagePart[],
+  delta: string,
+  partType: AssistantTextPartType = 'text',
+): ChatMessagePart[] {
+  const textCanReplaceToolPlaceholder =
+    partType === 'text'
+    || (partType === 'thinking' && delta !== TOOL_RESULT_THINKING_PLACEHOLDER)
+
+  return stripEmptyAssistantTextPlaceholders(
+    textCanReplaceToolPlaceholder ? removeToolResultThinkingPlaceholders(parts) : [...parts],
+  )
+}
+
 export function appendAssistantTextDelta(
   parts: ChatMessagePart[],
   delta: string,
@@ -23,13 +42,7 @@ export function appendAssistantTextDelta(
 ): ChatMessagePart[] {
   if (!delta) return parts
 
-  const textCanReplaceToolPlaceholder =
-    partType === 'text'
-    || (partType === 'thinking' && delta !== TOOL_RESULT_THINKING_PLACEHOLDER)
-
-  const next = stripEmptyAssistantTextPlaceholders(
-    textCanReplaceToolPlaceholder ? removeToolResultThinkingPlaceholders(parts) : [...parts],
-  )
+  const next = prepareAssistantTextDeltaParts(parts, delta, partType)
   const last = next[next.length - 1]
 
   if (last?.type === partType) {
@@ -42,6 +55,33 @@ export function appendAssistantTextDelta(
 
   next.push({ type: partType, text: delta } as ChatMessagePart)
   return next
+}
+
+export function resolveAssistantTextDeltaPartIndex(
+  parts: ChatMessagePart[],
+  delta: string,
+  partType: AssistantTextPartType = 'text',
+): number {
+  const next = prepareAssistantTextDeltaParts(parts, delta, partType)
+  const last = next[next.length - 1]
+
+  if (last?.type === partType) return next.length - 1
+  return next.length
+}
+
+export function readPiTextStreamDelta(event: PiAgentStreamEvent): AssistantTextDelta | null {
+  if (event.type !== 'message_update') return null
+
+  const type = event.assistantMessageEvent.type
+  if (type !== 'text_delta' && type !== 'thinking_delta') return null
+
+  const delta = typeof event.assistantMessageEvent.delta === 'string' ? event.assistantMessageEvent.delta : ''
+  if (!delta) return null
+
+  return {
+    delta,
+    partType: type === 'thinking_delta' ? 'thinking' : 'text',
+  }
 }
 
 export function upsertChatToolPart(

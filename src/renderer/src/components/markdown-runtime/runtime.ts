@@ -42,9 +42,6 @@ export function createMarkdownRuntime(options: {
         case 'complete':
           state = parser.complete(state)
           break
-        case 'reconcile':
-          state = parser.reconcile(command.text)
-          break
       }
 
       if (state !== previousState) emit()

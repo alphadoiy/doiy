@@ -45,13 +45,11 @@ export type MarkdownRuntimeCommand =
   | { type: 'append'; text: string }
   | { type: 'reset'; text?: string }
   | { type: 'complete' }
-  | { type: 'reconcile'; text: string }
 
 export interface MarkdownParserStrategy {
   reset(text?: string): MarkdownRuntimeState
   append(state: MarkdownRuntimeState, delta: string): MarkdownRuntimeState
   complete(state: MarkdownRuntimeState): MarkdownRuntimeState
-  reconcile(text: string): MarkdownRuntimeState
 }
 
 export type MarkdownRuntimeListener = () => void

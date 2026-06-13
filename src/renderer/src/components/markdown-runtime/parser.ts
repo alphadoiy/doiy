@@ -349,18 +349,5 @@ export function createBlockMarkdownParserStrategy(): MarkdownParserStrategy {
         version: state.version + 1,
       }
     },
-
-    reconcile(text) {
-      const { result: state, duration } = measureSync('chat.markdown.parser', () => makeInitialState(text))
-      return {
-        ...state,
-        metrics: {
-          ...state.metrics,
-          lastParseMs: duration,
-        },
-        mode: 'final',
-        version: state.version + 1,
-      }
-    },
   }
 }

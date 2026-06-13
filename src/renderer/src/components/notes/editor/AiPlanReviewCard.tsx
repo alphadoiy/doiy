@@ -54,7 +54,7 @@ export function AiPlanReviewCard() {
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 6, scale: 0.98 }}
       transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-      className="ai-panel ai-panel--shadow ai-clarify-card"
+      className="ai-panel ai-panel--review ai-panel--shadow ai-clarify-card"
     >
       <div className="flex items-start gap-2 mb-3">
         <ShieldAlert size={16} className="shrink-0 mt-0.5 text-[var(--on-surface)]" />

@@ -145,6 +145,34 @@ type VisibleMessagePart = {
   rawIndex: number
 }
 
+export function AssistantPendingLoader({ shouldAnimateMount = true }: { shouldAnimateMount?: boolean }) {
+  return (
+    <motion.div
+      className="group flex flex-row gap-1.5"
+      initial={shouldAnimateMount ? { opacity: 0, y: 8 } : false}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.2 }}
+      aria-live="polite"
+    >
+      <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-(--kb-border) bg-(--kb-card)">
+        <Bot size={14} strokeWidth={1.8} className="text-(--on-surface-variant)" />
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-2">
+        <div className="rounded-2xl px-0">
+          <div className="py-0.5">
+            <HypotrochoidLoader
+              size={30}
+              className="!items-start !justify-start text-(--on-surface)"
+              decorative={false}
+              labelClassName="text-[12px] text-(--on-surface)"
+            />
+          </div>
+        </div>
+      </div>
+    </motion.div>
+  )
+}
+
 function visibleMessageParts(parts: ChatMessagePart[]): VisibleMessagePart[] {
   return parts
     .map((part, rawIndex) => ({ part, rawIndex }))

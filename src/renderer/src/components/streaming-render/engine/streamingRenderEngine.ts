@@ -1,9 +1,10 @@
 import type { ChatMessage } from '@/shared/ipc'
+import { resolveAssistantTextDeltaPartIndex, type AssistantTextPartType } from '@/shared/chatMessageParts'
 import { createMarkdownRuntime, type MarkdownRuntime } from '../../markdown-runtime'
 import { measureSync } from '../../markdown-runtime/telemetry'
 import { getSink } from '../../chat/chat-markdown-telemetry'
 
-type StreamPartKind = 'text' | 'thinking'
+type StreamPartKind = AssistantTextPartType
 
 export type StreamPartKey = `${string}:${string}:${number}`
 
@@ -11,21 +12,14 @@ export type StreamingRenderCommand =
   | { type: 'append'; partKey: StreamPartKey; text: string }
   | { type: 'reset'; partKey: StreamPartKey; text?: string }
   | { type: 'complete'; partKey: StreamPartKey }
-  | { type: 'reconcile'; partKey: StreamPartKey; text: string }
   | { type: 'dispose'; partKey: StreamPartKey }
 
 function createStreamPartKey(sessionId: string, messageId: string, partIndex: number): StreamPartKey {
   return `${sessionId}:${messageId}:${partIndex}`
 }
 
-function nextDeltaPartIndex(message: ChatMessage | undefined, partType: StreamPartKind): number {
-  if (!message) return 0
-
-  const lastIndex = message.parts.length - 1
-  const lastPart = message.parts[lastIndex]
-  if (lastPart?.type === partType) return lastIndex
-
-  return message.parts.length
+function nextDeltaPartIndex(message: ChatMessage, partType: StreamPartKind, delta: string): number {
+  return resolveAssistantTextDeltaPartIndex(message.parts, delta, partType)
 }
 
 const DISPOSE_DELAY_MS = 3000
@@ -72,13 +66,14 @@ class StreamingRenderEngine {
   resolveDeltaPartKey(options: {
     sessionId: string
     messageId: string
-    message: ChatMessage | undefined
+    message: ChatMessage
     partType: StreamPartKind
+    delta: string
   }): StreamPartKey {
     return createStreamPartKey(
       options.sessionId,
       options.messageId,
-      nextDeltaPartIndex(options.message, options.partType),
+      nextDeltaPartIndex(options.message, options.partType, options.delta),
     )
   }
 
@@ -99,9 +94,6 @@ class StreamingRenderEngine {
           break
         case 'complete':
           runtime.dispatch({ type: 'complete' })
-          break
-        case 'reconcile':
-          runtime.dispatch({ type: 'reconcile', text: command.text })
           break
       }
     })
