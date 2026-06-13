@@ -13,6 +13,11 @@ export type AssistantTextDelta = {
   delta: string
 }
 
+export type AssistantTextDeltaTarget = {
+  partId: string
+  partIndex: number
+}
+
 export function isAssistantTextPart(part: ChatMessagePart): part is AssistantTextPart {
   return part.type === 'text' || part.type === 'thinking'
 }
@@ -35,10 +40,71 @@ function prepareAssistantTextDeltaParts(
   )
 }
 
-export function appendAssistantTextDelta(
+function syncPartIdOrdinal(
+  partId: string,
+  nextOrdinal: Record<AssistantTextPartType, number>,
+): void {
+  const match = /^(text|thinking)-(\d+)$/.exec(partId)
+  if (!match) return
+
+  const type = match[1] as AssistantTextPartType
+  const ordinal = Number.parseInt(match[2], 10)
+  if (Number.isFinite(ordinal)) {
+    nextOrdinal[type] = Math.max(nextOrdinal[type], ordinal + 1)
+  }
+}
+
+function nextAssistantTextPartId(
+  parts: ChatMessagePart[],
+  partType: AssistantTextPartType,
+): string {
+  const usedPartIds = new Set<string>()
+  const nextOrdinal: Record<AssistantTextPartType, number> = {
+    thinking: 1,
+    text: 1,
+  }
+
+  for (const part of parts) {
+    if (!isAssistantTextPart(part)) continue
+    usedPartIds.add(part.partId)
+    syncPartIdOrdinal(part.partId, nextOrdinal)
+  }
+
+  let candidate: string
+  do {
+    candidate = `${partType}-${nextOrdinal[partType]}`
+    nextOrdinal[partType] += 1
+  } while (usedPartIds.has(candidate))
+
+  return candidate
+}
+
+export function resolveAssistantTextDeltaTarget(
   parts: ChatMessagePart[],
   delta: string,
   partType: AssistantTextPartType = 'text',
+): AssistantTextDeltaTarget {
+  const next = prepareAssistantTextDeltaParts(parts, delta, partType)
+  const last = next[next.length - 1]
+
+  if (last?.type === partType) {
+    return {
+      partId: last.partId,
+      partIndex: next.length - 1,
+    }
+  }
+
+  return {
+    partId: nextAssistantTextPartId(next, partType),
+    partIndex: next.length,
+  }
+}
+
+export function appendAssistantTextDelta(
+  parts: ChatMessagePart[],
+  delta: string,
+  partType: AssistantTextPartType,
+  partId: string,
 ): ChatMessagePart[] {
   if (!delta) return parts
 
@@ -46,27 +112,18 @@ export function appendAssistantTextDelta(
   const last = next[next.length - 1]
 
   if (last?.type === partType) {
+    if (last.partId !== partId) {
+      throw new Error(`CHAT_STREAM_INVARIANT: Delta for ${partId} cannot append to ${last.partId}.`)
+    }
     next[next.length - 1] = {
       ...last,
       text: `${last.text}${delta}`,
-    } as ChatMessagePart
+    }
     return next
   }
 
-  next.push({ type: partType, text: delta } as ChatMessagePart)
+  next.push({ type: partType, partId, text: delta })
   return next
-}
-
-export function resolveAssistantTextDeltaPartIndex(
-  parts: ChatMessagePart[],
-  delta: string,
-  partType: AssistantTextPartType = 'text',
-): number {
-  const next = prepareAssistantTextDeltaParts(parts, delta, partType)
-  const last = next[next.length - 1]
-
-  if (last?.type === partType) return next.length - 1
-  return next.length
 }
 
 export function readPiTextStreamDelta(event: PiAgentStreamEvent): AssistantTextDelta | null {

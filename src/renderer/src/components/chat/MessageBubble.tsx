@@ -39,6 +39,7 @@ import { ToolCallCard } from './ToolCallCard'
 import ChatMarkdownRenderer from './ChatMarkdownRenderer'
 import type { ChatMarkdownComponentOptions } from './chat-markdown'
 import { isStreamingMarkdownTextArtifact, normalizeStreamingMarkdownText } from './streaming-markdown-text'
+import { createStreamPartKey } from '../streaming-render/engine/streamingRenderEngine'
 
 // ── Part Renderers ──────────────────────────────────────────────────────────
 
@@ -143,6 +144,31 @@ function ToolPartView({ part }: { part: ChatMessageToolPart }) {
 type VisibleMessagePart = {
   part: ChatMessagePart
   rawIndex: number
+}
+
+function visiblePartRenderKey(part: ChatMessagePart, rawIndex: number): string {
+  switch (part.type) {
+    case 'text':
+    case 'thinking':
+      return `${part.type}:${part.partId}`
+    case 'tool':
+      return `tool:${part.toolCallId}`
+    case 'citation':
+      return `citation:${part.documentId ?? part.url ?? part.title}:${rawIndex}`
+    case 'artifact':
+      return `artifact:${part.artifact.id ?? part.artifact.path}`
+    case 'error':
+      return `error:${rawIndex}:${part.message}`
+    case 'input_document':
+      return `input-document:${rawIndex}`
+    case 'pipeline':
+      return `pipeline:${rawIndex}`
+  }
+}
+
+function markdownStreamPartKey(message: ChatMessage, part: ChatMessagePart): string | undefined {
+  if (part.type !== 'text' && part.type !== 'thinking') return undefined
+  return createStreamPartKey(message.sessionId, message.id, part.partId)
 }
 
 export function AssistantPendingLoader({ shouldAnimateMount = true }: { shouldAnimateMount?: boolean }) {
@@ -486,11 +512,11 @@ export default memo(function MessageBubble({
             ) : (
               displayParts.map(({ part, rawIndex }, index) => (
                 <PartRenderer
-                  key={rawIndex}
+                  key={visiblePartRenderKey(part, rawIndex)}
                   part={part}
                   isStreaming={isStreaming && index === lastStreamablePartIndex}
                   onVisualStreamingChange={index === lastStreamablePartIndex ? setIsVisuallyStreaming : undefined}
-                  partKey={`${message.sessionId}:${message.id}:${rawIndex}`}
+                  partKey={markdownStreamPartKey(message, part)}
                   onOpenCitation={handleOpenCitation}
                   onOpenArtifact={handleOpenArtifact}
                   markdownOptions={markdownOptions}

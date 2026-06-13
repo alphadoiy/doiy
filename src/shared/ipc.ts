@@ -816,11 +816,13 @@ export type ChatSessionTitleSource = 'auto' | 'manual'
 
 export type ChatMessageTextPart = {
   type: 'text'
+  partId: string
   text: string
 }
 
 export type ChatMessageThinkingPart = {
   type: 'thinking'
+  partId: string
   text: string
 }
 
@@ -1214,6 +1216,14 @@ export type PiAgentStreamEvent =
   | { type: 'tool_execution_update'; toolCallId: string; toolName: string; args: unknown; partialResult: unknown }
   | { type: 'tool_execution_end'; toolCallId: string; toolName: string; result: unknown; isError: boolean }
   | { type: 'tool_approval_required'; approval: ChatToolApproval; inputPreview?: string }
+  | { type: 'tool_approval_decided'; approval: ChatToolApproval; output?: string }
+
+export type ChatStreamMutation =
+  | { type: 'assistant-text-delta'; partId: string; partType: 'text' | 'thinking'; delta: string }
+  | { type: 'assistant-content-snapshot'; contentParts: ChatMessagePart[] }
+  | { type: 'tool-upsert'; toolPart: ChatMessageToolPart }
+  | { type: 'artifacts-append'; artifacts: ArtifactRef[] }
+  | { type: 'citations-replace'; citations: ChatMessageCitationPart[] }
 
 export type ChatStreamEventPayloadMap = {
   'chat.stream.started': {
@@ -1223,7 +1233,7 @@ export type ChatStreamEventPayloadMap = {
   }
   'chat.pi.event': {
     event: PiAgentStreamEvent
-    message?: ChatMessage
+    mutations: ChatStreamMutation[]
   }
   'chat.stream.meta': {
     model?: string

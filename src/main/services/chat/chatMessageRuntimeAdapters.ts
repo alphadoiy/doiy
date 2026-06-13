@@ -24,7 +24,7 @@ export function createPipelinePart(mode: ChatPipelineMode, wikiWriteback: boolea
 }
 
 export function createUserMessageParts(input: StartChatStreamInput, message: string, mode: ChatPipelineMode, wikiWriteback: boolean): ChatMessagePart[] {
-  const parts: ChatMessagePart[] = [createPipelinePart(mode, wikiWriteback), { type: 'text', text: message }]
+  const parts: ChatMessagePart[] = [createPipelinePart(mode, wikiWriteback), { type: 'text', partId: 'text-1', text: message }]
   if (input.inputDocument) {
     parts.push({ type: 'input_document', document: input.inputDocument })
   }

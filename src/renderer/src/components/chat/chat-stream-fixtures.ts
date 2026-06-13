@@ -25,7 +25,7 @@ const userMessage: ChatMessage = {
   sessionId,
   role: 'user',
   status: 'done',
-  parts: [{ type: 'text', text: '帮我整理这篇项目复盘，保留重点，最后给出可以执行的行动项。' }],
+  parts: [{ type: 'text', partId: 'text-1', text: '帮我整理这篇项目复盘，保留重点，最后给出可以执行的行动项。' }],
   createdAt: 1,
   updatedAt: 1,
 }
@@ -41,7 +41,7 @@ function makeHistoryMessages(count: number): ChatMessage[] {
       sessionId,
       role: 'user',
       status: 'done',
-      parts: [{ type: 'text', text: `历史问题 ${index + 1}：请总结上一轮项目记录的关键变化。` }],
+      parts: [{ type: 'text', partId: 'text-1', text: `历史问题 ${index + 1}：请总结上一轮项目记录的关键变化。` }],
       createdAt,
       updatedAt: createdAt,
     })
@@ -52,6 +52,7 @@ function makeHistoryMessages(count: number): ChatMessage[] {
       status: 'done',
       parts: [{
         type: 'text',
+        partId: 'text-1',
         text: `历史回答 ${index + 1}：已记录关键变化、风险和下一步行动。这里保留一段较短文本，用来验证长会话下非目标消息是否保持稳定。`,
       }],
       createdAt: createdAt + 1,
@@ -113,16 +114,19 @@ function outlineTool(status: ToolStatus): ChatMessageToolPart {
 const finalAssistantParts: ChatMessagePart[] = [
   {
     type: 'thinking',
+    partId: 'thinking-1',
     text: '我会先确认复盘里真正需要保留的结论，再把行动项压缩成负责人可以直接接手的表达。',
   },
   searchTool('done'),
   {
     type: 'text',
+    partId: 'text-1',
     text: '我先把材料里的重复表达收束了一遍。当前最重要的结论是：项目方向没有问题，但协作节奏和验收标准需要更早对齐。',
   },
   outlineTool('done'),
   {
     type: 'text',
+    partId: 'text-2',
     text: '\n\n建议下一步这样写：\n\n1. 明确每个里程碑的负责人和验收口径。\n2. 把风险同步提前到计划阶段，而不是等交付前集中处理。\n3. 每周保留一次 20 分钟的结论校准，减少后续返工。',
   },
   {
@@ -252,12 +256,14 @@ const longScript = makeLongScript()
 const longFinalAssistantParts: ChatMessagePart[] = [
   {
     type: 'thinking',
+    partId: 'thinking-1',
     text: '我会生成一段较长的结构化回复，用来观察 store 更新、Markdown 渲染和浏览器绘制之间的差异。',
   },
   searchTool('done'),
   outlineTool('done'),
   {
     type: 'text',
+    partId: 'text-1',
     text: longScript
       .filter((item): item is Extract<ScriptItem, { kind: 'delta' }> => item.kind === 'delta' && item.partType === 'text')
       .map((item) => item.text)
@@ -302,7 +308,7 @@ const fadeInScript: ScriptItem[] = chunkText(fadeInText, 8).map((text) => ({
 const fadeInScenario: StreamScenario = {
   title: '字符 Fade-in 动画验证',
   script: fadeInScript,
-  finalParts: [{ type: 'text', text: fadeInText }],
+  finalParts: [{ type: 'text', partId: 'text-1', text: fadeInText }],
   tickMs: 80,
 }
 
@@ -322,7 +328,35 @@ const inlineCodeScript: ScriptItem[] = chunkText(inlineCodeText, 7).map((text) =
 const inlineCodeScenario: StreamScenario = {
   title: '行内代码 Fade-in 验证',
   script: inlineCodeScript,
-  finalParts: [{ type: 'text', text: inlineCodeText }],
+  finalParts: [{ type: 'text', partId: 'text-1', text: inlineCodeText }],
+  tickMs: 72,
+}
+
+const finalOnlyText = [
+  '这是一个没有任何 text delta 的终态消息。',
+  '它直接通过 completed 事件携带最终 parts，用来验证最终内容不会依赖 streaming runtime 的 append 缓存。',
+  '\n\n- 终态文本应该稳定显示。',
+  '- citation 应该跟在正文之后。',
+].join('')
+
+const finalOnlyScenario: StreamScenario = {
+  title: '仅终态消息验证',
+  script: [],
+  finalParts: [
+    {
+      type: 'text',
+      partId: 'text-1',
+      text: finalOnlyText,
+    },
+    {
+      type: 'citation',
+      title: '终态来源.md',
+      documentId: 'final-only-source',
+      documentName: '终态来源.md',
+      paragraph: 2,
+      quote: 'completed 事件携带最终 parts。',
+    },
+  ],
   tickMs: 72,
 }
 
@@ -332,6 +366,7 @@ export {
   defaultScenario,
   emptyAssistantMessage,
   fadeInScenario,
+  finalOnlyScenario,
   inlineCodeScenario,
   longScenario,
   makeHistoryMessages,

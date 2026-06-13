@@ -10,14 +10,12 @@ import type {
   ChatStreamEvent,
   ChatStreamEventKind,
   ChatStreamEventPayloadMap,
+  ChatStreamMutation,
   PiAgentStreamEvent,
   PiToolApprovalRequest,
   StartChatStreamInput,
 } from '@/shared/ipc'
-import {
-  appendAssistantTextDelta,
-  replaceCitationParts,
-} from '@/shared/chatMessageParts'
+import { createAssistantTextDeltaMutation, reduceChatMessageParts } from '@/shared/chatStreamReducer'
 import { stringifyPreview } from '@/shared/textPreview'
 import { DEFAULT_DOIY_APPROVAL_RUNTIME_POLICY } from '../agent/toolApprovalPolicy'
 import { createDefaultToolRegistry } from '../agent/tools'
@@ -153,12 +151,13 @@ function summarizePiStreamEventForLog(event: PiAgentStreamEvent): unknown {
   }
 }
 
-function shouldEmitMessageSnapshot(event: PiAgentStreamEvent): boolean {
+function shouldSyncAssistantPartsBeforeEmit(event: PiAgentStreamEvent): boolean {
   return event.type === 'message_end'
     || event.type === 'tool_execution_start'
     || event.type === 'tool_execution_update'
     || event.type === 'tool_execution_end'
     || event.type === 'tool_approval_required'
+    || event.type === 'tool_approval_decided'
 }
 
 export class ChatStreamService {
@@ -188,7 +187,7 @@ export class ChatStreamService {
       this.presenter,
       this.debugLogService,
       this.operationService,
-      (active, event) => this.emitPiEvent(active, event),
+      (active, event, mutations) => this.emitPiEvent(active, event, mutations),
     )
     this.turnLifecycle = new ChatTurnLifecycleService(
       this.operationService,
@@ -226,17 +225,26 @@ export class ChatStreamService {
     this.debugLogService.appendEvent(active.debugLogPath, event)
   }
 
-  private emitPiEvent(active: ActiveChatStream, event: PiAgentStreamEvent): void {
-    if (!shouldEmitMessageSnapshot(event)) {
-      this.emit(active, 'chat.pi.event', 'update', { event })
+  private emitPiEvent(
+    active: ActiveChatStream,
+    event: PiAgentStreamEvent,
+    mutations: ChatStreamMutation[],
+  ): void {
+    if (!shouldSyncAssistantPartsBeforeEmit(event)) {
+      this.emit(active, 'chat.pi.event', 'update', {
+        event,
+        mutations,
+      })
       return
     }
 
-    const message = this.messageService.getMessage(active.messageId)
-    if (!message) {
+    if (!this.syncActiveAssistantParts(active)) {
       throw new Error(`CHAT_STREAM_INVARIANT: Assistant message ${active.messageId} is missing before emitting ${event.type}.`)
     }
-    this.emit(active, 'chat.pi.event', 'update', { event, message })
+    this.emit(active, 'chat.pi.event', 'update', {
+      event,
+      mutations,
+    })
   }
 
   private ensureSession(sessionId?: string): ChatSession {
@@ -321,7 +329,7 @@ export class ChatStreamService {
     const assistantMessage = this.messageService.createMessage({
       sessionId: session.id,
       role: 'assistant',
-      parts: [createPipelinePart(mode, wikiWriteback), { type: 'text', text: '' }],
+      parts: [createPipelinePart(mode, wikiWriteback), { type: 'text', partId: 'text-1', text: '' }],
       status: 'streaming',
     })
 
@@ -361,6 +369,7 @@ export class ChatStreamService {
       cancelled: false,
       clientViewId: input.clientViewId,
       activeToolNames: new Set(),
+      assistantParts: assistantMessage.parts,
       approvedToolApprovalKeys: new Set(),
       blockedToolCallReasons: new Map(),
       agentTranscript: [],
@@ -468,6 +477,7 @@ export class ChatStreamService {
       },
     })
     active.cancelled = true
+    this.syncActiveAssistantParts(active)
     const cancelledMessage = this.messageService.markCancelled(active.messageId)
     if (cancelledMessage) {
       this.sessionService.touchSession(active.sessionId)
@@ -503,6 +513,10 @@ export class ChatStreamService {
     if (this.activeSessionStreams.get(active.sessionId) === active.streamId) {
       this.activeSessionStreams.delete(active.sessionId)
     }
+  }
+
+  private syncActiveAssistantParts(active: ActiveChatStream): ChatMessage | null {
+    return this.messageService.updateMessageParts(active.messageId, active.assistantParts, 'streaming')
   }
 
   private emitStreamCompleted(
@@ -727,7 +741,7 @@ export class ChatStreamService {
       })
     }
 
-    this.presenter.handlePiEvent(active, event)
+    const mutations = this.presenter.handlePiEvent(active, event)
 
     if (event.type === 'tool_execution_end') {
       const toolOperationId = active.toolOperationIds.get(event.toolCallId)
@@ -749,7 +763,7 @@ export class ChatStreamService {
       active.toolOperationIds.delete(event.toolCallId)
     }
 
-    this.emitPiEvent(active, event)
+    this.emitPiEvent(active, event, mutations)
 
     if (event.type === 'message_start' || event.type === 'message_end' || event.type === 'turn_end') {
       return readPiAssistantError(event.message)
@@ -891,10 +905,17 @@ export class ChatStreamService {
       })
 
       const returnedAnswer = result.answer.trim()
-      const currentBeforeAnswer = this.messageService.getMessage(active.messageId)
-      const existingAnswerText = summarizeFinalAssistantParts(currentBeforeAnswer?.parts ?? []).normalizedAnswer
-      if (returnedAnswer && currentBeforeAnswer && !existingAnswerText) {
-        const nextParts = appendAssistantTextDelta(currentBeforeAnswer.parts, returnedAnswer, 'text')
+      const existingAnswerText = summarizeFinalAssistantParts(active.assistantParts).normalizedAnswer
+      if (returnedAnswer && !existingAnswerText) {
+        const delta = createAssistantTextDeltaMutation(active.assistantParts, {
+          partType: 'text',
+          delta: returnedAnswer,
+        })
+        const { parts: nextParts } = reduceChatMessageParts(active.assistantParts, {
+          type: 'assistant-text-delta',
+          delta,
+        })
+        active.assistantParts = nextParts
         const updatedMessage = this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
         this.debugLogService.append(active.debugLogPath, {
           type: 'message.pipeline_answer.appended',
@@ -910,8 +931,7 @@ export class ChatStreamService {
         })
       }
 
-      const current = this.messageService.getMessage(active.messageId)
-      const { hasTextContent, normalizedAnswer, toolCount } = summarizeFinalAssistantParts(current?.parts ?? [])
+      const { hasTextContent, normalizedAnswer, toolCount } = summarizeFinalAssistantParts(active.assistantParts)
       this.debugLogService.append(active.debugLogPath, {
         type: 'message.snapshot.before_finalize',
         timestamp: Date.now(),
@@ -923,37 +943,40 @@ export class ChatStreamService {
           hasTextContent,
           answerLength: normalizedAnswer.length,
           toolCount,
-          parts: summarizePartsForLog(current?.parts ?? []),
+          parts: summarizePartsForLog(active.assistantParts),
         },
       })
 
       if (pipelineCitations.length > 0) {
-        const latestMessage = this.messageService.getMessage(active.messageId)
-        if (latestMessage) {
-          const citationParts = pipelineCitations.slice(0, 8).map(toCitationPart)
-          this.messageService.updateMessageParts(active.messageId, replaceCitationParts(latestMessage.parts, citationParts), 'streaming')
-          this.debugLogService.append(active.debugLogPath, {
-            type: 'message.citations.appended',
-            timestamp: Date.now(),
-            streamId: active.streamId,
-            sessionId,
-            messageId: active.messageId,
-            data: {
-              runId: active.runId,
-              citationCount: citationParts.length,
-              totalCitationCount: pipelineCitations.length,
-              documents: citationParts.map((part) => part.documentName || part.documentId),
-            },
-          })
-        }
+        const citationParts = pipelineCitations.slice(0, 8).map(toCitationPart)
+        const { parts: nextParts } = reduceChatMessageParts(active.assistantParts, {
+          type: 'citations-replace',
+          citations: citationParts,
+        })
+        active.assistantParts = nextParts
+        this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
+        this.debugLogService.append(active.debugLogPath, {
+          type: 'message.citations.appended',
+          timestamp: Date.now(),
+          streamId: active.streamId,
+          sessionId,
+          messageId: active.messageId,
+          data: {
+            runId: active.runId,
+            citationCount: citationParts.length,
+            totalCitationCount: pipelineCitations.length,
+            documents: citationParts.map((part) => part.documentName || part.documentId),
+          },
+        })
       }
 
-      const messageBeforeDone = this.messageService.getMessage(active.messageId)
+      const messageBeforeDone = this.syncActiveAssistantParts(active) ?? this.messageService.getMessage(active.messageId)
       const incompleteTools = (messageBeforeDone?.parts ?? []).filter(isIncompleteToolPart)
       if (messageBeforeDone && incompleteTools.length > 0) {
         const toolNames = incompleteTools.map((tool) => tool.toolName).join(', ')
         const errorText = `模型在工具调用完成前停止，未完成的工具：${toolNames}。请重试，或换用工具调用更稳定的模型。`
         const failedParts = failIncompleteToolParts(messageBeforeDone.parts, errorText, buildToolCallDisplay)
+        active.assistantParts = failedParts
         this.messageService.updateMessageParts(active.messageId, failedParts, 'streaming')
         const errorMessage = this.messageService.markError(active.messageId, 'INCOMPLETE_TOOL_CALL', errorText)
         this.debugLogService.append(active.debugLogPath, {
@@ -1008,6 +1031,7 @@ export class ChatStreamService {
           reason: String(active.controller.signal.reason ?? 'aborted'),
         }, 'stream aborted')
         if (active.streamAbortError) {
+          this.syncActiveAssistantParts(active)
           const errorMessage = this.messageService.markError(
             active.messageId,
             active.streamAbortError.code,
@@ -1038,6 +1062,7 @@ export class ChatStreamService {
         if (!active.cancelled) {
           active.cancelled = true
         }
+        this.syncActiveAssistantParts(active)
         const cancelledMessage = this.messageService.markCancelled(active.messageId)
         this.turnLifecycle.cancelTurn(active, {
           context: {
@@ -1063,10 +1088,9 @@ export class ChatStreamService {
           },
         })
       } else {
-        const currentMessage = this.messageService.getMessage(active.messageId)
         const disposition = classifyChatStreamError({
           error,
-          parts: currentMessage?.parts ?? [],
+          parts: active.assistantParts,
         })
         this.debugLogService.append(active.debugLogPath, {
           type: 'stream.error.classified',
@@ -1082,7 +1106,7 @@ export class ChatStreamService {
               message: error.message,
               stack: error.stack,
             } : String(error),
-            parts: summarizePartsForLog(currentMessage?.parts ?? []),
+            parts: summarizePartsForLog(active.assistantParts),
           },
         })
         if (disposition.kind === 'complete') {
@@ -1092,8 +1116,16 @@ export class ChatStreamService {
             errorCode: disposition.code,
             errorMessage: disposition.message,
           }, 'stream recovered from non-fatal error')
-          if (currentMessage && !hasVisibleAssistantText(currentMessage.parts) && disposition.message.trim()) {
-            const recoveredParts = appendAssistantTextDelta(currentMessage.parts, disposition.message.trim(), 'text')
+          if (!hasVisibleAssistantText(active.assistantParts) && disposition.message.trim()) {
+            const delta = createAssistantTextDeltaMutation(active.assistantParts, {
+              partType: 'text',
+              delta: disposition.message.trim(),
+            })
+            const { parts: recoveredParts } = reduceChatMessageParts(active.assistantParts, {
+              type: 'assistant-text-delta',
+              delta,
+            })
+            active.assistantParts = recoveredParts
             const recoveredMessage = this.messageService.updateMessageParts(active.messageId, recoveredParts, 'streaming')
             this.debugLogService.append(active.debugLogPath, {
               type: 'message.recoverable_error_text.appended',
@@ -1113,6 +1145,7 @@ export class ChatStreamService {
             this.turnLifecycle.commitTranscript(active)
           } catch (commitError) {
             const commitMessage = commitError instanceof Error ? commitError.message : String(commitError)
+            this.syncActiveAssistantParts(active)
             const failedMessage = this.messageService.markError(
               active.messageId,
               'TRANSCRIPT_COMMIT_FAILED',
@@ -1128,6 +1161,7 @@ export class ChatStreamService {
             }
             return
           }
+          this.syncActiveAssistantParts(active)
           const completedMessage = this.messageService.markDone(active.messageId)
           if (completedMessage) {
             this.turnLifecycle.finishStream(active, 'succeeded', {
@@ -1148,6 +1182,7 @@ export class ChatStreamService {
           errorCode: disposition.code,
           errorMessage: disposition.message,
         }, 'stream failed')
+        this.syncActiveAssistantParts(active)
         const errorMessage = this.messageService.markError(active.messageId, disposition.code, disposition.message)
         this.turnLifecycle.failTurn(active, {
           code: disposition.code,

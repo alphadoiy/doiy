@@ -28,6 +28,7 @@
     "lint:strict": "pnpm lint && pnpm typecheck && pnpm lint:cycles && pnpm lint:dead",
     "prepare": "husky",
     "typecheck": "tsc --noEmit",
+    "chat:stream:test": "node --import tsx scripts/chat/test_chat_stream.ts",
     "start": "electron-vite preview",
     "ui:dev": "ladle serve --host 127.0.0.1",
     "ui:build": "ladle build"

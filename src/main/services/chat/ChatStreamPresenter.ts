@@ -1,16 +1,13 @@
 import type {
   ArtifactRef,
   ChatMessage,
-  ChatMessagePart,
   ChatMessageToolPart,
+  ChatStreamMutation,
   PiAgentMessageSnapshot,
   PiAgentStreamEvent,
 } from '@/shared/ipc'
-import {
-  appendArtifactParts,
-  isAssistantTextPart,
-  upsertChatToolPart,
-} from '@/shared/chatMessageParts'
+import { readPiTextStreamDelta } from '@/shared/chatMessageParts'
+import { createAssistantTextDeltaMutation, reduceChatMessageParts } from '@/shared/chatStreamReducer'
 import type { ChatDebugLogService } from './ChatDebugLogService'
 import type { ChatMessageService } from './ChatMessageService'
 import {
@@ -24,41 +21,40 @@ import {
 import { buildToolCallDisplay } from './chatToolDisplay'
 import type { ActiveChatStream } from './ChatStreamTypes'
 
-function mergeAssistantContentSnapshot(
-  existingParts: ChatMessagePart[],
-  contentParts: ChatMessagePart[],
-): ChatMessagePart[] {
-  if (contentParts.length === 0) return existingParts
-  if (existingParts.some((part) => isAssistantTextPart(part) && part.text.length > 0)) {
-    return existingParts
-  }
-
-  const preservedParts = existingParts.filter((part) => !isAssistantTextPart(part))
-  const pipelineParts = preservedParts.filter((part) => part.type === 'pipeline')
-  const trailingParts = preservedParts.filter((part) => part.type !== 'pipeline')
-  return [...pipelineParts, ...contentParts, ...trailingParts]
-}
-
 export class ChatStreamPresenter {
   constructor(
     private readonly messageService: ChatMessageService,
     private readonly debugLogService: ChatDebugLogService,
   ) {}
 
-  handlePiEvent(active: ActiveChatStream, event: PiAgentStreamEvent): void {
+  handlePiEvent(active: ActiveChatStream, event: PiAgentStreamEvent): ChatStreamMutation[] {
     if (event.type === 'message_update') {
-      return
+      const textDelta = readPiTextStreamDelta(event)
+      if (textDelta) {
+        const mutation = createAssistantTextDeltaMutation(active.assistantParts, textDelta)
+        this.reduceActiveParts(active, {
+          type: 'assistant-text-delta',
+          delta: mutation,
+        })
+        return [{
+          type: 'assistant-text-delta',
+          partId: mutation.partId,
+          partType: mutation.partType,
+          delta: mutation.delta,
+        }]
+      }
+      return []
     }
 
     if (event.type === 'message_end' && event.message.role === 'assistant') {
       active.lastAssistantStopReason = readPiAssistantStopReason(event.message)
-      this.syncAssistantMessageContent(active, event.message)
-      return
+      const mutation = this.syncAssistantMessageContent(active, event.message)
+      return mutation ? [mutation] : []
     }
 
     if (event.type === 'tool_execution_start') {
       const blockReason = toolCallStartBlockReason(event.toolName, active.activeToolNames)
-      this.applyToolPart(active, {
+      const mutation = this.applyToolPart(active, {
         type: 'tool',
         input: formatPiValue(event.args),
         output: blockReason,
@@ -88,11 +84,11 @@ export class ChatStreamPresenter {
         })
         active.controller.abort('invalid_tool_call')
       }
-      return
+      return [mutation]
     }
 
     if (event.type === 'tool_execution_update') {
-      this.applyToolPart(active, {
+      const mutation = this.applyToolPart(active, {
         type: 'tool',
         input: formatPiValue(event.args),
         output: readPiToolOutput(event.partialResult),
@@ -100,7 +96,7 @@ export class ChatStreamPresenter {
         toolCallId: event.toolCallId,
         toolName: event.toolName,
       })
-      return
+      return [mutation]
     }
 
     if (event.type === 'tool_execution_end') {
@@ -108,25 +104,29 @@ export class ChatStreamPresenter {
       if (blockReason) {
         active.blockedToolCallReasons.delete(event.toolCallId)
       }
-      this.applyToolPart(active, {
+      const mutations: ChatStreamMutation[] = []
+      mutations.push(this.applyToolPart(active, {
         type: 'tool',
         output: blockReason ?? readPiToolOutput(event.result),
         status: event.isError ? 'error' : 'done',
         toolCallId: event.toolCallId,
         toolName: event.toolName,
-      })
+      }))
       if (!event.isError) {
-        this.appendArtifacts(active, extractArtifactsFromToolResult(event.result))
+        const artifactMutation = this.appendArtifacts(active, extractArtifactsFromToolResult(event.result))
+        if (artifactMutation) mutations.push(artifactMutation)
       }
+      return mutations
     }
+    return []
   }
 
   applyToolPart(
     active: ActiveChatStream,
     toolPart: ChatMessageToolPart,
-  ): void {
-    const message = this.requireMessage(active)
-    const existing = message.parts.find(
+  ): ChatStreamMutation {
+    this.requireMessage(active)
+    const existing = active.assistantParts.find(
       (part): part is ChatMessageToolPart =>
         part.type === 'tool' && part.toolCallId === toolPart.toolCallId,
     )
@@ -139,7 +139,12 @@ export class ChatStreamPresenter {
     }
     mergedToolPart.display = buildToolCallDisplay(mergedToolPart)
 
-    const nextParts = upsertChatToolPart(message.parts, mergedToolPart)
+    const partCountBefore = active.assistantParts.length
+    const reduction = this.reduceActiveParts(active, {
+      type: 'tool-upsert',
+      toolPart: mergedToolPart,
+    })
+    const nextParts = reduction.parts
     this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
     this.debugLogService.append(active.debugLogPath, {
       type: 'message.tool_part.upserted',
@@ -155,17 +160,26 @@ export class ChatStreamPresenter {
         hasInput: Boolean(mergedToolPart.input),
         hasOutput: Boolean(mergedToolPart.output),
         approvalStatus: mergedToolPart.approval?.status,
-        partCountBefore: message.parts.length,
+        partCountBefore,
         partCountAfter: nextParts.length,
       },
     })
+    return {
+      type: 'tool-upsert',
+      toolPart: mergedToolPart,
+    }
   }
 
-  private appendArtifacts(active: ActiveChatStream, artifacts: ArtifactRef[] | undefined): void {
-    if (!artifacts?.length) return
-    const message = this.requireMessage(active)
-    const nextParts = appendArtifactParts(message.parts, artifacts)
-    if (nextParts === message.parts) return
+  private appendArtifacts(active: ActiveChatStream, artifacts: ArtifactRef[] | undefined): ChatStreamMutation | null {
+    if (!artifacts?.length) return null
+    this.requireMessage(active)
+    const partCountBefore = active.assistantParts.length
+    const reduction = this.reduceActiveParts(active, {
+      type: 'artifacts-append',
+      artifacts,
+    })
+    if (!reduction.changed) return null
+    const nextParts = reduction.parts
     this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
     this.debugLogService.append(active.debugLogPath, {
       type: 'message.artifacts.appended',
@@ -175,19 +189,28 @@ export class ChatStreamPresenter {
       messageId: active.messageId,
       data: {
         artifacts,
-        partCountBefore: message.parts.length,
+        partCountBefore,
         partCountAfter: nextParts.length,
         parts: nextParts,
       },
     })
+    return {
+      type: 'artifacts-append',
+      artifacts,
+    }
   }
 
-  private syncAssistantMessageContent(active: ActiveChatStream, snapshot: PiAgentMessageSnapshot): void {
+  private syncAssistantMessageContent(active: ActiveChatStream, snapshot: PiAgentMessageSnapshot): ChatStreamMutation | null {
     const contentParts = piAssistantMessageContentParts(snapshot)
-    if (contentParts.length === 0) return
-    const message = this.requireMessage(active)
-    const nextParts = mergeAssistantContentSnapshot(message.parts, contentParts)
-    if (nextParts === message.parts) return
+    if (contentParts.length === 0) return null
+    this.requireMessage(active)
+    const partCountBefore = active.assistantParts.length
+    const reduction = this.reduceActiveParts(active, {
+      type: 'assistant-content-snapshot',
+      contentParts,
+    })
+    if (!reduction.changed) return null
+    const nextParts = reduction.parts
     const updated = this.messageService.updateMessageParts(active.messageId, nextParts, 'streaming')
     if (!updated) {
       throw new Error(`CHAT_STREAM_INVARIANT: Assistant message ${active.messageId} disappeared while syncing content snapshot.`)
@@ -201,10 +224,25 @@ export class ChatStreamPresenter {
       data: {
         runId: active.runId,
         contentPartCount: contentParts.length,
-        partCountBefore: message.parts.length,
+        partCountBefore,
         partCountAfter: updated.parts.length,
       },
     })
+    return {
+      type: 'assistant-content-snapshot',
+      contentParts,
+    }
+  }
+
+  private reduceActiveParts(
+    active: ActiveChatStream,
+    mutation: Parameters<typeof reduceChatMessageParts>[1],
+  ): ReturnType<typeof reduceChatMessageParts> {
+    const reduction = reduceChatMessageParts(active.assistantParts, mutation)
+    if (reduction.changed) {
+      active.assistantParts = reduction.parts
+    }
+    return reduction
   }
 
   private requireMessage(active: ActiveChatStream): ChatMessage {

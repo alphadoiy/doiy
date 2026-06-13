@@ -151,15 +151,20 @@ export function piAssistantMessageContentParts(message: PiAgentMessageSnapshot):
   const record = isRecord(message) ? message : null
   if (record?.role !== 'assistant') return []
   const content = Array.isArray(record.content) ? record.content : []
+  let thinkingIndex = 0
+  let textIndex = 0
   return content.flatMap((item): ChatMessagePart[] => {
     const part = isRecord(item) ? item : null
     if (!part) return []
     if (part.type === 'text' && typeof part.text === 'string' && part.text) {
-      return [{ type: 'text', text: part.text }]
+      textIndex += 1
+      return [{ type: 'text', partId: `text-${textIndex}`, text: part.text }]
     }
     if (part.type === 'thinking') {
       const text = readPiThinkingText(part)
-      return text ? [{ type: 'thinking', text }] : []
+      if (!text) return []
+      thinkingIndex += 1
+      return [{ type: 'thinking', partId: `thinking-${thinkingIndex}`, text }]
     }
     return []
   })

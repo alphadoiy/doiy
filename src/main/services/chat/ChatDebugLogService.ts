@@ -107,7 +107,8 @@ function summarizePiEvent(event: unknown): unknown {
         toolName: record.toolName,
         isError: record.isError,
       }
-    case 'tool_approval_required': {
+    case 'tool_approval_required':
+    case 'tool_approval_decided': {
       const approval = asRecord(record.approval)
       return {
         type: record.type,
@@ -115,6 +116,7 @@ function summarizePiEvent(event: unknown): unknown {
         toolCallId: approval?.toolCallId,
         toolName: approval?.toolName,
         riskLevel: approval?.riskLevel,
+        status: approval?.status,
       }
     }
     case 'agent_end':
@@ -130,8 +132,13 @@ function summarizePiEvent(event: unknown): unknown {
 function summarizeStreamPayload(event: ChatStreamEvent): unknown {
   const payload = asRecord(event.payload)
   switch (event.kind) {
-    case 'chat.pi.event':
-      return { event: summarizePiEvent(payload?.event) }
+    case 'chat.pi.event': {
+      const piEvent = event as ChatStreamEvent<'chat.pi.event'>
+      return {
+        event: summarizePiEvent(piEvent.payload.event),
+        mutationTypes: piEvent.payload.mutations.map((mutation) => mutation.type),
+      }
+    }
     case 'chat.stream.started':
       return {
         sessionId: asRecord(payload?.session)?.id,

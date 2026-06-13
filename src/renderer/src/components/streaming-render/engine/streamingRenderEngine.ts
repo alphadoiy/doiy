@@ -1,12 +1,9 @@
 import type { ChatMessage } from '@/shared/ipc'
-import { resolveAssistantTextDeltaPartIndex, type AssistantTextPartType } from '@/shared/chatMessageParts'
 import { createMarkdownRuntime, type MarkdownRuntime } from '../../markdown-runtime'
 import { measureSync } from '../../markdown-runtime/telemetry'
 import { getSink } from '../../chat/chat-markdown-telemetry'
 
-type StreamPartKind = AssistantTextPartType
-
-export type StreamPartKey = `${string}:${string}:${number}`
+export type StreamPartKey = `${string}:${string}:${string}`
 
 export type StreamingRenderCommand =
   | { type: 'append'; partKey: StreamPartKey; text: string }
@@ -14,12 +11,8 @@ export type StreamingRenderCommand =
   | { type: 'complete'; partKey: StreamPartKey }
   | { type: 'dispose'; partKey: StreamPartKey }
 
-function createStreamPartKey(sessionId: string, messageId: string, partIndex: number): StreamPartKey {
-  return `${sessionId}:${messageId}:${partIndex}`
-}
-
-function nextDeltaPartIndex(message: ChatMessage, partType: StreamPartKind, delta: string): number {
-  return resolveAssistantTextDeltaPartIndex(message.parts, delta, partType)
+function createStreamPartKey(sessionId: string, messageId: string, partId: string): StreamPartKey {
+  return `${sessionId}:${messageId}:${partId}`
 }
 
 const DISPOSE_DELAY_MS = 3000
@@ -56,25 +49,6 @@ class StreamingRenderEngine {
 
   getRuntime(partKey: StreamPartKey): MarkdownRuntime {
     return this.registry.get(partKey)
-  }
-
-  /**
-   * Resolve the part key for a streaming delta. Uses the provided message
-   * object directly instead of searching through an array, avoiding O(n)
-   * scans on every flush chunk.
-   */
-  resolveDeltaPartKey(options: {
-    sessionId: string
-    messageId: string
-    message: ChatMessage
-    partType: StreamPartKind
-    delta: string
-  }): StreamPartKey {
-    return createStreamPartKey(
-      options.sessionId,
-      options.messageId,
-      nextDeltaPartIndex(options.message, options.partType, options.delta),
-    )
   }
 
   dispatch(command: StreamingRenderCommand): void {

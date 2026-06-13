@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import type {
   ChatMessage,
+  ChatStreamMutation,
   ChatPipelineMode,
   ChatSession,
   ChatStreamEvent,
@@ -11,8 +12,7 @@ import type {
   SkillMention,
   SettingsChangedPayload,
 } from '@/shared/ipc'
-import { appendAssistantTextDelta, readPiTextStreamDelta } from '@/shared/chatMessageParts'
-import { removeToolResultThinkingPlaceholders } from '@/shared/chatThinking'
+import { chatStreamMutationToPartsMutation, reduceChatStreamMessage } from '@/shared/chatStreamReducer'
 import { useTabStore } from './useTabStore'
 import { getLogger } from '../lib/logger'
 import { getCaughtErrorMessage, getErrorMessage } from './apiResult'
@@ -100,37 +100,39 @@ function appendMessageIfMissing(list: ChatMessage[], message: ChatMessage): Chat
   return list.some((item) => item.id === message.id) ? list : [...list, message]
 }
 
-function makeStreamingAssistantMessage(sessionId: string, messageId: string, timestamp: number): ChatMessage {
-  return {
-    id: messageId,
-    sessionId,
-    role: 'assistant',
-    parts: [],
-    status: 'streaming',
-    createdAt: timestamp,
-    updatedAt: timestamp,
+function requireChatMessage(list: ChatMessage[], messageId: string): ChatMessage {
+  const message = list.find((item) => item.id === messageId)
+  if (!message) {
+    throw new Error(`CHAT_STREAM_STORE_INVARIANT: missing message ${messageId}`)
   }
+  return message
 }
 
-function mergeAssistantTextDelta(
+function applyStreamMutationToMessages(
   list: ChatMessage[],
-  sessionId: string,
   messageId: string,
   timestamp: number,
-  delta: { partType: 'text' | 'thinking'; delta: string },
+  mutation: ChatStreamMutation,
 ): ChatMessage[] {
-  const idx = list.findIndex((item) => item.id === messageId)
-  const target = idx >= 0 ? list[idx] : makeStreamingAssistantMessage(sessionId, messageId, timestamp)
-  const updated: ChatMessage = {
-    ...target,
+  const target = requireChatMessage(list, messageId)
+  const reducerMutation = chatStreamMutationToPartsMutation(mutation)
+  const { message } = reduceChatStreamMessage(target, reducerMutation, {
     status: 'streaming',
-    parts: appendAssistantTextDelta(target.parts, delta.delta, delta.partType),
     updatedAt: timestamp,
-  }
-  if (idx < 0) return [...list, updated]
-  const next = [...list]
-  next[idx] = updated
-  return next
+  })
+  return mergeMessage(list, message)
+}
+
+function applyStreamMutationsToMessages(
+  list: ChatMessage[],
+  messageId: string,
+  timestamp: number,
+  mutations: ChatStreamMutation[],
+): ChatMessage[] {
+  return mutations.reduce(
+    (next, mutation) => applyStreamMutationToMessages(next, messageId, timestamp, mutation),
+    list,
+  )
 }
 
 function withoutRecordKey<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -144,27 +146,24 @@ function isAnyStreaming(record: Record<string, true>): boolean {
   return Object.keys(record).length > 0
 }
 
-function updateApprovalStatusInMessages(
-  messages: ChatMessage[],
-  approval: ChatToolApproval,
-  status: ChatToolApproval['status'],
-  output?: string,
-): ChatMessage[] {
-  return messages.map((message) => ({
-    ...message,
-    parts: message.parts.map((part) => {
-      if (part.type !== 'tool' || part.toolCallId !== approval.toolCallId) return part
-      return {
-        ...part,
-        approval: {
-          ...(part.approval ?? approval),
-          status,
-        },
-        output: output ?? part.output,
-        status: status === 'rejected' ? 'done' : part.status,
-      }
-    }),
-  }))
+function reduceTerminalStreamEvent(
+  state: ChatState,
+  event: ChatStreamEvent,
+  payloadMessage: ChatMessage,
+): Pick<ChatState, 'activeStream' | 'isSending' | 'messagesBySession' | 'streamingMessageIds'> {
+  const messages = state.messagesBySession[event.sessionId] ?? []
+  const streamingMessageIds = withoutRecordKey(state.streamingMessageIds, event.messageId)
+  const { message } = reduceChatStreamMessage(payloadMessage, { type: 'strip-transient-parts' })
+
+  return {
+    activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
+    isSending: isAnyStreaming(streamingMessageIds),
+    messagesBySession: {
+      ...state.messagesBySession,
+      [event.sessionId]: mergeMessage(messages, message),
+    },
+    streamingMessageIds,
+  }
 }
 
 function findInputDocumentPart(message: ChatMessage): RichInputDocument | null {
@@ -236,26 +235,16 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
 
       if (event.kind === 'chat.pi.event') {
         const e = event as ChatStreamEvent<'chat.pi.event'>
-        if (e.payload.message) {
+        const mutations = e.payload.mutations
+        if (mutations.length > 0) {
           return {
             messagesBySession: {
               ...state.messagesBySession,
-              [event.sessionId]: mergeMessage(messages, e.payload.message),
-            },
-            isSending: true,
-          }
-        }
-        const textDelta = readPiTextStreamDelta(e.payload.event)
-        if (textDelta) {
-          return {
-            messagesBySession: {
-              ...state.messagesBySession,
-              [event.sessionId]: mergeAssistantTextDelta(
+              [event.sessionId]: applyStreamMutationsToMessages(
                 messages,
-                event.sessionId,
                 event.messageId,
                 event.timestamp,
-                textDelta,
+                mutations,
               ),
             },
             isSending: true,
@@ -268,57 +257,17 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
 
       if (event.kind === 'chat.stream.completed') {
         const e = event as ChatStreamEvent<'chat.stream.completed'>
-        const streamingMessageIds = withoutRecordKey(state.streamingMessageIds, event.messageId)
-        const message = {
-          ...e.payload.message,
-          parts: removeToolResultThinkingPlaceholders(e.payload.message.parts),
-        }
-        return {
-          messagesBySession: {
-            ...state.messagesBySession,
-            [event.sessionId]: mergeMessage(messages, message),
-          },
-          activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
-          streamingMessageIds,
-          isSending: isAnyStreaming(streamingMessageIds),
-          error: state.error,
-        }
+        return reduceTerminalStreamEvent(state, event, e.payload.message)
       }
 
       if (event.kind === 'chat.stream.error') {
         const e = event as ChatStreamEvent<'chat.stream.error'>
-        const streamingMessageIds = withoutRecordKey(state.streamingMessageIds, event.messageId)
-        const message = {
-          ...e.payload.message,
-          parts: removeToolResultThinkingPlaceholders(e.payload.message.parts),
-        }
-        return {
-          messagesBySession: {
-            ...state.messagesBySession,
-            [event.sessionId]: mergeMessage(messages, message),
-          },
-          activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
-          streamingMessageIds,
-          isSending: isAnyStreaming(streamingMessageIds),
-        }
+        return reduceTerminalStreamEvent(state, event, e.payload.message)
       }
 
       if (event.kind === 'chat.stream.cancelled') {
         const e = event as ChatStreamEvent<'chat.stream.cancelled'>
-        const streamingMessageIds = withoutRecordKey(state.streamingMessageIds, event.messageId)
-        const message = {
-          ...e.payload.message,
-          parts: removeToolResultThinkingPlaceholders(e.payload.message.parts),
-        }
-        return {
-          messagesBySession: {
-            ...state.messagesBySession,
-            [event.sessionId]: mergeMessage(messages, message),
-          },
-          activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
-          streamingMessageIds,
-          isSending: isAnyStreaming(streamingMessageIds),
-        }
+        return reduceTerminalStreamEvent(state, event, e.payload.message)
       }
 
       return {}
@@ -704,17 +653,6 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         logger.error({ error: getErrorMessage(result.error, '授权失败') }, 'chat.tool.approve.failed')
         return false
       }
-      if (result.data.success) {
-        const sessionId = get().activeStream?.sessionId
-        if (sessionId) {
-          set((state) => ({
-            messagesBySession: {
-              ...state.messagesBySession,
-              [sessionId]: updateApprovalStatusInMessages(state.messagesBySession[sessionId] ?? [], approval, 'approved'),
-            },
-          }))
-        }
-      }
       return result.data.success
     },
 
@@ -731,22 +669,6 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       if (!result.ok) {
         logger.error({ error: getErrorMessage(result.error, '拒绝失败') }, 'chat.tool.reject.failed')
         return false
-      }
-      if (result.data.success) {
-        const sessionId = get().activeStream?.sessionId
-        if (sessionId) {
-          set((state) => ({
-            messagesBySession: {
-              ...state.messagesBySession,
-              [sessionId]: updateApprovalStatusInMessages(
-                state.messagesBySession[sessionId] ?? [],
-                approval,
-                'rejected',
-                reason?.trim() || '已拒绝执行工具。',
-              ),
-            },
-          }))
-        }
       }
       return result.data.success
     },

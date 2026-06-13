@@ -1,7 +1,9 @@
 import type { AgentHarness, AgentMessage } from '@earendil-works/pi-agent-core'
 import type {
+  ChatMessagePart,
   ChatPipelineMode,
   ChatStreamEvent,
+  ChatStreamMutation,
   ChatToolApproval,
   PiAgentStreamEvent,
 } from '@/shared/ipc'
@@ -29,6 +31,8 @@ export type ActiveChatStream = {
   paused?: boolean
   clientViewId?: string
   activeToolNames: Set<string>
+  // In-memory assistant parts updated for every delta; persisted at structural boundaries.
+  assistantParts: ChatMessagePart[]
   approvedToolApprovalKeys: Set<string>
   blockedToolCallReasons: Map<string, string>
   agentTranscript: AgentMessage[]
@@ -50,4 +54,8 @@ export type ChatHarnessSession = {
   toolNames: string[]
 }
 
-export type EmitPiAgentEvent = (active: ActiveChatStream, event: PiAgentStreamEvent) => void
+export type EmitPiAgentEvent = (
+  active: ActiveChatStream,
+  event: PiAgentStreamEvent,
+  mutations: ChatStreamMutation[],
+) => void

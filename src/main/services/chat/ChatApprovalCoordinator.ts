@@ -129,7 +129,7 @@ export class ChatApprovalCoordinator {
         type: 'approval',
       })
       active.approvalOperationIds.set(request.approvalId, approvalOperationId)
-      this.presenter.applyToolPart(active, {
+      const mutation = this.presenter.applyToolPart(active, {
         type: 'tool',
         approval,
         input: inputPreview,
@@ -141,7 +141,7 @@ export class ChatApprovalCoordinator {
         type: 'tool_approval_required',
         approval,
         inputPreview,
-      })
+      }, [mutation])
       this.debugLogService.append(active.debugLogPath, {
         type: 'tool.approval.requested',
         timestamp: Date.now(),
@@ -199,14 +199,20 @@ export class ChatApprovalCoordinator {
       },
     )
     active.approvalOperationIds.delete(input.approvalId)
-    this.presenter.applyToolPart(active, {
+    const output = input.approved ? undefined : (input.reason?.trim() || '已拒绝执行工具。')
+    const mutation = this.presenter.applyToolPart(active, {
       type: 'tool',
       approval,
-      output: input.approved ? undefined : (input.reason?.trim() || '已拒绝执行工具。'),
+      output,
       status: input.approved ? 'running' : 'done',
       toolCallId: pending.approval.toolCallId,
       toolName: pending.approval.toolName,
     })
+    this.emitPiEvent(active, {
+      type: 'tool_approval_decided',
+      approval,
+      output,
+    }, [mutation])
     active.pendingApproval = undefined
     active.paused = false
     this.debugLogService.append(active.debugLogPath, {

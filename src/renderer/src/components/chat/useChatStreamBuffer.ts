@@ -1,8 +1,7 @@
 import { useEffect } from 'react'
 import type { ChatMessage, ChatStreamEvent } from '@/shared/ipc'
-import { readPiTextStreamDelta } from '@/shared/chatMessageParts'
 import { useChatStore } from '../../store/useChatStore'
-import { streamingRenderEngine } from '../streaming-render/engine/streamingRenderEngine'
+import { createStreamPartKey, streamingRenderEngine } from '../streaming-render/engine/streamingRenderEngine'
 
 type TerminalEvent =
   | ChatStreamEvent<'chat.stream.completed'>
@@ -26,6 +25,67 @@ function requireMessage(sessionId: string, messageId: string): ChatMessage {
   return message
 }
 
+export type ChatStreamBufferRuntime = Pick<typeof streamingRenderEngine, 'dispatch' | 'releaseMessage' | 'resetMessage'>
+
+type ApplyChatStreamBufferEventInput = {
+  applyChatStreamEvent: (event: ChatStreamEvent) => void
+  event: ChatStreamEvent
+  readMessage?: (sessionId: string, messageId: string) => ChatMessage
+  runtime?: ChatStreamBufferRuntime
+}
+
+export function applyChatStreamBufferEvent({
+  applyChatStreamEvent,
+  event,
+  readMessage = requireMessage,
+  runtime = streamingRenderEngine,
+}: ApplyChatStreamBufferEventInput): void {
+  const completeMessageRuntimes = (): void => {
+    const message = readMessage(event.sessionId, event.messageId)
+    const parts = message.parts
+
+    parts.forEach((part) => {
+      if (part.type !== 'text' && part.type !== 'thinking') return
+      if (!part.text.trim()) return
+
+      runtime.dispatch({
+        partKey: createStreamPartKey(event.sessionId, event.messageId, part.partId),
+        type: 'complete',
+      })
+    })
+  }
+
+  const appendTextDeltaToRuntime = (): void => {
+    if (event.kind !== 'chat.pi.event') return
+
+    const mutations = (event as ChatStreamEvent<'chat.pi.event'>).payload.mutations
+    for (const mutation of mutations) {
+      if (mutation.type !== 'assistant-text-delta') continue
+      runtime.dispatch({
+        partKey: createStreamPartKey(event.sessionId, event.messageId, mutation.partId),
+        text: mutation.delta,
+        type: 'append',
+      })
+    }
+  }
+
+  if (isTerminalEvent(event)) {
+    if (event.kind === 'chat.stream.completed' || event.kind === 'chat.stream.error') {
+      completeMessageRuntimes()
+    }
+    runtime.releaseMessage(event.payload.message, 20_000)
+    applyChatStreamEvent(event)
+    return
+  }
+
+  if (event.kind === 'chat.stream.started') {
+    runtime.resetMessage(event.sessionId, event.messageId)
+  }
+
+  appendTextDeltaToRuntime()
+  applyChatStreamEvent(event)
+}
+
 export function useChatStreamBuffer(): void {
   const applyChatStreamEvent = useChatStore((s) => s.applyChatStreamEvent)
   const subscribeChatStream = useChatStore((s) => s.subscribeChatStream)
@@ -33,63 +93,9 @@ export function useChatStreamBuffer(): void {
   useEffect(() => {
     let disposed = false
 
-    const completeMessageRuntimes = (event: ChatStreamEvent): void => {
-      const message = requireMessage(event.sessionId, event.messageId)
-      const parts = message.parts
-
-      parts.forEach((part, index) => {
-        if (part.type !== 'text' && part.type !== 'thinking') return
-        if (!part.text.trim()) return
-
-        streamingRenderEngine.dispatch({
-          partKey: `${event.sessionId}:${event.messageId}:${index}`,
-          type: 'complete',
-        })
-      })
-    }
-
-    const appendTextDeltaToRuntime = (event: ChatStreamEvent): void => {
-      if (event.kind !== 'chat.pi.event') return
-
-      const piEvent = (event as ChatStreamEvent<'chat.pi.event'>).payload.event
-      const textDelta = readPiTextStreamDelta(piEvent)
-      if (!textDelta) return
-
-      const message = requireMessage(event.sessionId, event.messageId)
-      const partKey = streamingRenderEngine.resolveDeltaPartKey({
-        sessionId: event.sessionId,
-        messageId: event.messageId,
-        message,
-        partType: textDelta.partType,
-        delta: textDelta.delta,
-      })
-
-      streamingRenderEngine.dispatch({
-        partKey,
-        text: textDelta.delta,
-        type: 'append',
-      })
-    }
-
     const dispose = subscribeChatStream((event) => {
       if (disposed) return
-
-      if (isTerminalEvent(event)) {
-        if (event.kind === 'chat.stream.completed') {
-          completeMessageRuntimes(event)
-          streamingRenderEngine.releaseMessage(event.payload.message, 20_000)
-        }
-        applyChatStreamEvent(event)
-        return
-      }
-
-      if (event.kind === 'chat.stream.started') {
-        streamingRenderEngine.resetMessage(event.sessionId, event.messageId)
-      }
-
-      // Resolve the part key against pre-delta message parts; the store write below mutates that shape.
-      appendTextDeltaToRuntime(event)
-      applyChatStreamEvent(event)
+      applyChatStreamBufferEvent({ applyChatStreamEvent, event })
     })
 
     return () => {

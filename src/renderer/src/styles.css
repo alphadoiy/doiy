@@ -324,6 +324,12 @@ body,
     will-change: opacity;
 }
 
+.chat-stream-token-revealed {
+    opacity: 1;
+    animation: none;
+    will-change: auto;
+}
+
 @media (prefers-reduced-motion: reduce) {
     .chat-stream-token {
         opacity: 1;

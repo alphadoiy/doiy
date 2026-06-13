@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, CheckCircle2, FileText, Pause, Play, RotateCcw, SkipForward } from 'lucide-react'
 import type { ChatMessagePart, ChatStreamEvent, ChatStreamEventKind, ChatStreamEventPayloadMap, PiAgentStreamEvent, WorkbenchApi } from '@/shared/ipc'
-import { appendAssistantTextDelta, upsertChatToolPart } from '@/shared/chatMessageParts'
+import { createAssistantTextDeltaMutation, reduceChatMessageParts } from '@/shared/chatStreamReducer'
 import { useShallow } from 'zustand/react/shallow'
 import {
   selectChatIsSending,
@@ -18,6 +18,7 @@ import {
   defaultScenario,
   emptyAssistantMessage,
   fadeInScenario,
+  finalOnlyScenario,
   longScenario,
   makeHistoryMessages,
   session,
@@ -260,7 +261,14 @@ function StreamDebuggerRuntime({
 
   const dispatchScriptItem = useCallback((item: StreamScenario['script'][number]) => {
     if (item.kind === 'delta') {
-      scriptPartsRef.current = appendAssistantTextDelta(scriptPartsRef.current, item.text, item.partType)
+      const mutation = createAssistantTextDeltaMutation(scriptPartsRef.current, {
+        partType: item.partType,
+        delta: item.text,
+      })
+      scriptPartsRef.current = reduceChatMessageParts(scriptPartsRef.current, {
+        type: 'assistant-text-delta',
+        delta: mutation,
+      }).parts
       const event: PiAgentStreamEvent = {
         type: 'message_update',
         message: {
@@ -273,11 +281,22 @@ function StreamDebuggerRuntime({
           delta: item.text,
         },
       }
-      emitEvent('chat.pi.event', 'update', { event })
+      emitEvent('chat.pi.event', 'update', {
+        event,
+        mutations: [{
+          type: 'assistant-text-delta',
+          partId: mutation.partId,
+          partType: mutation.partType,
+          delta: mutation.delta,
+        }],
+      })
       return
     }
 
-    scriptPartsRef.current = upsertChatToolPart(scriptPartsRef.current, item.part)
+    scriptPartsRef.current = reduceChatMessageParts(scriptPartsRef.current, {
+      type: 'tool-upsert',
+      toolPart: item.part,
+    }).parts
     const event: PiAgentStreamEvent = item.part.status === 'running'
       ? {
           type: 'tool_execution_start',
@@ -294,11 +313,10 @@ function StreamDebuggerRuntime({
         }
     emitEvent('chat.pi.event', 'update', {
       event,
-      message: {
-        ...emptyAssistantMessage,
-        parts: [...scriptPartsRef.current],
-        updatedAt: Date.now(),
-      },
+      mutations: [{
+        type: 'tool-upsert',
+        toolPart: item.part,
+      }],
     })
   }, [emitEvent])
 
@@ -582,4 +600,4 @@ function StreamDebuggerRuntime({
   )
 }
 
-export { StreamDebuggerRuntime, defaultScenario, fadeInScenario, longScenario, resetChatDebugStore, type VirtualMode }
+export { StreamDebuggerRuntime, defaultScenario, fadeInScenario, finalOnlyScenario, longScenario, resetChatDebugStore, type VirtualMode }
