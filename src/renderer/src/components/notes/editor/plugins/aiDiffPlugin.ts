@@ -1,6 +1,7 @@
 import { Plugin, PluginKey } from 'prosemirror-state'
 import { Decoration, DecorationSet } from 'prosemirror-view'
 import { DOMSerializer, Fragment } from 'prosemirror-model'
+import type { Node as ProseMirrorNode } from 'prosemirror-model'
 import type { AiSuggestion } from '../../../../store/useAiEditStore'
 import { notesSchema } from '@/shared/editor/config'
 
@@ -100,10 +101,7 @@ function createActionWidget(suggestionId: string): HTMLElement {
   return wrapper
 }
 
-function buildDecorations(
-  doc: import('prosemirror-model').Node,
-  payload: AiDiffSyncPayload,
-): DecorationSet {
+function buildDecorations(doc: ProseMirrorNode, payload: AiDiffSyncPayload): DecorationSet {
   if (!payload.isReviewing || payload.suggestions.length === 0) {
     return DecorationSet.empty
   }

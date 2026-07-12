@@ -1,10 +1,10 @@
 import type { App } from 'electron'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Message, UserMessage as PiUserMessage } from '@mariozechner/pi-ai'
-import { Agent } from '@mariozechner/pi-agent-core'
-import type { AgentEvent } from '@mariozechner/pi-agent-core'
+import { AgentHarness, InMemorySessionRepo } from '@earendil-works/pi-agent-core'
+import { NodeExecutionEnv } from '@earendil-works/pi-agent-core/node'
 import { getLogger } from '../logging/LoggerService'
+import { isAgentEvent } from '../agent/agentHarnessEvents'
 import { resolveModelConfig } from '../agent/PiModelResolver'
 import {
   buildDocEditTools,
@@ -396,7 +396,10 @@ async function runAgentSession(
     },
   }
 
-  const tools = buildDocEditTools(ctx)
+  const tools = buildDocEditTools(ctx).map((tool) => ({
+    ...tool,
+    executionMode: 'sequential' as const,
+  }))
   const systemPrompt = buildSystemPrompt(request)
   const userContent = buildUserMessage(request)
 
@@ -409,31 +412,21 @@ async function runAgentSession(
     docLength: request.docMarkdown.length,
   }, 'ai-edit agent config')
 
-  const piMessages: Message[] = [
-    {
-      role: 'user',
-      content: userContent,
-      timestamp: Date.now(),
-    } satisfies PiUserMessage,
-  ]
-
-  const agent = new Agent({
-    initialState: { systemPrompt, model, tools, messages: piMessages },
-    convertToLlm: (agentMessages) => {
-      return agentMessages.filter(
-        (m): m is Message =>
-          typeof m === 'object' &&
-          m !== null &&
-          'role' in m &&
-          (m.role === 'user' || m.role === 'assistant' || m.role === 'toolResult'),
-      )
-    },
-    getApiKey: async () => apiKey,
-    toolExecution: 'sequential',
+  const sessionRepo = new InMemorySessionRepo()
+  const harnessSession = await sessionRepo.create({ id: streamId })
+  const harness = new AgentHarness({
+    activeToolNames: tools.map((tool) => tool.name),
+    env: new NodeExecutionEnv({ cwd: process.cwd() }),
+    getApiKeyAndHeaders: async () => (apiKey ? { apiKey } : undefined),
+    model,
+    session: harnessSession,
+    systemPrompt,
+    tools,
   })
 
-  agent.subscribe((event: AgentEvent) => {
+  const unsubscribe = harness.subscribe((event) => {
     if (session.cancelled) return
+    if (!isAgentEvent(event)) return
 
     switch (event.type) {
       case 'message_update': {
@@ -463,17 +456,18 @@ async function runAgentSession(
 
   let abortHandler: (() => void) | null = null
   if (session.controller.signal) {
-    abortHandler = () => agent.abort()
+    abortHandler = () => { void harness.abort() }
     session.controller.signal.addEventListener('abort', abortHandler, { once: true })
   }
 
   logger.info({ streamId }, 'agent loop starting')
   const agentStartTime = Date.now()
   try {
-    await agent.continue()
-    await agent.waitForIdle()
+    await harness.prompt(userContent)
+    await harness.waitForIdle()
   } finally {
     if (abortHandler) session.controller.signal.removeEventListener('abort', abortHandler)
+    unsubscribe()
   }
   const agentElapsed = Date.now() - agentStartTime
 

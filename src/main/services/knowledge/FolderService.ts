@@ -38,19 +38,6 @@ export function getAllFolders(): Folder[] {
 }
 
 /**
- * Get folders by parent ID (null for root folders).
- */
-export function getFoldersByParent(parentId: string | null): Folder[] {
-  const db = getDatabase()
-  const stmt = parentId === null
-    ? db.prepare('SELECT * FROM folders WHERE parent_id IS NULL ORDER BY created_at ASC')
-    : db.prepare('SELECT * FROM folders WHERE parent_id = ? ORDER BY created_at ASC')
-
-  const rows = (parentId === null ? stmt.all() : stmt.all(parentId)) as FolderRow[]
-  return rows.map(rowToFolder)
-}
-
-/**
  * Get a folder by ID.
  */
 export function getFolderById(id: string): Folder | null {

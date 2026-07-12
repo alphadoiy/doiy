@@ -1,5 +1,5 @@
 import type { App } from 'electron'
-import type { Api, Model } from '@mariozechner/pi-ai'
+import type { Model } from '@earendil-works/pi-ai'
 import { resolveModelFromSettings } from '@/shared/model/resolveModel'
 import {
   loadEmbeddingSettings,
@@ -18,7 +18,7 @@ import {
  * constructs a custom Model with the OpenAI-compatible API.
  */
 
-function resolveModel(app: App, modelIdOverride?: string): Model<Api> {
+function resolveModel(app: App, modelIdOverride?: string): Model<any> {
   const providerName = loadProviderName(app)
   const modelId = modelIdOverride?.trim() || loadChatModelSettings(app).model
   const settings = loadProviderSettings(app)
@@ -30,7 +30,7 @@ function resolveModel(app: App, modelIdOverride?: string): Model<Api> {
 }
 
 export function resolveModelConfig(app: App, modelIdOverride?: string): {
-  model: Model<Api>
+  model: Model<any>
   apiKey: string | undefined
 } {
   const token = loadProviderToken(app)

@@ -266,16 +266,3 @@ export function loadAgentWorkspaceSettings(app: App): AgentWorkspaceSettings {
     ),
   }
 }
-
-export function saveAgentWorkspaceSettings(app: App, settings: AgentWorkspaceSettings): AgentWorkspaceSettings {
-  const current = readPersistedPreferences(app)
-  const additionalWorkingDirectories = normalizeAdditionalWorkingDirectories(
-    settings.additionalWorkingDirectories,
-  )
-  const next: PersistedPreferences = {
-    ...current,
-    agent_additional_working_directories: additionalWorkingDirectories,
-  }
-  writePersistedPreferences(app, next)
-  return { additionalWorkingDirectories }
-}

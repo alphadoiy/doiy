@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Activity, CheckCircle2, FileText, Pause, Play, RotateCcw, SkipForward } from 'lucide-react'
-import type { ChatStreamEvent, ChatStreamEventKind, ChatStreamEventPayloadMap, WorkbenchApi } from '@/shared/ipc'
+import type { ChatMessagePart, ChatStreamEvent, ChatStreamEventKind, ChatStreamEventPayloadMap, PiAgentStreamEvent, WorkbenchApi } from '@/shared/ipc'
+import { createAssistantTextDeltaMutation, reduceChatMessageParts } from '@/shared/chatStreamReducer'
 import { useShallow } from 'zustand/react/shallow'
 import {
   selectChatIsSending,
@@ -17,6 +18,7 @@ import {
   defaultScenario,
   emptyAssistantMessage,
   fadeInScenario,
+  finalOnlyScenario,
   longScenario,
   makeHistoryMessages,
   session,
@@ -139,6 +141,7 @@ function StreamDebuggerRuntime({
   const storeUpdateCountRef = useRef(0)
   const sampleRef = useRef({ time: 0, chars: 0 })
   const analyzerRef = useRef(createStreamAnalyzer())
+  const scriptPartsRef = useRef<ChatMessagePart[]>([])
   renderCountRef.current += 1
 
   const isComplete = started && !isSending && scriptIndex >= scenario.script.length
@@ -258,20 +261,62 @@ function StreamDebuggerRuntime({
 
   const dispatchScriptItem = useCallback((item: StreamScenario['script'][number]) => {
     if (item.kind === 'delta') {
-      emitEvent('chat.stream.delta', 'update', {
+      const mutation = createAssistantTextDeltaMutation(scriptPartsRef.current, {
         partType: item.partType,
         delta: item.text,
+      })
+      scriptPartsRef.current = reduceChatMessageParts(scriptPartsRef.current, {
+        type: 'assistant-text-delta',
+        delta: mutation,
+      }).parts
+      const event: PiAgentStreamEvent = {
+        type: 'message_update',
+        message: {
+          role: 'assistant',
+          content: [{ type: item.partType, text: item.text }],
+          timestamp: Date.now(),
+        },
+        assistantMessageEvent: {
+          type: item.partType === 'thinking' ? 'thinking_delta' : 'text_delta',
+          delta: item.text,
+        },
+      }
+      emitEvent('chat.pi.event', 'update', {
+        event,
+        mutations: [{
+          type: 'assistant-text-delta',
+          partId: mutation.partId,
+          partType: mutation.partType,
+          delta: mutation.delta,
+        }],
       })
       return
     }
 
-    emitEvent('chat.stream.tool', 'update', {
-      toolCallId: item.part.toolCallId,
-      toolName: item.part.toolName,
-      status: item.part.status,
-      input: item.part.input,
-      output: item.part.output,
-      display: item.part.display,
+    scriptPartsRef.current = reduceChatMessageParts(scriptPartsRef.current, {
+      type: 'tool-upsert',
+      toolPart: item.part,
+    }).parts
+    const event: PiAgentStreamEvent = item.part.status === 'running'
+      ? {
+          type: 'tool_execution_start',
+          args: item.part.input,
+          toolCallId: item.part.toolCallId,
+          toolName: item.part.toolName,
+        }
+      : {
+          type: 'tool_execution_end',
+          isError: item.part.status === 'error',
+          result: item.part.output,
+          toolCallId: item.part.toolCallId,
+          toolName: item.part.toolName,
+        }
+    emitEvent('chat.pi.event', 'update', {
+      event,
+      mutations: [{
+        type: 'tool-upsert',
+        toolPart: item.part,
+      }],
     })
   }, [emitEvent])
 
@@ -282,6 +327,7 @@ function StreamDebuggerRuntime({
     startedAt: number | null
   }) => {
     seqRef.current = 0
+    scriptPartsRef.current = []
     storeUpdateCountRef.current = 0
     analyzerRef.current.reset()
     renderCountRef.current = 0
@@ -535,7 +581,7 @@ function StreamDebuggerRuntime({
             {scenario.title}
           </div>
         </div>
-        <div className={useVirtualizedList ? 'h-[500px] px-6 py-5' : 'h-[500px] overflow-y-auto px-6 py-5 chat-messages-scroll'}>
+        <div className={useVirtualizedList ? 'h-[500px] px-6 py-5' : 'chat-messages-scroll doiy-scrollbar-stable h-[500px] overflow-y-auto px-6 py-5'}>
           {messages.length > 0 ? (
             <MessageList
               sessionId={session.id}
@@ -554,4 +600,4 @@ function StreamDebuggerRuntime({
   )
 }
 
-export { StreamDebuggerRuntime, defaultScenario, fadeInScenario, longScenario, resetChatDebugStore, type VirtualMode }
+export { StreamDebuggerRuntime, defaultScenario, fadeInScenario, finalOnlyScenario, longScenario, resetChatDebugStore, type VirtualMode }

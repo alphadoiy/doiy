@@ -57,7 +57,7 @@ export function AiDiffReviewBar() {
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, y: 8 }}
       transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-      className="ai-panel ai-panel--shadow ai-diff-review-bar"
+      className="ai-panel ai-panel--review ai-panel--shadow ai-diff-review-bar"
     >
       <div className="ai-diff-review-bar__summary">
         <span className="ai-diff-review-bar__icon" aria-hidden="true">

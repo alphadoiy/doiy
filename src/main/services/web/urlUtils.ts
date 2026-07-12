@@ -5,15 +5,6 @@ export function extractFirstAbsoluteUrl(content: string): string | null {
   return match?.[0] ?? null
 }
 
-export function isHttpUrl(rawUrl: string): boolean {
-  try {
-    const parsed = new URL(rawUrl)
-    return parsed.protocol === 'http:' || parsed.protocol === 'https:'
-  } catch {
-    return false
-  }
-}
-
 export function normalizeHttpUrl(rawUrl: string): string {
   const parsed = new URL(rawUrl)
   if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {

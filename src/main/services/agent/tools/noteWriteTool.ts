@@ -1,5 +1,5 @@
-import { Type } from '@mariozechner/pi-ai'
-import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
+import { Type } from '@earendil-works/pi-ai'
+import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import { createNote, updateNote } from '../../notes/NoteService'
 import { isProseMirrorDocJson } from '@/shared/editor/config'
 import { consumeWriteApproval } from './writeApprovalStore'
@@ -12,7 +12,7 @@ export function createNoteWriteTool(): AgentTool {
   return {
     name: 'note_write',
     label: '写入笔记',
-    description: 'Create a new note or update an existing one. To create, provide title and optionally content. To update, provide noteId and the fields to change.',
+    description: 'Create a new user-facing note or update an existing note only when the user explicitly asks to write notes. Do not use this for intermediate HTML, generated PDFs, files, script outputs, or Skill artifacts; use file_write for real files so the artifact preview route can surface them.',
     parameters: Type.Object({
       noteId: Type.Optional(Type.String({ description: 'Note ID to update. Omit to create a new note.' })),
       title: Type.Optional(Type.String({ description: 'Note title (required for creation).' })),

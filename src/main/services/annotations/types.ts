@@ -29,12 +29,3 @@ export type AnnotationEventType =
   | 'reopened'
   | 'comment_added'
   | 'comment_deleted'
-
-export type AnnotationEventRow = {
-  id: string
-  annotation_id: string
-  event_type: AnnotationEventType
-  event_payload_json: string | null
-  actor: string | null
-  created_at: number
-}

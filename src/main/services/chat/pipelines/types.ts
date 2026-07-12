@@ -1,6 +1,5 @@
-import type { AgentStreamEventKind, AgentStreamEventPayloadMap } from '@/shared/ipc'
-import type { AgentCitation } from '../../agent/types'
-import type { DoiyApprovalRequest } from '../../agent/runtime'
+import type { AgentStreamEventKind, AgentStreamEventPayloadMap, PiAgentStreamEvent, PiToolApprovalRequest } from '@/shared/ipc'
+import type { AgentCitation, DoiyActivatedSkillContext } from '../../agent/types'
 
 export type ChatModelMessage = {
   role: 'system' | 'user' | 'assistant'
@@ -17,13 +16,21 @@ export type AgentQueryStreamEvent = {
 export interface PipelineContext {
   question: string
   contextMessages: ChatModelMessage[]
+  contextDocumentIds?: string[]
+  queryMode?: 'global' | 'focused'
   modelId: string
   runId: string
-  selectedSkillIds?: string[]
+  thinkingEnabled?: boolean
   wikiWriteback: boolean
+  systemPromptAppend?: string
   abortSignal?: AbortSignal
-  onEvent: (event: AgentQueryStreamEvent) => void
-  onApprovalRequired?: (request: DoiyApprovalRequest) => Promise<{ approved: boolean; reason?: string }>
+  onEvent?: (event: AgentQueryStreamEvent) => void
+  onPiEvent?: (event: PiAgentStreamEvent) => void
+  onApprovalRequired?: (
+    request: PiToolApprovalRequest,
+  ) => Promise<{ approved: boolean; reason?: string }>
+  allowedWriteTools?: string[]
+  initialActivatedSkills?: DoiyActivatedSkillContext[]
 }
 
 export interface PipelineResult {

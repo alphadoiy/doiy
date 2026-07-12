@@ -1,34 +1,29 @@
-import type { AgentTool } from '@mariozechner/pi-agent-core'
+import type { AgentTool } from '@earendil-works/pi-agent-core'
+import { createFileEditTool, createFileWriteTool } from './fileTools'
 import { createGlobTool } from './globTool'
 import { createKnowledgeCreateTool } from './knowledgeCreateTool'
 import { createKnowledgeSearchTool } from './knowledgeSearchTool'
-import { createMemoryGetTool } from './memoryGetTool'
-import { createMemorySearchTool } from './memorySearchTool'
-import { createMemoryWriteTool } from './memoryWriteTool'
 import { createNoteReadTool } from './noteReadTool'
 import { createNoteWriteTool } from './noteWriteTool'
 import { createReadTool } from './readTool'
 import { createRgTool } from './rgTool'
-import { createShellKillTool, createShellOutputTool, createShellTool } from './shellTool'
-import { createSkillActivateTool, createSkillCreateTool, createSkillImportZipTool, createSkillReadResourceTool, createSkillSearchTool } from './skillTools'
+import { createArchiveInspectTool, createResourceDownloadTool } from './resourceTools'
+import { createShellTool } from './shellTool'
+import { createSkillActionRunTool } from './skillActionRunTool'
+import { createSkillCreateTool, createSkillImportZipTool, createSkillInstallFromUrlTool, createSkillListTool, createSkillReadTool, createSkillToggleTool, createSkillUpdateTool, createSkillUseTool } from './skillTools'
 import { createWebFetchTool } from './webFetchTool'
 import { createWikiDeleteTool } from './wikiDeleteTool'
 import { createWikiListTool } from './wikiListTool'
 import { createWikiReadTool } from './wikiReadTool'
 import { createWikiWriteTool } from './wikiWriteTool'
-import { createKnowledgeCreatePrepareTool, createNoteWritePrepareTool } from './writePrepareTools'
 import { createToolManifest, DoiyToolRegistry, type DoiyToolFactoryContext, type DoiyToolManifest } from './registry'
 
-function writeEnabled(context: DoiyToolFactoryContext): boolean {
-  return context.enableWriteTools === true
+function writeEnabled(context: DoiyToolFactoryContext, toolName: string): boolean {
+  return context.enableWriteTools === true || context.allowedWriteTools?.includes(toolName) === true
 }
 
 function wikiWriteEnabled(context: DoiyToolFactoryContext): boolean {
   return context.allowWikiWrite === true
-}
-
-function skillToolsEnabled(context: DoiyToolFactoryContext): boolean {
-  return context.enableSkillTools === true
 }
 
 function maybeTool(enabled: boolean, create: () => AgentTool): AgentTool | null {
@@ -39,7 +34,7 @@ export const doiyToolManifests: DoiyToolManifest[] = [
   createToolManifest({
     category: 'read',
     create: (context) => createReadTool(context.roots),
-    description: 'Read UTF-8 text files inside approved workspace roots.',
+    description: 'Read UTF-8 text files inside approved workspace roots. Directory inputs return a compact listing and routing guidance.',
     display: { title: '读取文件', variant: 'read' },
     enabledByDefault: true,
     executionScope: 'main',
@@ -51,7 +46,7 @@ export const doiyToolManifests: DoiyToolManifest[] = [
   createToolManifest({
     category: 'search',
     create: (context) => createGlobTool(context.roots),
-    description: 'Find files by glob pattern inside approved workspace roots.',
+    description: 'Find files by glob pattern inside approved workspace roots. Use this for recursive directory discovery before reading specific files.',
     display: { title: '查找文件', variant: 'search' },
     enabledByDefault: true,
     executionScope: 'main',
@@ -85,6 +80,30 @@ export const doiyToolManifests: DoiyToolManifest[] = [
     title: 'Fetch Web Page',
   }),
   createToolManifest({
+    category: 'web',
+    create: (context) => maybeTool(writeEnabled(context, 'resource_download'), createResourceDownloadTool),
+    description: 'Download an HTTP or HTTPS resource into the workspace downloads folder.',
+    display: { defaultExpanded: true, title: '下载资源', variant: 'web' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'resource_download',
+    riskLevel: 'review',
+    title: '下载资源',
+  }),
+  createToolManifest({
+    category: 'read',
+    create: (context) => createArchiveInspectTool(context.roots),
+    description: 'Inspect a zip archive inside the workspace and detect SKILL.md candidates.',
+    display: { title: '解析归档', variant: 'read' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'archive_inspect',
+    riskLevel: 'safe',
+    title: '解析归档',
+  }),
+  createToolManifest({
     category: 'note',
     create: () => createNoteReadTool(),
     description: 'List notes or read a note by id.',
@@ -109,152 +128,63 @@ export const doiyToolManifests: DoiyToolManifest[] = [
     title: '搜索知识库',
   }),
   createToolManifest({
-    category: 'memory',
-    create: () => createMemorySearchTool(),
-    description: 'Search persistent memory for preferences, decisions, and durable context.',
-    display: { title: '搜索记忆', variant: 'search' },
-    enabledByDefault: true,
-    executionScope: 'main',
-    humanIntervention: 'never',
-    name: 'memory_search',
-    riskLevel: 'safe',
-    title: '搜索记忆',
-  }),
-  createToolManifest({
-    category: 'memory',
-    create: () => createMemoryGetTool(),
-    description: 'Read a persistent memory item by id.',
-    display: { title: '读取记忆', variant: 'read' },
-    enabledByDefault: true,
-    executionScope: 'main',
-    humanIntervention: 'never',
-    name: 'memory_get',
-    riskLevel: 'safe',
-    title: '读取记忆',
-  }),
-  createToolManifest({
-    category: 'skill',
-    create: (context) => maybeTool(skillToolsEnabled(context), createSkillActivateTool),
-    description: 'Activate reusable Doiy skill instructions by name or identifier.',
-    display: { defaultExpanded: true, title: '激活 Skill', variant: 'generic' },
-    enabledByDefault: true,
-    executionScope: 'main',
-    humanIntervention: 'never',
-    name: 'skill_activate',
-    riskLevel: 'safe',
-    title: '激活 Skill',
-  }),
-  createToolManifest({
-    category: 'skill',
-    create: (context) => maybeTool(skillToolsEnabled(context), createSkillSearchTool),
-    description: 'Search enabled Doiy skills and return compact metadata for lazy activation.',
-    display: { title: '搜索 Skill', variant: 'search' },
-    enabledByDefault: true,
-    executionScope: 'main',
-    humanIntervention: 'never',
-    name: 'skill_search',
-    riskLevel: 'safe',
-    title: '搜索 Skill',
-  }),
-  createToolManifest({
-    category: 'skill',
-    create: (context) => maybeTool(skillToolsEnabled(context), createSkillReadResourceTool),
-    description: 'Read reference files attached to an activated skill.',
-    display: { title: '读取 Skill 参考', variant: 'read' },
-    enabledByDefault: true,
-    executionScope: 'main',
-    humanIntervention: 'never',
-    name: 'skill_read_resource',
-    riskLevel: 'safe',
-    title: '读取 Skill 参考',
-  }),
-  createToolManifest({
-    category: 'skill',
-    create: (context) => maybeTool(skillToolsEnabled(context) && writeEnabled(context), createSkillCreateTool),
-    description: 'Install a Doiy skill from generated SKILL.md content.',
-    display: { defaultExpanded: true, title: '安装 Skill', variant: 'write' },
-    enabledByDefault: true,
-    executionScope: 'main',
-    humanIntervention: 'required',
-    name: 'skill_create',
-    riskLevel: 'review',
-    title: '安装 Skill',
-  }),
-  createToolManifest({
-    category: 'skill',
-    create: (context) => maybeTool(skillToolsEnabled(context) && writeEnabled(context), createSkillImportZipTool),
-    description: 'Install a Doiy skill from a local ZIP file path.',
-    display: { defaultExpanded: true, title: '导入 Skill ZIP', variant: 'write' },
-    enabledByDefault: true,
-    executionScope: 'main',
-    humanIntervention: 'required',
-    name: 'skill_import_zip',
-    riskLevel: 'review',
-    title: '导入 Skill ZIP',
-  }),
-  createToolManifest({
     category: 'write',
-    create: (context) => maybeTool(writeEnabled(context), createNoteWritePrepareTool),
-    description: 'Ask user permission before preparing note write content.',
-    display: { defaultExpanded: true, title: '准备写入笔记', variant: 'write' },
-    enabledByDefault: true,
-    executionScope: 'main',
-    humanIntervention: 'required',
-    name: 'note_write_prepare',
-    riskLevel: 'review',
-    title: '准备写入笔记',
-  }),
-  createToolManifest({
-    category: 'knowledge',
-    create: (context) => maybeTool(writeEnabled(context), createKnowledgeCreatePrepareTool),
-    description: 'Ask user permission before preparing knowledge document content.',
-    display: { defaultExpanded: true, title: '准备创建知识库文档', variant: 'write' },
-    enabledByDefault: true,
-    executionScope: 'main',
-    humanIntervention: 'required',
-    name: 'knowledge_create_prepare',
-    riskLevel: 'review',
-    title: '准备创建知识库文档',
-  }),
-  createToolManifest({
-    category: 'write',
-    create: (context) => maybeTool(writeEnabled(context), createNoteWriteTool),
-    description: 'Create or update notes with an approvalToken returned by note_write_prepare.',
+    create: (context) => maybeTool(writeEnabled(context, 'note_write'), createNoteWriteTool),
+    description: 'Create or update notes.',
     display: { defaultExpanded: true, title: '写入笔记', variant: 'write' },
     enabledByDefault: true,
     executionScope: 'main',
-    humanIntervention: 'never',
+    humanIntervention: 'required',
     name: 'note_write',
     riskLevel: 'review',
     title: '写入笔记',
   }),
   createToolManifest({
     category: 'knowledge',
-    create: (context) => maybeTool(writeEnabled(context), createKnowledgeCreateTool),
-    description: 'Create a markdown document in the knowledge base with an approvalToken returned by knowledge_create_prepare.',
+    create: (context) => maybeTool(writeEnabled(context, 'knowledge_create'), createKnowledgeCreateTool),
+    description: 'Create a markdown document in the knowledge base.',
     display: { defaultExpanded: true, title: '创建知识库文档', variant: 'write' },
     enabledByDefault: true,
     executionScope: 'main',
-    humanIntervention: 'never',
+    humanIntervention: 'required',
     name: 'knowledge_create',
     riskLevel: 'review',
     title: '创建知识库文档',
   }),
   createToolManifest({
-    category: 'memory',
-    create: (context) => maybeTool(writeEnabled(context), createMemoryWriteTool),
-    description: 'Create a durable memory item after user review.',
-    display: { defaultExpanded: true, title: '写入记忆', variant: 'write' },
+    category: 'write',
+    create: (context) => maybeTool(writeEnabled(context, 'file_write'), () => createFileWriteTool(context.roots)),
+    description: 'Create or overwrite a UTF-8 file inside approved workspace roots.',
+    display: { defaultExpanded: true, title: '写入文件', variant: 'write' },
     enabledByDefault: true,
     executionScope: 'main',
     humanIntervention: 'required',
-    name: 'memory_write',
+    name: 'file_write',
+    prompt: {
+      guidelines: [
+        'Use file_write for short or moderate UTF-8 files, not for very long generated HTML/Markdown document bodies.',
+        'For long PDF/report/guide deliverables, split source files across multiple file_write calls with mode="append", or write a genuinely compact payload. skill_action_run should receive paths to already-written files, not large document content.',
+      ],
+      snippet: 'Create, overwrite, or append to a UTF-8 file inside approved workspace roots. Keep each content chunk moderate; for long document artifacts, write source chunks first, then render via skill_action_run.',
+    },
     riskLevel: 'review',
-    title: '写入记忆',
+    title: '写入文件',
+  }),
+  createToolManifest({
+    category: 'write',
+    create: (context) => maybeTool(writeEnabled(context, 'file_edit'), () => createFileEditTool(context.roots)),
+    description: 'Edit a UTF-8 file using exact text replacements.',
+    display: { defaultExpanded: true, title: '编辑文件', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'file_edit',
+    riskLevel: 'review',
+    title: '编辑文件',
   }),
   createToolManifest({
     category: 'run',
-    create: (context) => maybeTool(writeEnabled(context), () => createShellTool(context.roots, context.operationId)),
+    create: (context) => maybeTool(writeEnabled(context, 'shell'), () => createShellTool(context.roots)),
     description: 'Execute a shell command in an approved workspace directory.',
     display: { defaultExpanded: true, title: '执行命令', variant: 'run' },
     enabledByDefault: true,
@@ -266,27 +196,119 @@ export const doiyToolManifests: DoiyToolManifest[] = [
   }),
   createToolManifest({
     category: 'run',
-    create: (context) => maybeTool(writeEnabled(context), () => createShellOutputTool(context.roots, context.operationId)),
-    description: 'Read incremental output from a background shell command.',
-    display: { defaultExpanded: true, title: '读取命令输出', variant: 'run' },
+    create: (context) => maybeTool(writeEnabled(context, 'skill_action_run'), () => createSkillActionRunTool(context.roots)),
+    description: 'Run a detected Skill runtime action with managed cwd, runtime selection and artifact path normalization.',
+    display: { defaultExpanded: true, title: '运行 Skill 动作', variant: 'run' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'always',
+    name: 'skill_action_run',
+    prompt: {
+      guidelines: [
+        'When a loaded Skill exposes runtimeManifest.actions, prefer skill_action_run over hand-written shell commands.',
+        'Pass only action arguments in args; do not include python/node/bash or the action entrypoint.',
+        'Use artifact://skills/<file>, skill://<relative-file>, workspace://<relative-file>, or .doiy/... for file path arguments.',
+      ],
+      snippet: 'Run a Skill runtime action by skill slug/name and actionId; the host resolves cwd, entrypoint, runtime environment and common path arguments.',
+    },
+    riskLevel: 'dangerous',
+    title: '运行 Skill 动作',
+  }),
+  createToolManifest({
+    category: 'memory',
+    create: () => createSkillListTool(),
+    description: 'List app-managed workspace skills before referencing an installed skill by name or slug.',
+    display: { title: '列出 Skills', variant: 'read' },
     enabledByDefault: true,
     executionScope: 'main',
     humanIntervention: 'never',
-    name: 'shell_output',
+    name: 'skill_list',
     riskLevel: 'safe',
-    title: '读取命令输出',
+    title: '列出 Skills',
   }),
   createToolManifest({
-    category: 'run',
-    create: (context) => maybeTool(writeEnabled(context), () => createShellKillTool(context.roots, context.operationId)),
-    description: 'Kill a background shell command.',
-    display: { defaultExpanded: true, title: '终止命令', variant: 'run' },
+    category: 'memory',
+    create: () => createSkillReadTool(),
+    description: 'Read an app-managed workspace skill by slug. Returns SKILL.md and file list; scripts should be run with shell.',
+    display: { title: '读取 Skill', variant: 'read' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'skill_read',
+    riskLevel: 'safe',
+    title: '读取 Skill',
+  }),
+  createToolManifest({
+    category: 'memory',
+    create: () => createSkillUseTool(),
+    description: 'Invoke an installed workspace skill by loading its SKILL.md as task instructions before continuing with normal tools.',
+    display: { title: '使用 Skill', variant: 'read' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'never',
+    name: 'skill_use',
+    riskLevel: 'safe',
+    title: '使用 Skill',
+  }),
+  createToolManifest({
+    category: 'write',
+    create: (context) => maybeTool(writeEnabled(context, 'skill_create'), createSkillCreateTool),
+    description: 'Create a local workspace skill folder.',
+    display: { defaultExpanded: true, title: '创建 Skill', variant: 'write' },
     enabledByDefault: true,
     executionScope: 'main',
     humanIntervention: 'required',
-    name: 'shell_kill',
+    name: 'skill_create',
     riskLevel: 'review',
-    title: '终止命令',
+    title: '创建 Skill',
+  }),
+  createToolManifest({
+    category: 'write',
+    create: (context) => maybeTool(writeEnabled(context, 'skill_update'), createSkillUpdateTool),
+    description: 'Update a local workspace skill.',
+    display: { defaultExpanded: true, title: '更新 Skill', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'skill_update',
+    riskLevel: 'review',
+    title: '更新 Skill',
+  }),
+  createToolManifest({
+    category: 'write',
+    create: (context) => maybeTool(writeEnabled(context, 'skill_toggle'), createSkillToggleTool),
+    description: 'Enable or disable a local workspace skill.',
+    display: { defaultExpanded: true, title: '开关 Skill', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'skill_toggle',
+    riskLevel: 'review',
+    title: '开关 Skill',
+  }),
+  createToolManifest({
+    category: 'write',
+    create: (context) => maybeTool(writeEnabled(context, 'skill_import_zip'), () => createSkillImportZipTool(context.roots)),
+    description: 'Import local zip packages containing SKILL.md into workspace skills.',
+    display: { defaultExpanded: true, title: '导入 Skill Zip', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'skill_import_zip',
+    riskLevel: 'review',
+    title: '导入 Skill Zip',
+  }),
+  createToolManifest({
+    category: 'write',
+    create: (context) => maybeTool(writeEnabled(context, 'skill_install_from_url'), createSkillInstallFromUrlTool),
+    description: 'Download a zip package from URL and install contained skills.',
+    display: { defaultExpanded: true, title: '从 URL 安装 Skill', variant: 'write' },
+    enabledByDefault: true,
+    executionScope: 'main',
+    humanIntervention: 'required',
+    name: 'skill_install_from_url',
+    riskLevel: 'review',
+    title: '从 URL 安装 Skill',
   }),
   createToolManifest({
     category: 'wiki',

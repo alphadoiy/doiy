@@ -1,7 +1,6 @@
 export {
   getAllFolders,
   getAllFoldersWithStats,
-  getFoldersByParent,
   getFolderById,
   getFolderTree,
   buildFolderTree,

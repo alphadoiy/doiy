@@ -20,6 +20,50 @@ pnpm run dev
 
 - `electron-vite dev` 会同时拉起 main / preload / renderer 三层开发服务
 - 渲染层默认 dev server 为 Vite 注入的 Electron 渲染地址（无需手工 `wait-on`）
+- 应用启动时会检查并准备项目自己的 Python venv：`.doiy/runtime/venvs/default`
+- 系统 Python 仅用于首次创建项目 venv，不会作为开发态 Python runtime 执行环境
+- Python 顶层依赖声明在 `scripts/python/requirements.in`，运行时安装使用完全锁定的 `scripts/python/requirements.txt`
+- 修改 Python 依赖后需要重新生成锁定文件；内容指纹变化时，应用会在下次启动时重建 venv
+- 开发态 Python 的 venv、pip cache、pycache、user base 和临时文件统一写入 `.doiy/runtime/`，不会修改用户级 Python 环境或缓存
+
+## Python runtime 发布准备
+
+开发态允许使用系统 Python 创建项目本地 venv。发布准备只依赖 Node.js 和下载后的内置 Python；生产态不会回退用户机器上的 Python，也不会在启动时访问包索引：
+
+1. 一次性准备并校验当前平台资源：
+
+```bash
+pnpm run runtime:prepare
+```
+
+该命令会下载经过 SHA-256 校验的 standalone Python、使用内置 Python 为目标平台生成离线 wheels，并校验资源完整性。Python 和 wheelhouse 与清单一致时会直接复用。也可以单独执行：
+
+```bash
+pnpm run runtime:python
+pnpm run runtime:wheelhouse
+pnpm run runtime:validate
+```
+
+2. 生成安装包：
+
+```bash
+pnpm run package
+```
+
+打包时，electron-builder 会通过 `extraResources` 将 Python、wheels 和脚本复制到应用的 `Resources/runtime/` 与 `Resources/scripts/`。
+
+standalone Python 的固定版本、下载地址和 SHA-256 位于 `scripts/python/runtime-manifest.json`。更新版本时需要同步更新 manifest，并在各目标平台重新生成 wheelhouse。
+
+当前目录命名约定：
+
+```text
+darwin-arm64
+darwin-x64
+win32-x64
+linux-x64
+```
+
+生产态 venv 始终在 `{userData}/runtime/venvs/default` 中创建。安装包内的 Python 作为只读基础运行时，用户目录中的 venv 作为可删除、可重建缓存。
 
 ## 清理重启
 

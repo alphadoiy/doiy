@@ -9,16 +9,24 @@ export class KnowledgePipeline implements ChatPipeline {
     const modelMessages = buildPipelineModelMessages(ctx.contextMessages)
 
     const result = await this.queryEngine.execute(
-      { question: ctx.question, mode: 'global', selectedSkillIds: ctx.selectedSkillIds },
+      {
+        question: ctx.question,
+        contextDocumentIds: ctx.contextDocumentIds,
+        mode: ctx.queryMode ?? 'global',
+      },
       ctx.runId,
       {
         abortSignal: ctx.abortSignal,
+        allowedWriteTools: ctx.allowedWriteTools,
         skipKnowledgeRetrieval: false,
         modelId: ctx.modelId,
-        enableWriteTools: Boolean(ctx.onApprovalRequired),
+        thinkingEnabled: ctx.thinkingEnabled,
+        systemPromptAppend: ctx.systemPromptAppend,
         onApprovalRequired: ctx.onApprovalRequired,
         modelMessages,
         onEvent: ctx.onEvent,
+        onPiEvent: ctx.onPiEvent,
+        initialActivatedSkills: ctx.initialActivatedSkills,
       },
     )
 

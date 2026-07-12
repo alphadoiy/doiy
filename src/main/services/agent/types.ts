@@ -49,6 +49,38 @@ export interface AgentQueryResult {
   runId: string
 }
 
+export type DoiyToolCategory =
+  | 'read'
+  | 'search'
+  | 'write'
+  | 'run'
+  | 'web'
+  | 'wiki'
+  | 'note'
+  | 'knowledge'
+  | 'plan'
+  | 'memory'
+
+export type DoiyToolRiskLevel = 'safe' | 'review' | 'dangerous'
+
+export type DoiyHumanInterventionPolicy = 'never' | 'required' | 'always'
+
+export type DoiyToolExecutionScope = 'main' | 'worker' | 'renderer' | 'sandbox'
+
+export interface DoiyToolDisplay {
+  defaultExpanded?: boolean
+  detailTemplate?: string
+  title: string
+  variant?: 'read' | 'search' | 'write' | 'run' | 'web' | 'plan' | 'generic'
+}
+
+export interface DoiyActivatedSkillContext {
+  slug: string
+  name: string
+  description?: string
+  activatedAt: number
+}
+
 export interface AgentJob {
   id: string
   taskType: AgentTaskType
@@ -135,17 +167,4 @@ export interface WikiCleanupJobPayload {
   trigger?: string
   sourceRunId?: string
   modelId?: string
-}
-
-export interface AgentJobResult {
-  job: AgentJob
-}
-
-export interface AgentJobListResult {
-  jobs: AgentJob[]
-}
-
-export interface CancelAgentJobResult {
-  success: boolean
-  jobId: string
 }

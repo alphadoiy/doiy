@@ -45,13 +45,11 @@ export type MarkdownRuntimeCommand =
   | { type: 'append'; text: string }
   | { type: 'reset'; text?: string }
   | { type: 'complete' }
-  | { type: 'reconcile'; text: string }
 
 export interface MarkdownParserStrategy {
   reset(text?: string): MarkdownRuntimeState
   append(state: MarkdownRuntimeState, delta: string): MarkdownRuntimeState
   complete(state: MarkdownRuntimeState): MarkdownRuntimeState
-  reconcile(text: string): MarkdownRuntimeState
 }
 
 export type MarkdownRuntimeListener = () => void
@@ -60,27 +58,4 @@ export interface MarkdownRuntime {
   getSnapshot(): MarkdownRuntimeState
   subscribe(listener: MarkdownRuntimeListener): () => void
   dispatch(command: MarkdownRuntimeCommand): void
-}
-
-export interface MarkdownSchedulerMetrics {
-  backlogChars: number
-  lastBatchChars: number
-  flushIntervalMs: number
-  longTaskCount: number
-}
-
-export interface MarkdownScheduler {
-  getMetrics(): MarkdownSchedulerMetrics
-  pickBatchSize(backlogChars: number): number
-  observeLongTask(durationMs: number): void
-}
-
-export interface MarkdownBlockRenderer<TOutput = unknown> {
-  canRender(block: MarkdownBlock): boolean
-  render(block: MarkdownBlock): TOutput
-}
-
-export interface MarkdownEnhancer<TInput = unknown, TOutput = TInput> {
-  name: string
-  enhance(input: TInput, block: MarkdownBlock): TOutput
 }

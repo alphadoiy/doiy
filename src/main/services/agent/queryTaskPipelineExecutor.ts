@@ -1,12 +1,23 @@
 import type { App } from 'electron'
 import type { ChatPipelineMode } from '@/shared/ipc'
 import { loadChatModelSettings } from '../preferences/PreferenceService'
-import { resolvePipeline, type AgentQueryStreamEvent, type ChatModelMessage } from '../chat/pipelines'
+import { resolvePipeline } from '../chat/pipelines/PipelineRegistry'
+import type { AgentQueryStreamEvent, ChatModelMessage } from '../chat/pipelines/types'
 import type { AgentQueryResult } from './types'
-import type { DoiyApprovalRequest } from './runtime'
+import type { PiAgentStreamEvent, PiToolApprovalRequest } from '@/shared/ipc'
 
 function normalizePipelineMode(value: unknown): ChatPipelineMode | null {
   return value === 'default' || value === 'knowledge' || value === 'wiki' ? value : null
+}
+
+function normalizeQueryMode(value: unknown): 'global' | 'focused' {
+  return value === 'focused' ? 'focused' : 'global'
+}
+
+function normalizeContextDocumentIds(value: unknown): string[] | undefined {
+  if (!Array.isArray(value)) return undefined
+  const ids = value.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+  return ids.length > 0 ? ids : undefined
 }
 
 type ExecutePipelineQueryTaskInput = {
@@ -15,7 +26,10 @@ type ExecutePipelineQueryTaskInput = {
   runId: string
   abortSignal?: AbortSignal
   onEvent?: (event: AgentQueryStreamEvent) => void
-  onApprovalRequired?: (request: DoiyApprovalRequest) => Promise<{ approved: boolean; reason?: string }>
+  onPiEvent?: (event: PiAgentStreamEvent) => void
+  onApprovalRequired?: (
+    request: PiToolApprovalRequest,
+  ) => Promise<{ approved: boolean; reason?: string }>
 }
 
 export async function executePipelineQueryTask(
@@ -35,20 +49,19 @@ export async function executePipelineQueryTask(
   }
 
   const contextMessages: ChatModelMessage[] = [{ role: 'user', content: question }]
-  const selectedSkillIds = Array.isArray(input.payload.selectedSkillIds)
-    ? input.payload.selectedSkillIds.filter((value): value is string => typeof value === 'string')
-    : undefined
   const pipeline = resolvePipeline(pipelineMode)
   const result = await pipeline.execute({
     question,
+    contextDocumentIds: normalizeContextDocumentIds(input.payload.contextDocumentIds),
     contextMessages,
     modelId,
+    queryMode: normalizeQueryMode(input.payload.mode),
     runId: input.runId,
-    selectedSkillIds,
     wikiWriteback: input.payload.wikiWriteback !== false,
     abortSignal: input.abortSignal,
     onApprovalRequired: input.onApprovalRequired,
     onEvent: (event) => input.onEvent?.(event),
+    onPiEvent: input.onPiEvent,
   })
 
   return result

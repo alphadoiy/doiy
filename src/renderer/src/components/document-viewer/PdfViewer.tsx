@@ -214,6 +214,7 @@ export default function PdfViewer({ content, citationFocus, onCitationFocusConsu
 
     return () => clearHighlights();
   }, [
+    citationFocus,
     citationFocus?.nonce,
     citationFocus?.page,
     citationFocus?.quote,
@@ -261,7 +262,7 @@ export default function PdfViewer({ content, citationFocus, onCitationFocusConsu
       </div>
 
       {/* Pages container */}
-      <div ref={scrollRef} className="flex-1 overflow-auto bg-neutral-100 dark:bg-neutral-900 pdf-viewer-scroll">
+      <div ref={scrollRef} className="pdf-viewer-scroll doiy-scrollbar-stable flex-1 overflow-auto bg-neutral-100 dark:bg-neutral-900">
         <div className="flex flex-col items-center gap-4 py-6">
           <Document
             file={file}

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useState, useRef, useCallback } from "react";
-import { ChevronDown, Send } from "lucide-react";
+import { BookOpen, BrainCircuit, ChevronDown, MessageSquare } from "lucide-react";
 import { AnimatePresence, motion } from "framer-motion";
 import ReactMarkdown from "react-markdown";
-import RichInput from "../ui/RichInput";
+import AgentInputComposer from "../ui/AgentInputComposer";
 import HypotrochoidLoader from "../ui/HypotrochoidLoader";
 import ModeSelector from "../chat/ModeSelector";
 import { createChatMarkdownComponents } from "../chat/chat-markdown";
@@ -15,8 +15,14 @@ import {
   selectKnowledgeQueryError,
   selectKnowledgeQueryMessages,
   selectKnowledgeQueryPanelExpanded,
+  type KnowledgeQueryMessage,
   useKnowledgeQueryStore,
 } from "../../store/useKnowledgeQueryStore";
+import {
+  selectChatPipelineMode,
+  selectWikiWritebackEnabled,
+  useChatStore,
+} from "../../store/useChatStore";
 
 type CommandOption = {
   name: "/new" | "/clear" | "/help";
@@ -65,17 +71,38 @@ function ToolLine({
       </summary>
       <div className="space-y-2 border-t border-(--kb-border) px-2.5 py-2">
         {tool.input && (
-          <pre className="m-0 overflow-x-auto whitespace-pre-wrap rounded bg-(--kb-hover) p-2 text-[11px] text-(--on-surface-variant)">
+          <pre className="doiy-scrollbar m-0 overflow-x-auto whitespace-pre-wrap rounded bg-(--kb-hover) p-2 text-[11px] text-(--on-surface-variant)">
             {tool.input}
           </pre>
         )}
         {tool.output && (
-          <pre className="m-0 overflow-x-auto whitespace-pre-wrap rounded bg-(--kb-hover) p-2 text-[11px] text-(--on-surface-variant)">
+          <pre className="doiy-scrollbar m-0 overflow-x-auto whitespace-pre-wrap rounded bg-(--kb-hover) p-2 text-[11px] text-(--on-surface-variant)">
             {tool.output}
           </pre>
         )}
       </div>
     </details>
+  );
+}
+
+function getModeLabel(message: KnowledgeQueryMessage) {
+  if (message.pipelineMode === "wiki") return message.wikiWriteback === false ? "Wiki" : "Wiki 写回";
+  if (message.pipelineMode === "default") return "默认";
+  return "知识库";
+}
+
+function ModePill({ message }: { message: KnowledgeQueryMessage }) {
+  const Icon = message.pipelineMode === "wiki"
+    ? BrainCircuit
+    : message.pipelineMode === "default"
+      ? MessageSquare
+      : BookOpen;
+
+  return (
+    <span className="inline-flex h-5 items-center gap-1 rounded-md border border-(--kb-border) bg-(--kb-card) px-1.5 text-[10px] leading-none text-(--on-surface-variant)">
+      <Icon size={10} strokeWidth={1.8} />
+      <span>{getModeLabel(message)}</span>
+    </span>
   );
 }
 
@@ -91,6 +118,8 @@ export default function KnowledgeQueryPanel() {
   const messages = useKnowledgeQueryStore(selectKnowledgeQueryMessages);
   const panelExpanded = useKnowledgeQueryStore(selectKnowledgeQueryPanelExpanded);
   const error = useKnowledgeQueryStore(selectKnowledgeQueryError);
+  const currentMode = useChatStore(selectChatPipelineMode);
+  const wikiWritebackEnabled = useChatStore(selectWikiWritebackEnabled);
   const [draft, setDraft] = useState("");
   const [replaceRequest, setReplaceRequest] = useState<{ id: number; text: string } | undefined>(undefined);
 
@@ -122,6 +151,13 @@ export default function KnowledgeQueryPanel() {
     );
   }, [commandQuery]);
   const showToggleButton = messages.length > 0;
+  const placeholder = currentMode === "wiki"
+    ? wikiWritebackEnabled
+      ? "询问 Wiki，回答后可写回"
+      : "询问 Wiki，仅基于已有页面"
+    : currentMode === "knowledge"
+      ? "基于知识库提问（输入 / 选择命令）"
+      : "直接对话（输入 / 选择命令）";
   const handleOpenWikiLink = useCallback(async (slug: string, title: string) => {
     await openWikiFilePreviewTab(slug, title);
   }, [openWikiFilePreviewTab]);
@@ -185,26 +221,31 @@ export default function KnowledgeQueryPanel() {
                 {messages.map((message) => (
                   <div key={message.id} className="space-y-1.5">
                     <div className={`flex ${message.role === "user" ? "justify-end" : "justify-start"}`}>
-                      <div
-                        className={`max-w-[85%] rounded-xl px-3 py-2 text-[12px] leading-6 ${
-                          message.role === "user"
-                            ? "bg-(--kb-accent) text-white"
-                            : message.role === "system"
-                              ? "border border-(--kb-border) bg-(--kb-card) text-(--on-surface-variant)"
-                              : "border border-(--kb-border) bg-(--kb-menu-bg) text-(--on-surface)"
-                        }`}
-                      >
-                        {message.text
-                          ? message.role === "user"
-                            ? renderMentionText(message.text)
-                            : (
-                                <ReactMarkdown remarkPlugins={wikiRemarkPlugins} components={markdownComponents}>
-                                  {message.text}
-                                </ReactMarkdown>
-                              )
-                          : (message.status === "streaming" ? (
-                              <HypotrochoidLoader size={16} className="!gap-0 text-(--on-surface)" />
-                            ) : "")}
+                      <div className={`flex max-w-[85%] flex-col gap-1 ${message.role === "user" ? "items-end" : "items-start"}`}>
+                        {message.role === "assistant" && message.pipelineMode && message.pipelineMode !== "knowledge" && (
+                          <ModePill message={message} />
+                        )}
+                        <div
+                          className={`rounded-xl px-3 py-2 text-[12px] leading-6 ${
+                            message.role === "user"
+                              ? "border border-(--kb-border) bg-(--kb-active) text-(--on-surface)"
+                              : message.role === "system"
+                                ? "border border-(--kb-border) bg-(--kb-card) text-(--on-surface-variant)"
+                                : "border border-(--kb-border) bg-(--kb-menu-bg) text-(--on-surface)"
+                          }`}
+                        >
+                          {message.text
+                            ? message.role === "user"
+                              ? renderMentionText(message.text)
+                              : (
+                                  <ReactMarkdown remarkPlugins={wikiRemarkPlugins} components={markdownComponents}>
+                                    {message.text}
+                                  </ReactMarkdown>
+                                )
+                            : (message.status === "streaming" ? (
+                                <HypotrochoidLoader size={16} className="!gap-0 text-(--on-surface)" />
+                              ) : "")}
+                        </div>
                       </div>
                     </div>
 
@@ -262,29 +303,15 @@ export default function KnowledgeQueryPanel() {
             </div>
           )}
 
-          <RichInput
-            placeholder="基于当前文件夹提问（输入 / 选择命令）"
-            minHeight={30}
-            maxHeight={120}
-            fontSize="13px"
-            paddingX="14px"
-            paddingTop="8px"
-            paddingBottom="6px"
-            onSubmit={submitQuery}
+          <AgentInputComposer
+            variant="compact"
+            placeholder={placeholder}
+            enableSkills={false}
+            onSubmit={(payload) => submitQuery(payload.text)}
             onTextChange={setDraft}
             replaceTextRequest={replaceRequest}
             className={messages.length > 0 && panelExpanded ? "rounded-b-xl" : "rounded-xl"}
             toolbarLeft={<ModeSelector />}
-            toolbarRight={(
-              <button
-                type="button"
-                data-rich-input-submit="true"
-                className="inline-flex h-[32px] w-[32px] items-center justify-center rounded-full border border-[color-mix(in_oklch,var(--surface),transparent_62%)] bg-[var(--on-surface)] text-[var(--surface)] shadow-[0_2px_10px_rgba(0,0,0,0.18),0_0_0_1px_color-mix(in_oklch,var(--on-surface),transparent_82%)] transition-[transform,box-shadow,opacity] duration-150 hover:opacity-95 hover:shadow-[0_4px_14px_rgba(0,0,0,0.22),0_0_0_1px_color-mix(in_oklch,var(--on-surface),transparent_72%)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--ui-focus)] active:scale-[0.94]"
-                aria-label="发送问题"
-              >
-                <Send size={15} strokeWidth={2.2} />
-              </button>
-            )}
           />
         </div>
       </div>

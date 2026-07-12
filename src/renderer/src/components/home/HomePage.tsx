@@ -2,6 +2,7 @@ import { useState, useEffect } from "react";
 import ShinyText from "../ui/ShinyText/ShinyText";
 import ChatInput from "./ChatInput";
 import { useChatStore } from "../../store/useChatStore";
+import type { RichInputSubmitPayload } from "@/shared/ipc";
 
 export default function HomePage() {
   const [isDark, setIsDark] = useState(
@@ -17,12 +18,12 @@ export default function HomePage() {
 
   const sendMessage = useChatStore((s) => s.sendMessage);
 
-  const handleSubmit = (text: string) => {
-    void sendMessage(text, { source: "home" });
+  const handleSubmit = (payload: RichInputSubmitPayload) => {
+    void sendMessage(payload, { source: "home" });
   };
 
   return (
-    <div className="w-full h-full flex items-center justify-center py-10 px-8 overflow-y-auto">
+    <div className="doiy-scrollbar-stable flex h-full w-full items-center justify-center overflow-y-auto px-8 py-10">
       <div className="flex flex-col items-center gap-12 w-full max-w-[780px] -mt-10">
         <div className="flex flex-col items-center gap-[10px]">
           <ShinyText

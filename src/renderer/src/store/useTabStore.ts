@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import type { MarkdownDocRef, SidebarItemId, Tab } from "@/shared/ipc";
+import type { ArtifactRef, MarkdownDocRef, SidebarItemId, Tab } from "@/shared/ipc";
 import { getLogger } from "../lib/logger";
 
 const logger = getLogger("tabs.store");
@@ -19,6 +19,7 @@ interface TabActions {
   handleSidebarClick: (sidebarId: SidebarItemId) => Promise<void>;
   handleTabContextMenu: (tabId: string) => Promise<void>;
   openDocumentInTab: (documentId: string, documentName: string) => Promise<void>;
+  openArtifactInTab: (artifact: ArtifactRef) => Promise<void>;
   openWebLinkInTab: (url: string, title: string) => Promise<void>;
   openWikiFilePreviewTab: (slug: string, title: string) => Promise<void>;
 }
@@ -29,6 +30,7 @@ const SIDEBAR_LABELS: Record<SidebarItemId, string> = {
   knowledge: "知识库",
   notes: "笔记",
   chat: "对话",
+  artifacts: "产物",
   skills: "Skills",
   settings: "设置",
 };
@@ -54,6 +56,9 @@ export const selectActiveViewerUrl = (s: TabState): string | undefined =>
 
 export const selectActiveMarkdownDoc = (s: TabState): MarkdownDocRef | undefined =>
   selectActiveTab(s)?.markdownDoc;
+
+export const selectActiveArtifact = (s: TabState): ArtifactRef | undefined =>
+  selectActiveTab(s)?.artifact;
 
 export const selectTabs = (s: TabState): Tab[] => s.tabs;
 
@@ -239,6 +244,35 @@ export const useTabStore = create<TabState & TabActions>((set, get) => ({
     const result = await window.workbench.newTab({ title, viewerUrl: url });
     if (!result.ok) {
       logger.error({ url, error: result.error }, "newTab(web) failed");
+      return;
+    }
+
+    set({ tabs: [...tabs.map((t) => ({ ...t, active: false })), { ...result.data.tab, active: true }] });
+  },
+
+  openArtifactInTab: async (artifact: ArtifactRef) => {
+    const { tabs } = get();
+
+    const existingTab = tabs.find((t) => t.artifact?.path === artifact.path);
+    if (existingTab) {
+      set({ tabs: tabs.map((t) => ({ ...t, active: t.id === existingTab.id })) });
+      return;
+    }
+
+    if (!window.workbench) {
+      const newTab: Tab = {
+        id: `tab-artifact-${Date.now()}`,
+        title: artifact.title,
+        active: true,
+        artifact,
+      };
+      set({ tabs: [...tabs.map((t) => ({ ...t, active: false })), newTab] });
+      return;
+    }
+
+    const result = await window.workbench.newTab({ title: artifact.title, artifact });
+    if (!result.ok) {
+      logger.error({ artifactPath: artifact.path, error: result.error }, "newTab(artifact) failed");
       return;
     }
 

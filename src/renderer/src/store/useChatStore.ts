@@ -1,20 +1,25 @@
 import { create } from 'zustand'
 import type {
   ChatMessage,
+  ChatStreamMutation,
   ChatPipelineMode,
   ChatSession,
   ChatStreamEvent,
-  ChatMessagePart,
   ChatMessageErrorPart,
   ChatToolApproval,
+  RichInputDocument,
+  RichInputSubmitPayload,
+  SkillMention,
   SettingsChangedPayload,
 } from '@/shared/ipc'
+import { chatStreamMutationToPartsMutation, reduceChatStreamMessage } from '@/shared/chatStreamReducer'
 import { useTabStore } from './useTabStore'
 import { getLogger } from '../lib/logger'
 import { getCaughtErrorMessage, getErrorMessage } from './apiResult'
 
 const logger = getLogger('chat.store')
 let releaseSettingsChangedSubscription: (() => void) | null = null
+let bootstrapPromise: Promise<void> | null = null
 
 let nextErrorId = 0
 
@@ -50,7 +55,7 @@ interface ChatState {
   model: string
   pipelineMode: ChatPipelineMode
   wikiWritebackEnabled: boolean
-  selectedSkillIds: string[]
+  inputDraftRequest: { id: number; text: string } | null
 }
 
 interface ChatActions {
@@ -61,19 +66,24 @@ interface ChatActions {
   renameSession: (sessionId: string, title: string) => Promise<boolean>
   deleteSession: (sessionId: string) => Promise<boolean>
   selectSession: (sessionId: string) => Promise<void>
-  sendMessage: (text: string, options?: { source?: 'home' | 'chat' }) => Promise<void>
+  sendMessage: (input: string | RichInputSubmitPayload, options?: { source?: 'home' | 'chat' }) => Promise<void>
   retryLastAssistantMessage: () => Promise<void>
   cancelActiveStream: () => Promise<void>
-  approveToolCall: (approval: ChatToolApproval) => Promise<boolean>
+  approveToolCall: (approval: ChatToolApproval, options?: { remember?: boolean }) => Promise<boolean>
   rejectToolCall: (approval: ChatToolApproval, reason?: string) => Promise<boolean>
   setModel: (model: string) => Promise<boolean>
   setPipelineMode: (mode: ChatPipelineMode) => void
   setWikiWritebackEnabled: (enabled: boolean) => void
-  toggleSelectedSkill: (skillId: string) => void
-  setSelectedSkillIds: (skillIds: string[]) => void
-  clearSelectedSkills: () => void
+  setInputDraft: (text: string) => void
   applyChatStreamEvent: (event: ChatStreamEvent) => void
   subscribeChatStream: (handler?: (event: ChatStreamEvent) => void) => () => void
+}
+
+export type PendingChatToolApproval = {
+  approval: ChatToolApproval
+  inputPreview?: string
+  messageId: string
+  toolCallId: string
 }
 
 function mergeMessage(list: ChatMessage[], message: ChatMessage): ChatMessage[] {
@@ -86,51 +96,43 @@ function mergeMessage(list: ChatMessage[], message: ChatMessage): ChatMessage[] 
   return next
 }
 
-function mergeCompletedMessage(list: ChatMessage[], incoming: ChatMessage): ChatMessage[] {
-  const idx = list.findIndex((item) => item.id === incoming.id)
-  if (idx < 0) return [...list, incoming]
+function appendMessageIfMissing(list: ChatMessage[], message: ChatMessage): ChatMessage[] {
+  return list.some((item) => item.id === message.id) ? list : [...list, message]
+}
 
-  const existing = list[idx]
-  const existingHasVisibleParts = hasVisibleParts(existing)
-  const existingHasTextContent = hasTextContent(existing)
-  if (existingHasVisibleParts && !existingHasTextContent) {
-    const next = [...list]
-    next[idx] = incoming
-    return next
+function requireChatMessage(list: ChatMessage[], messageId: string): ChatMessage {
+  const message = list.find((item) => item.id === messageId)
+  if (!message) {
+    throw new Error(`CHAT_STREAM_STORE_INVARIANT: missing message ${messageId}`)
   }
+  return message
+}
 
-  let mergedParts = existing.parts
-
-  for (const part of incoming.parts) {
-    if (part.type === 'tool') {
-      mergedParts = upsertToolPart(mergedParts, part)
-    }
-  }
-
-  const existingCitationKeys = new Set(
-    mergedParts
-      .filter((part): part is Extract<ChatMessagePart, { type: 'citation' }> => part.type === 'citation')
-      .map((part) => `${part.documentId ?? ''}:${part.title}:${part.startOffset ?? ''}:${part.endOffset ?? ''}`),
-  )
-  const missingCitations = incoming.parts.filter((part): part is Extract<ChatMessagePart, { type: 'citation' }> => {
-    if (part.type !== 'citation') return false
-    const key = `${part.documentId ?? ''}:${part.title}:${part.startOffset ?? ''}:${part.endOffset ?? ''}`
-    return !existingCitationKeys.has(key)
+function applyStreamMutationToMessages(
+  list: ChatMessage[],
+  messageId: string,
+  timestamp: number,
+  mutation: ChatStreamMutation,
+): ChatMessage[] {
+  const target = requireChatMessage(list, messageId)
+  const reducerMutation = chatStreamMutationToPartsMutation(mutation)
+  const { message } = reduceChatStreamMessage(target, reducerMutation, {
+    status: 'streaming',
+    updatedAt: timestamp,
   })
-  if (missingCitations.length > 0) {
-    mergedParts = [...mergedParts, ...missingCitations]
-  }
+  return mergeMessage(list, message)
+}
 
-  const next = [...list]
-  next[idx] = existingHasVisibleParts
-    ? {
-        ...incoming,
-        parts: mergedParts,
-        status: incoming.status,
-        updatedAt: incoming.updatedAt,
-      }
-    : incoming
-  return next
+function applyStreamMutationsToMessages(
+  list: ChatMessage[],
+  messageId: string,
+  timestamp: number,
+  mutations: ChatStreamMutation[],
+): ChatMessage[] {
+  return mutations.reduce(
+    (next, mutation) => applyStreamMutationToMessages(next, messageId, timestamp, mutation),
+    list,
+  )
 }
 
 function withoutRecordKey<T>(record: Record<string, T>, key: string): Record<string, T> {
@@ -144,128 +146,54 @@ function isAnyStreaming(record: Record<string, true>): boolean {
   return Object.keys(record).length > 0
 }
 
-function hasVisibleParts(message: ChatMessage): boolean {
-  return message.parts.some((part) => {
-    if (part.type === 'text' || part.type === 'thinking') {
-      return part.text.trim().length > 0
-    }
-    return true
-  })
-}
+function reduceTerminalStreamEvent(
+  state: ChatState,
+  event: ChatStreamEvent,
+  payloadMessage: ChatMessage,
+): Pick<ChatState, 'activeStream' | 'isSending' | 'messagesBySession' | 'streamingMessageIds'> {
+  const messages = state.messagesBySession[event.sessionId] ?? []
+  const streamingMessageIds = withoutRecordKey(state.streamingMessageIds, event.messageId)
+  const { message } = reduceChatStreamMessage(payloadMessage, { type: 'strip-transient-parts' })
 
-function hasTextContent(message: ChatMessage): boolean {
-  return message.parts.some((part) =>
-    (part.type === 'text' || part.type === 'thinking') && part.text.trim().length > 0,
-  )
-}
-
-function mergeMessagePreservingProgress(list: ChatMessage[], incoming: ChatMessage): ChatMessage[] {
-  const idx = list.findIndex((item) => item.id === incoming.id)
-  if (idx < 0) {
-    return [...list, incoming]
-  }
-
-  const existing = list[idx]
-  const shouldKeepExisting =
-    existing.updatedAt > incoming.updatedAt
-    || (hasVisibleParts(existing) && !hasVisibleParts(incoming))
-
-  const next = [...list]
-  next[idx] = shouldKeepExisting ? existing : incoming
-  return next
-}
-
-function makeStreamingAssistantMessage(sessionId: string, messageId: string, timestamp: number): ChatMessage {
   return {
-    id: messageId,
-    sessionId,
-    role: 'assistant',
-    parts: [],
-    status: 'streaming',
-    createdAt: timestamp,
-    updatedAt: timestamp,
+    activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
+    isSending: isAnyStreaming(streamingMessageIds),
+    messagesBySession: {
+      ...state.messagesBySession,
+      [event.sessionId]: mergeMessage(messages, message),
+    },
+    streamingMessageIds,
   }
 }
 
-function replaceLastTypedPart(
-  parts: ChatMessagePart[],
-  partType: 'text' | 'thinking',
-  fullText?: string,
-  delta?: string,
-): ChatMessagePart[] {
-  const incomingText = fullText ?? delta ?? ''
-  if (!incomingText) return parts
-
-  const next = [...parts]
-
-  if (partType === 'thinking' && next.length === 1 && next[0]?.type === 'text' && next[0].text === '') {
-    next[0] = { type: 'thinking', text: incomingText }
-    return next
-  }
-
-  const last = next[next.length - 1]
-  if (last?.type === partType) {
-    const mergedText = fullText ?? `${last.text}${delta ?? ''}`
-    next[next.length - 1] = { ...last, text: mergedText }
-    return next
-  }
-
-  if (partType === 'text') {
-    return [...next, { type: 'text', text: incomingText }]
-  }
-
-  return [...next, { type: 'thinking', text: incomingText }]
+function findInputDocumentPart(message: ChatMessage): RichInputDocument | null {
+  const part = message.parts.find((item) => item.type === 'input_document')
+  return part?.type === 'input_document' ? part.document : null
 }
 
-function upsertToolPart(
-  parts: ChatMessagePart[],
-  payload: {
-    toolCallId: string
-    toolName: string
-    status?: 'running' | 'done' | 'error'
-    phase?: Extract<ChatMessagePart, { type: 'tool' }>['phase']
-    input?: string
-    output?: string
-    display?: Extract<ChatMessagePart, { type: 'tool' }>['display']
-    approval?: ChatToolApproval
-    approvalSubject?: Extract<ChatMessagePart, { type: 'tool' }>['approvalSubject']
-  },
-): ChatMessagePart[] {
-  const next = [...parts]
-  const idx = next.findIndex(
-    (part): part is Extract<ChatMessagePart, { type: 'tool' }> =>
-      part.type === 'tool' && part.toolCallId === payload.toolCallId,
-  )
+function payloadFromUserMessage(message: ChatMessage): string | RichInputSubmitPayload | null {
+  const textPart = message.parts.find((part) => part.type === 'text')
+  if (!textPart || !('text' in textPart)) return null
 
-  const nextPart: Extract<ChatMessagePart, { type: 'tool' }> = {
-    type: 'tool',
-    toolCallId: payload.toolCallId,
-    toolName: payload.toolName,
-    status: payload.status ?? 'done',
-    ...(payload.phase ? { phase: payload.phase } : {}),
-    ...(payload.input ? { input: payload.input } : {}),
-    ...(payload.output ? { output: payload.output } : {}),
-    ...(payload.display ? { display: payload.display } : {}),
-    ...(payload.approval ? { approval: payload.approval } : {}),
-    ...(payload.approvalSubject ? { approvalSubject: payload.approvalSubject } : {}),
+  const document = findInputDocumentPart(message)
+  if (!document) return textPart.text
+
+  const skills = new Map<string, SkillMention>()
+  for (const node of document.nodes) {
+    if (node.type === 'skill') {
+      skills.set(node.slug, {
+        slug: node.slug,
+        name: node.name,
+        description: node.description,
+      })
+    }
   }
 
-  if (idx < 0) {
-    return [...next, nextPart]
+  return {
+    text: textPart.text,
+    skills: Array.from(skills.values()),
+    document,
   }
-
-  const existing = next[idx] as Extract<ChatMessagePart, { type: 'tool' }>
-  next[idx] = {
-    ...existing,
-    ...nextPart,
-    input: payload.input ?? existing.input,
-    output: payload.output ?? existing.output,
-    display: payload.display ?? existing.display,
-    approval: payload.approval ?? existing.approval,
-    approvalSubject: payload.approvalSubject ?? existing.approvalSubject,
-    phase: payload.phase ?? existing.phase,
-  }
-  return next
 }
 
 export const useChatStore = create<ChatState & ChatActions>((set, get) => {
@@ -281,17 +209,15 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
 
       if (event.kind === 'chat.stream.started') {
         const e = event as ChatStreamEvent<'chat.stream.started'>
-        const nextMessages = mergeMessagePreservingProgress(
-          mergeMessagePreservingProgress(messages, e.payload.userMessage),
-          e.payload.assistantMessage,
-        )
-
         return {
           sessions: upsertSession(state.sessions, e.payload.session),
           currentSessionId: e.payload.session.id,
           messagesBySession: {
             ...state.messagesBySession,
-            [event.sessionId]: nextMessages,
+            [event.sessionId]: mergeMessage(
+              mergeMessage(messages, e.payload.userMessage),
+              e.payload.assistantMessage,
+            ),
           },
           activeStream: {
             streamId: event.streamId,
@@ -307,140 +233,41 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         }
       }
 
-      if (event.kind === 'chat.stream.delta') {
-        const e = event as ChatStreamEvent<'chat.stream.delta'>
-        const idx = messages.findIndex((item) => item.id === event.messageId)
-        const target = idx >= 0
-          ? messages[idx]
-          : makeStreamingAssistantMessage(event.sessionId, event.messageId, event.timestamp)
-        const updated: ChatMessage = {
-          ...target,
-          status: 'streaming',
-          parts: replaceLastTypedPart(target.parts, e.payload.partType, e.payload.fullText, e.payload.delta),
-          updatedAt: event.timestamp,
+      if (event.kind === 'chat.pi.event') {
+        const e = event as ChatStreamEvent<'chat.pi.event'>
+        const mutations = e.payload.mutations
+        if (mutations.length > 0) {
+          return {
+            messagesBySession: {
+              ...state.messagesBySession,
+              [event.sessionId]: applyStreamMutationsToMessages(
+                messages,
+                event.messageId,
+                event.timestamp,
+                mutations,
+              ),
+            },
+            isSending: true,
+          }
         }
-        const nextMessages = idx >= 0 ? [...messages] : [...messages, updated]
-        if (idx >= 0) {
-          nextMessages[idx] = updated
-        }
-
         return {
-          messagesBySession: {
-            ...state.messagesBySession,
-            [event.sessionId]: nextMessages,
-          },
-          isSending: true,
-        }
-      }
-
-      if (event.kind === 'chat.stream.tool') {
-        const e = event as ChatStreamEvent<'chat.stream.tool'>
-        const idx = messages.findIndex((item) => item.id === event.messageId)
-        const target = idx >= 0
-          ? messages[idx]
-          : makeStreamingAssistantMessage(event.sessionId, event.messageId, event.timestamp)
-        const updated: ChatMessage = {
-          ...target,
-          status: 'streaming',
-          parts: upsertToolPart(target.parts, e.payload),
-          updatedAt: event.timestamp,
-        }
-        const nextMessages = idx >= 0 ? [...messages] : [...messages, updated]
-        if (idx >= 0) {
-          nextMessages[idx] = updated
-        }
-
-        return {
-          messagesBySession: {
-            ...state.messagesBySession,
-            [event.sessionId]: nextMessages,
-          },
-          isSending: true,
-        }
-      }
-
-      if (event.kind === 'chat.stream.approval') {
-        const e = event as ChatStreamEvent<'chat.stream.approval'>
-        const idx = messages.findIndex((item) => item.id === event.messageId)
-        const target = idx >= 0
-          ? messages[idx]
-          : makeStreamingAssistantMessage(event.sessionId, event.messageId, event.timestamp)
-        const updated: ChatMessage = {
-          ...target,
-          status: 'streaming',
-          parts: upsertToolPart(target.parts, {
-            approval: e.payload.approval,
-            approvalSubject: e.payload.approvalSubject,
-            display: e.payload.display,
-            phase: e.payload.phase ?? (
-              e.payload.approval.status === 'pending'
-                ? 'awaiting_approval'
-                : e.payload.approval.status === 'rejected'
-                  ? 'rejected'
-                  : 'execution_pending'
-            ),
-            input: e.payload.inputPreview,
-            status: e.payload.status ?? 'done',
-            toolCallId: e.payload.approval.toolCallId,
-            toolName: e.payload.approval.toolName,
-          }),
-          updatedAt: event.timestamp,
-        }
-        const nextMessages = idx >= 0 ? [...messages] : [...messages, updated]
-        if (idx >= 0) {
-          nextMessages[idx] = updated
-        }
-
-        return {
-          messagesBySession: {
-            ...state.messagesBySession,
-            [event.sessionId]: nextMessages,
-          },
           isSending: true,
         }
       }
 
       if (event.kind === 'chat.stream.completed') {
         const e = event as ChatStreamEvent<'chat.stream.completed'>
-        const streamingMessageIds = withoutRecordKey(state.streamingMessageIds, event.messageId)
-        return {
-          messagesBySession: {
-            ...state.messagesBySession,
-            [event.sessionId]: mergeCompletedMessage(messages, e.payload.message),
-          },
-          activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
-          streamingMessageIds,
-          isSending: isAnyStreaming(streamingMessageIds),
-          error: state.error,
-        }
+        return reduceTerminalStreamEvent(state, event, e.payload.message)
       }
 
       if (event.kind === 'chat.stream.error') {
         const e = event as ChatStreamEvent<'chat.stream.error'>
-        const streamingMessageIds = withoutRecordKey(state.streamingMessageIds, event.messageId)
-        return {
-          messagesBySession: {
-            ...state.messagesBySession,
-            [event.sessionId]: mergeMessage(messages, e.payload.message),
-          },
-          activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
-          streamingMessageIds,
-          isSending: isAnyStreaming(streamingMessageIds),
-        }
+        return reduceTerminalStreamEvent(state, event, e.payload.message)
       }
 
       if (event.kind === 'chat.stream.cancelled') {
         const e = event as ChatStreamEvent<'chat.stream.cancelled'>
-        const streamingMessageIds = withoutRecordKey(state.streamingMessageIds, event.messageId)
-        return {
-          messagesBySession: {
-            ...state.messagesBySession,
-            [event.sessionId]: mergeMessage(messages, e.payload.message),
-          },
-          activeStream: state.activeStream?.streamId === event.streamId ? null : state.activeStream,
-          streamingMessageIds,
-          isSending: isAnyStreaming(streamingMessageIds),
-        }
+        return reduceTerminalStreamEvent(state, event, e.payload.message)
       }
 
       return {}
@@ -461,7 +288,7 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
     model: '',
     pipelineMode: 'default',
     wikiWritebackEnabled: true,
-    selectedSkillIds: [],
+    inputDraftRequest: null,
 
     applyChatStreamEvent: (event) => {
       applyStreamEvent(event)
@@ -471,29 +298,43 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       const api = window.workbench
       if (!api) return
       if (get().isInitialized) return
-
-      if (!releaseSettingsChangedSubscription && api.onSettingsChanged) {
-        releaseSettingsChangedSubscription = api.onSettingsChanged((payload: SettingsChangedPayload) => {
-          if (!payload.chatModel) return
-          set({ model: payload.chatModel.model })
-        })
+      if (bootstrapPromise) {
+        await bootstrapPromise
+        return
       }
 
-      await get().loadSessions()
+      bootstrapPromise = (async () => {
+        if (get().isInitialized) return
 
-      const settingsResult = await api.getChatModelSettings()
-      if (settingsResult.ok) {
-        set({ model: settingsResult.data.settings.model })
+        if (!releaseSettingsChangedSubscription && api.onSettingsChanged) {
+          releaseSettingsChangedSubscription = api.onSettingsChanged((payload: SettingsChangedPayload) => {
+            if (!payload.chatModel) return
+            set({ model: payload.chatModel.model })
+          })
+        }
+
+        await get().loadSessions()
+
+        const settingsResult = await api.getChatModelSettings()
+        if (settingsResult.ok) {
+          set({ model: settingsResult.data.settings.model })
+        }
+
+        const { sessions } = get()
+        const first = sessions[0]
+        if (first) {
+          set({ currentSessionId: first.id })
+          await get().loadMessages(first.id)
+        }
+
+        set({ isInitialized: true })
+      })()
+
+      try {
+        await bootstrapPromise
+      } finally {
+        bootstrapPromise = null
       }
-
-      const { sessions } = get()
-      const first = sessions[0]
-      if (first) {
-        set({ currentSessionId: first.id })
-        await get().loadMessages(first.id)
-      }
-
-      set({ isInitialized: true })
     },
 
     loadSessions: async () => {
@@ -541,14 +382,31 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
           return
         }
 
-        set((state) => ({
-          messagesBySession: {
-            ...state.messagesBySession,
-            [sessionId]: result.data.messages,
-          },
-          isLoadingMessages: false,
-          error: null,
-        }))
+        set((state) => {
+          let streamingMessageIds = state.streamingMessageIds
+          for (const message of result.data.messages) {
+            if (message.status !== 'streaming') {
+              streamingMessageIds = withoutRecordKey(streamingMessageIds, message.id)
+            }
+          }
+          const activeStream = state.activeStream
+            && state.activeStream.sessionId === sessionId
+            && !streamingMessageIds[state.activeStream.messageId]
+            ? null
+            : state.activeStream
+
+          return {
+            messagesBySession: {
+              ...state.messagesBySession,
+              [sessionId]: result.data.messages,
+            },
+            activeStream,
+            streamingMessageIds,
+            isSending: isAnyStreaming(streamingMessageIds),
+            isLoadingMessages: false,
+            error: null,
+          }
+        })
       } catch (error) {
         set({
           isLoadingMessages: false,
@@ -635,11 +493,14 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       }
     },
 
-    sendMessage: async (text: string, options) => {
+    sendMessage: async (input: string | RichInputSubmitPayload, options) => {
       const api = window.workbench
       if (!api) return
 
-      const content = text.trim()
+      const payload = typeof input === 'string'
+        ? { text: input, skills: [], document: { version: 1 as const, nodes: [{ type: 'text' as const, text: input }] } }
+        : input
+      const content = payload.text.trim()
       if (!content) return
       const source = options?.source ?? 'chat'
 
@@ -694,15 +555,16 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         sessionId,
         model: get().model,
         messageLength: content.length,
-        selectedSkillCount: get().selectedSkillIds.length,
       }, 'chat.send.request')
 
       const result = await api.startChatStream({
         sessionId,
         message: content,
+        selectedSkills: payload.skills,
+        inputDocument: payload.document,
+        thinkingEnabled: payload.thinkingEnabled === true,
         model: activeModel,
         mode: get().pipelineMode,
-        selectedSkillIds: get().selectedSkillIds,
         wikiWriteback: get().pipelineMode === 'wiki' ? get().wikiWritebackEnabled : undefined,
       })
 
@@ -737,8 +599,8 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         currentSessionId: result.data.session.id,
         messagesBySession: {
           ...state.messagesBySession,
-          [result.data.session.id]: mergeMessagePreservingProgress(
-            mergeMessagePreservingProgress(state.messagesBySession[result.data.session.id] ?? [], result.data.userMessage),
+          [result.data.session.id]: appendMessageIfMissing(
+            appendMessageIfMissing(state.messagesBySession[result.data.session.id] ?? [], result.data.userMessage),
             result.data.assistantMessage,
           ),
         },
@@ -758,6 +620,8 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
         sessionId: result.data.session.id,
         streamId: result.data.streamId,
         model: get().model,
+        mode: get().pipelineMode,
+        debugLogPath: result.data.debugLogPath,
       }, 'chat.send.started')
     },
 
@@ -769,18 +633,19 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       const lastUser = [...messages].reverse().find((item) => item.role === 'user')
       if (!lastUser) return
 
-      const textPart = lastUser.parts.find((part) => part.type === 'text')
-      if (!textPart || !('text' in textPart)) return
+      const retryPayload = payloadFromUserMessage(lastUser)
+      if (!retryPayload) return
 
-      await get().sendMessage(textPart.text, { source: 'chat' })
+      await get().sendMessage(retryPayload, { source: 'chat' })
     },
 
-    approveToolCall: async (approval) => {
+    approveToolCall: async (approval, options) => {
       const streamId = get().activeStream?.streamId
       const api = window.workbench
       if (!streamId || !api) return false
       const result = await api.approveChatToolCall({
         approvalId: approval.approvalId,
+        remember: options?.remember === true,
         streamId,
         toolCallId: approval.toolCallId,
       })
@@ -857,26 +722,8 @@ export const useChatStore = create<ChatState & ChatActions>((set, get) => {
       set({ wikiWritebackEnabled: enabled })
     },
 
-    toggleSelectedSkill: (skillId) => {
-      const id = skillId.trim()
-      if (!id) return
-      set((state) => {
-        const exists = state.selectedSkillIds.includes(id)
-        return {
-          selectedSkillIds: exists
-            ? state.selectedSkillIds.filter((item) => item !== id)
-            : [...state.selectedSkillIds, id],
-        }
-      })
-    },
-
-    setSelectedSkillIds: (skillIds) => {
-      const unique = Array.from(new Set(skillIds.map((id) => id.trim()).filter(Boolean)))
-      set({ selectedSkillIds: unique })
-    },
-
-    clearSelectedSkills: () => {
-      set({ selectedSkillIds: [] })
+    setInputDraft: (text) => {
+      set({ inputDraftRequest: { id: Date.now(), text } })
     },
 
     subscribeChatStream: (handler) => {
@@ -917,6 +764,26 @@ export const selectCurrentChatMessages = (s: ChatState & ChatActions) =>
   s.currentSessionId ? (s.messagesBySession[s.currentSessionId] ?? EMPTY_MESSAGES) : EMPTY_MESSAGES
 export const selectCurrentChatMessageIds = (s: ChatState & ChatActions) =>
   s.currentSessionId ? getMessageIds(s.messagesBySession[s.currentSessionId] ?? EMPTY_MESSAGES) : EMPTY_MESSAGE_IDS
+export const selectCurrentPendingChatToolApproval = (s: ChatState & ChatActions): PendingChatToolApproval | null => {
+  const active = s.activeStream
+  if (!active || active.sessionId !== s.currentSessionId) return null
+
+  const message = getMessageById(s.messagesBySession[active.sessionId] ?? EMPTY_MESSAGES, active.messageId)
+  if (!message || message.status !== 'streaming') return null
+
+  for (let partIndex = message.parts.length - 1; partIndex >= 0; partIndex -= 1) {
+    const part = message.parts[partIndex]
+    if (part.type === 'tool' && part.approval?.status === 'pending') {
+      return {
+        approval: part.approval,
+        inputPreview: part.input,
+        messageId: message.id,
+        toolCallId: part.toolCallId,
+      }
+    }
+  }
+  return null
+}
 export const selectCurrentMessagesUpdatedAt = (s: ChatState & ChatActions) => {
   if (!s.currentSessionId) return 0
   const messages = s.messagesBySession[s.currentSessionId] ?? EMPTY_MESSAGES
@@ -927,8 +794,5 @@ export const selectChatMessageById = (sessionId: string | null, messageId: strin
 export const selectIsChatMessageStreaming = (messageId: string) => (s: ChatState & ChatActions) =>
   Boolean(s.streamingMessageIds[messageId])
 export const selectChatIsSending = (s: ChatState & ChatActions) => s.isSending
-export const selectChatError = (s: ChatState & ChatActions) => s.error
-export const selectChatModel = (s: ChatState & ChatActions) => s.model
 export const selectChatPipelineMode = (s: ChatState & ChatActions) => s.pipelineMode
 export const selectWikiWritebackEnabled = (s: ChatState & ChatActions) => s.wikiWritebackEnabled
-export const selectSelectedSkillIds = (s: ChatState & ChatActions) => s.selectedSkillIds

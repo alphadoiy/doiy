@@ -1,17 +1,18 @@
-import type { AgentTool } from '@mariozechner/pi-agent-core'
+import type { AgentTool } from '@earendil-works/pi-agent-core'
 import type {
   DoiyHumanInterventionPolicy,
   DoiyToolCategory,
   DoiyToolDisplay,
   DoiyToolExecutionScope,
   DoiyToolRiskLevel,
-} from '../runtime/types'
+} from '../types'
 import type { HybridSearchService } from '../../retrieval/HybridSearchService'
 
 export interface DoiyToolFactoryContext {
   roots: string[]
   operationId?: string
   enableWriteTools?: boolean
+  allowedWriteTools?: string[]
   allowWikiWrite?: boolean
   enableSkillTools?: boolean
   getSearchService?: () => HybridSearchService
@@ -21,6 +22,10 @@ export interface DoiyToolManifest {
   name: string
   title: string
   description: string
+  prompt?: {
+    guidelines?: string[]
+    snippet?: string
+  }
   category: DoiyToolCategory
   riskLevel: DoiyToolRiskLevel
   humanIntervention: DoiyHumanInterventionPolicy

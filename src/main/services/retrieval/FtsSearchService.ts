@@ -1,6 +1,6 @@
 import type { RetrievalChunk } from './types'
 import { getLogger } from '../logging/LoggerService'
-import { RetrievalRepository } from './RetrievalRepository'
+import type { RetrievalRepository } from './RetrievalRepository'
 
 function buildFtsQuery(question: string): string {
   const normalized = question

@@ -27,5 +27,5 @@
   - 更新为“Chat 与 Agent 共享 AgentQueryEngine”。
 - `docs/references/ipc-contract.md`
   - 增加 Chat 章节并明确统一执行链路语义。
-- `docs/plans/agent-workspace-tools-streaming-plan-2026-04-15.md`
+- `docs/archive/superseded/agent-workspace-tools-streaming-plan-2026-04-15.md`
   - 记录“Chat 路由已统一接入 AgentQueryEngine”的实现进度。

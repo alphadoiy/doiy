@@ -2,7 +2,9 @@
 
 ## 目标
 
-本文记录当前代码中“文档解析 -> chunk -> embedding -> 索引替换 -> 检索问答”的实际落地链路，并补充日志排障入口，便于后续稳定迭代。
+本文记录当前代码中“文档解析 -> chunk -> embedding/FTS -> 索引替换 -> 检索问答”的实际落地链路，并补充日志排障入口，便于后续稳定迭代。
+
+> 2026-06-11 更新：查询侧已由聊天页和知识库页共同收敛到 `PipelineRegistry`。知识库模式会经 `KnowledgePipeline -> AgentQueryEngine -> HybridSearchService` 完成 RAG 闭环，并把检索 chunks 注入最终模型 prompt。
 
 ## 一、整体链路（当前实现）
 
@@ -16,10 +18,15 @@ flowchart LR
   F --> G[EmbeddingService embedBatch]
   G --> H[RetrievalRepository replaceDocumentIndex]
   H --> I[document_index_status = ready]
-  J[AgentQueryEngine] --> K[HybridSearchService]
+  J[PipelineRegistry] --> N[KnowledgePipeline]
+  N --> O[AgentQueryEngine]
+  O --> K[HybridSearchService]
   K --> L[VectorSearchService]
-  L --> M[top chunks + citations]
-  M --> J
+  K --> P[FtsSearchService]
+  L --> Q[RRF fusion + rerank]
+  P --> Q
+  Q --> M[top chunks + citations]
+  M --> O
 ```
 
 关键文件：
@@ -66,11 +73,14 @@ flowchart LR
 
 ## 三、检索与可溯源
 
-- Query 入口统一走 `AgentQueryEngine`。
-- 检索调用 `HybridSearchService`（Phase 1 为 vector-only 实现）。
-- 向量候选来自 `chunks + embeddings + document_index_status(ready)`。
-- 返回 top chunks，并由 `CitationBuilderService` 生成 citation。
+- Chat 与知识库页的流式 query 入口统一先走 `PipelineRegistry`。
+- `default` 模式跳过前置 RAG 注入，但 Agent 仍可按需调用 `knowledge_search` 工具。
+- `knowledge` 模式进入 `KnowledgePipeline`，由 `AgentQueryEngine` 调用 `HybridSearchService`。
+- `HybridSearchService` 同时使用向量召回与 FTS 召回，通过 RRF 融合候选，再进入 rerank；rerank 失败时回退融合排序。
+- 向量候选来自 `chunks + embeddings + document_index_status(ready)`，FTS 候选来自 `chunks_fts`。
+- 返回 top chunks，并由 `CitationBuilderService` 生成 citation；`AgentQueryEngine` 会把命中的 chunks 注入最后一条 user message。
 - citation 字段最小集：`documentId/documentName/quote/page/paragraph`。
+- 知识库页聚焦查询会通过 `mode='focused'` 与 `contextDocumentIds` 限定检索范围。
 
 约束：仅使用检索命中的 chunk 生成引用，不做全文回扫补引用。
 

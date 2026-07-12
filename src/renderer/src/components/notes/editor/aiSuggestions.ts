@@ -109,31 +109,6 @@ export function mapAiSuggestions(suggestions: AiSuggestion[], mapping: PositionM
     .filter((suggestion) => suggestion.from <= suggestion.to)
 }
 
-export function areAiSuggestionsEqual(left: AiSuggestion[], right: AiSuggestion[]): boolean {
-  if (left === right) return true
-  if (left.length !== right.length) return false
-
-  for (let i = 0; i < left.length; i += 1) {
-    const a = left[i]
-    const b = right[i]
-    if (
-      a.id !== b.id ||
-      a.kind !== b.kind ||
-      a.from !== b.from ||
-      a.to !== b.to ||
-      a.originalFrom !== b.originalFrom ||
-      a.originalTo !== b.originalTo ||
-      a.insertedText !== b.insertedText ||
-      a.deletedText !== b.deletedText ||
-      JSON.stringify(a.deletedSlice ?? null) !== JSON.stringify(b.deletedSlice ?? null)
-    ) {
-      return false
-    }
-  }
-
-  return true
-}
-
 export function createAiSuggestionsFromOperations(
   operations: AiEditReviewOperation[],
   originalDoc: ProseMirrorNode,

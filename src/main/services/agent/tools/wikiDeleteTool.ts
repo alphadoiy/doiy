@@ -1,6 +1,6 @@
-import { Type } from '@mariozechner/pi-ai'
-import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
-import { deleteWikiPage, rebuildWikiIndex, sanitizeWikiSlug } from '../../wiki'
+import { Type } from '@earendil-works/pi-ai'
+import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
+import { deleteWikiPage, rebuildWikiIndex, sanitizeWikiSlug } from '../../wiki/WikiStorageService'
 
 type WikiDeleteDetails = {
   slug: string

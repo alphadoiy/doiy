@@ -98,6 +98,7 @@ export default function NoteViewer({ content, citationFocus, onCitationFocusCons
     onCitationFocusConsumed?.()
   }, [
     markdownForOffsets,
+    citationFocus,
     citationFocus?.nonce,
     citationFocus?.quote,
     citationFocus?.startOffset,
@@ -108,7 +109,7 @@ export default function NoteViewer({ content, citationFocus, onCitationFocusCons
   ])
 
   return (
-    <div ref={rootRef} className="flex-1 overflow-y-auto">
+    <div ref={rootRef} className="doiy-scrollbar-stable flex-1 overflow-y-auto">
       <div className="notes-editor-page">
         {parseResult.ok ? (
           <div ref={editorHostRef} />

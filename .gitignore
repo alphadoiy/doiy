@@ -21,5 +21,16 @@ pnpm-debug.log*
 # Local Codex desktop environment metadata
 .codex/
 
+# Local Doiy runtime data: downloaded resources and installed workspace skills
+.doiy/
+
+# Platform-specific bundled Python and wheelhouse artifacts
+vendor/runtime/python/*
+!vendor/runtime/python/.gitkeep
+vendor/runtime/wheels/*
+!vendor/runtime/wheels/.gitkeep
+vendor/runtime/capability-packs/*
+!vendor/runtime/capability-packs/.gitkeep
+
 # Runtime AI edit eval captures
 evals/ai-edit/results/*.json

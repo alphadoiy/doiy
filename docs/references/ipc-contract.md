@@ -1156,12 +1156,6 @@ type RuntimeHealthCheckResult = {
   error?: string
 }
 
-type RuntimeProvisionOptions = {
-  strategy: 'bundled' | 'system' | 'venv'
-  packages?: string[]
-  venvPath?: string
-}
-
 type RuntimeProvisionResult = {
   success: boolean
   runtimePath?: string
@@ -1250,22 +1244,12 @@ IpcResponse<{
 ```ts
 {
   runtimeId: string
-  options: {
-    strategy: 'bundled' | 'system' | 'venv'
-    packages?: string[]
-    venvPath?: string
-  }
 }
 ```
 - 示例调用：
 ```ts
 const res = await window.workbench.provisionRuntime({
   runtimeId: 'python',
-  options: {
-    strategy: 'bundled',
-    packages: ['numpy', 'pandas'],
-    venvPath: '/path/to/venv',
-  },
 })
 ```
 - 成功返回：
@@ -1310,7 +1294,6 @@ window.workbench.detectRuntime(runtimeId: string): Promise<IpcResponse<{ runtime
 window.workbench.healthCheckRuntime(runtimeId: string): Promise<IpcResponse<{ health: RuntimeHealthCheckResult }>>
 window.workbench.provisionRuntime(input: {
   runtimeId: string
-  options: RuntimeProvisionOptions
 }): Promise<IpcResponse<{ result: RuntimeProvisionResult }>>
 window.workbench.onRuntimeStatusChanged(
   listener: (payload: RuntimeStatusChangedPayload) => void,
@@ -1347,12 +1330,12 @@ window.workbench.onRuntimeStatusChanged(
 ```
 - 成功返回：`IpcResponse<{ streamId: string; session: ChatSession; userMessage: ChatMessage; assistantMessage: ChatMessage }>`
 - 运行语义：
-  - 仍通过 `chat:stream-event` 推送 `chat.stream.started/delta/meta/completed/error/cancelled`
-  - **模型执行链路统一复用 `AgentQueryEngine`**（含工具调用能力），所有模式共享同一套 tools（`knowledge_search`、`note_write` 等）
-  - `mode` 字段控制前置检索行为（Pipeline Mode Routing）：
-    - `'default'`：`skipKnowledgeRetrieval=true`，纯 Agent 对话，不注入知识上下文，保留完整上下文窗口
-    - `'knowledge'`：`skipKnowledgeRetrieval=false`，运行 HybridSearch 预检索，将 top-K chunk 上下文注入 prompt
-    - `'wiki'`：进入 Wiki Pipeline，执行跨文档综合、结构化回答与可选写回
+  - 仍通过 `chat:stream-event` 推送流式事件；当前增量内容承载在 `chat.pi.event` 中，Renderer 根据 pi-agent 事件组装文本、thinking、工具与审批状态
+  - **执行链路统一经 `PipelineRegistry` 路由**，`default/knowledge` 复用 `AgentQueryEngine`，`wiki` 使用 `WikiPipeline -> WikiQueryService`
+  - `mode` 字段控制 Pipeline Mode：
+    - `'default'`：`skipKnowledgeRetrieval=true`，不做前置 RAG 注入，保留完整上下文窗口；Agent 仍可按需调用 `knowledge_search`
+    - `'knowledge'`：`skipKnowledgeRetrieval=false`，运行 `HybridSearchService` 预检索，并将 top-K chunk 上下文注入最终模型 prompt，同时返回 citation
+    - `'wiki'`：进入 Wiki Pipeline，基于 wiki 文档回答，并支持可选写回 insight
   - `wikiWriteback` 仅在 `mode='wiki'` 时生效：
     - `true`：查询完成后允许写回 wiki/insight 存储链路
     - `false`：只回答不写回
@@ -1363,15 +1346,12 @@ window.workbench.onRuntimeStatusChanged(
 - 类型：事件推送
 - 方向：Main -> Renderer
 - 生命周期：`start -> update* -> complete`
-- 事件种类：`chat.stream.started`、`chat.stream.delta`、`chat.stream.tool`、`chat.stream.meta`、`chat.stream.completed`、`chat.stream.error`、`chat.stream.cancelled`
-- `chat.stream.tool` payload：
+- 事件种类：`chat.stream.started`、`chat.pi.event`、`chat.stream.meta`、`chat.session.updated`、`chat.stream.completed`、`chat.stream.error`、`chat.stream.cancelled`
+- `chat.pi.event` payload：
 ```ts
 {
-  toolCallId: string
-  toolName: string
-  status: 'running' | 'done' | 'error'
-  input?: string
-  output?: string
+  event: PiAgentStreamEvent
+  message?: ChatMessage
 }
 ```
 
@@ -1528,8 +1508,8 @@ const res = await window.workbench.queryAgent({
 })
 ```
 - 成功返回：`IpcResponse<{ result: AgentQueryResult }>`
-- 当前行为：已接入最小可用检索链路（文档内容切块 + 轻量词匹配排序），返回真实片段引用（document/page/paragraph/quote）。
-- 说明：当前仍为 P0 能力，尚未接入 Hybrid Search（BM25+向量）与模型网关路由。
+- 当前行为：通过 `AgentOrchestrator.runQuery -> AgentQueryEngine.execute` 执行一次非流式 query，默认运行 `HybridSearchService`（向量召回 + FTS 召回 + RRF 融合 + rerank）并返回真实片段引用（document/page/paragraph/quote）。
+- 说明：该入口不经过聊天 `PipelineRegistry`，适合作为直接 query API；主聊天页与知识库页流式查询优先使用 `chat:start-stream` / `agent:query-stream`。
 - 失败错误码：
   - `INVALID_PAYLOAD`
   - `AGENT_QUERY_FAILED`
@@ -1608,7 +1588,7 @@ const dispose = window.workbench.onAgentTaskStatusChanged((payload) => {
 ```
 - 备注：当前内置调度器会注册一个周期性 `lint` 任务作为骨架能力验证
 
-### agent:query-stream（设计提案）
+### agent:query-stream
 
 - 请求：
 ```ts
@@ -1631,13 +1611,14 @@ IpcResponse<{
 ```
 - 语义：
   - 校验输入并创建流式 query 对应的 `AgentJob` 与 `streamId`
-  - 当 `pipelineMode` 传入时，查询链路与聊天页保持一致（`default/knowledge/wiki`）
-  - 当 `pipelineMode` 传入时，`mode/contextDocumentIds` 将被忽略（保留仅用于兼容旧调用）
+  - 当 `pipelineMode` 传入时，查询链路与聊天页保持一致，经 `PipelineRegistry` 路由到 `default/knowledge/wiki`
+  - `pipelineMode='knowledge'` 会继续下传 `mode/contextDocumentIds`，用于全局/聚焦范围检索
+  - 未传 `pipelineMode` 时，保留旧 query 路径：直接走 `AgentQueryEngine`，并使用 `mode/contextDocumentIds`
   - `wikiWriteback` 仅在 `pipelineMode='wiki'` 时生效
   - 首次调用仅返回启动结果，真正的流式内容通过 `agent:query-stream-event` 推送
   - `streamId` 是流式事件的最小归属单位
 
-### agent:cancel-query-stream（设计提案）
+### agent:cancel-query-stream
 
 - 请求：
 ```ts
@@ -1652,7 +1633,7 @@ IpcResponse<{ success: boolean; streamId: string }>
   - 中断上游 provider / network / AbortController
   - 终止后主进程需发送最终事件并清理流运行时资源
 
-### agent:query-stream-event（设计提案）
+### agent:query-stream-event
 
 - 类型：事件推送
 - 方向：Main -> Renderer
@@ -1771,8 +1752,9 @@ type AgentStreamEvent<
 - Query 引擎：`src/main/services/agent/AgentQueryEngine.ts`
 - 调度器：`src/main/services/agent/AgentScheduler.ts`
 - 审计日志：`src/main/services/agent/AgentRunLogger.ts`
-- 已完成：主进程骨架、IPC/preload 桥接、`agent_jobs` 持久化恢复、最小可用检索与引用返回
-- 未完成：模型网关路由、Hybrid Search（BM25+向量）、Wiki 自维护能力
+- Pipeline 路由：`src/main/services/chat/pipelines/*`
+- 已完成：主进程骨架、IPC/preload 桥接、`agent_jobs` 持久化恢复、Hybrid Search 检索与引用返回、流式 query、聊天/知识库查询 Pipeline 收敛、Wiki 查询与可选 insight 写回
+- 仍需持续演进：后台 lint/extract/write/verification 任务的真实业务闭环、Wiki 编译质量与观测、更多工具审批与恢复策略
 
 ---
 

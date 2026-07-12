@@ -6,13 +6,15 @@ import type {
   AgentJobResult,
   AgentQueryRequest,
   AgentQueryResponseResult,
+  AgentRuntimeStatusChangedPayload,
+  AgentRuntimeStatusListResult,
   AgentScheduledTaskFiredPayload,
-  AgentSkillDeleteResult,
-  AgentSkillImportZipResult,
-  AgentSkillListResult,
-  AgentSkillResourceReadResult,
-  AgentSkillResult,
   AgentStreamEvent,
+  ArtifactDeleteInput,
+  ArtifactDeleteResult,
+  ArtifactListResult,
+  ArtifactReadInput,
+  ArtifactReadResult,
   AgentTaskLogAppendedPayload,
   AgentTaskStatusChangedPayload,
   AgentQueryStreamStartResult,
@@ -38,13 +40,15 @@ import type {
   ChatToolApprovalDecisionInput,
   ChatToolApprovalDecisionResult,
   CreateAnnotationFromSelectionInput,
-  CreateAgentSkillInput,
   CreateChatSessionInput,
   CreateChatSessionResult,
   CreateNoteInput,
+  CreateSkillInput,
   DeleteAnnotationCommentInput,
   DeleteChatSessionInput,
   DeleteChatSessionResult,
+  DiagnosticBundleInput,
+  DiagnosticBundleResult,
   DocumentContentResult,
   DocumentDeleteResult,
   DocumentIndexStatusResult,
@@ -58,7 +62,8 @@ import type {
   FolderListResult,
   FolderResult,
   IpcResponse,
-  ImportAgentSkillZipInput,
+  ImportSkillZipInput,
+  ImportSkillFromGithubInput,
   ListAgentJobsInput,
   ListChatMessagesInput,
   ListChatMessagesResult,
@@ -68,11 +73,19 @@ import type {
   NotesResult,
   OpenWebDocumentResult,
   ProviderSettingsResult,
+  SandboxContainerChangedPayload,
+  SandboxContainerClearInput,
+  SandboxContainerInstallPreviewResult,
+  SandboxContainerMutationInput,
+  SandboxContainerSnapshotResult,
   RenameChatSessionInput,
   RenameChatSessionResult,
+  RendererLogInput,
   ReanchorNoteInput,
   RuntimeDetectSingleResult,
   RuntimeHealthSingleResult,
+  RuntimeProvisionProgressChangedPayload,
+  RuntimeProvisionProgressResult,
   RuntimeProvisionInput,
   RuntimeProvisionSingleResult,
   RuntimeStatusChangedPayload,
@@ -86,6 +99,11 @@ import type {
   StartAiEditResult,
   StartChatStreamInput,
   StartChatStreamResult,
+  SkillImportResult,
+  SkillsChangedPayload,
+  SkillListResult,
+  SkillResult,
+  SkillSlugInput,
   TabContextMenuAction,
   TabCreateInput,
   TabCreateResult,
@@ -94,11 +112,12 @@ import type {
   ThumbnailRegenerateResult,
   TwitterImportPrepareResult,
   UpdateAnnotationStatusInput,
-  UpdateAgentSkillInput,
   UpdateChatModelSettingsInput,
   UpdateEmbeddingSettingsInput,
   UpdateNoteInput,
   UpdateProviderSettingsInput,
+  UpdateSkillInput,
+  ToggleSkillInput,
   WikiFileListResult,
   WikiFileReadResult,
   WikiFileSaveResult,
@@ -126,6 +145,12 @@ const api: WorkbenchApi = {
     ipcRenderer.invoke(IPC_CHANNELS.tabsClose, { tabId }),
   showTabContextMenu: (tabId: string, isHome: boolean): Promise<IpcResponse<{ action: TabContextMenuAction }>> =>
     ipcRenderer.invoke(IPC_CHANNELS.tabsContextMenu, { tabId, isHome }),
+  listArtifacts: (): Promise<IpcResponse<ArtifactListResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.artifactList),
+  readArtifact: (input: ArtifactReadInput): Promise<IpcResponse<ArtifactReadResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.artifactRead, input),
+  deleteArtifact: (input: ArtifactDeleteInput): Promise<IpcResponse<ArtifactDeleteResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.artifactDelete, input),
 
   // Knowledge - Folders API
   listFolders: (): Promise<IpcResponse<FolderListResult>> =>
@@ -270,6 +295,38 @@ const api: WorkbenchApi = {
     return () => ipcRenderer.removeListener(IPC_CHANNELS.settingsChanged, handler)
   },
 
+  // Logging API
+  recordRendererLog: (input: RendererLogInput): void => {
+    ipcRenderer.send(IPC_CHANNELS.loggingRendererRecord, input)
+  },
+  createDiagnosticBundle: (input?: DiagnosticBundleInput): Promise<IpcResponse<DiagnosticBundleResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.loggingDiagnosticsCreate, input),
+
+  // Skills API
+  listSkills: (): Promise<IpcResponse<SkillListResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.skillsList),
+  getSkill: (input: SkillSlugInput): Promise<IpcResponse<SkillResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.skillsGet, input),
+  createSkill: (input: CreateSkillInput): Promise<IpcResponse<SkillResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.skillsCreate, input),
+  updateSkill: (input: UpdateSkillInput): Promise<IpcResponse<SkillResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.skillsUpdate, input),
+  toggleSkill: (input: ToggleSkillInput): Promise<IpcResponse<SkillResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.skillsToggle, input),
+  deleteSkill: (input: SkillSlugInput): Promise<IpcResponse<{ success: boolean; slug: string }>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.skillsDelete, input),
+  importSkillZip: (input?: ImportSkillZipInput): Promise<IpcResponse<SkillImportResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.skillsImportZip, input),
+  importSkillFromGithub: (input: ImportSkillFromGithubInput): Promise<IpcResponse<SkillImportResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.skillsImportGithub, input),
+  onSkillsChanged: (listener: (payload: SkillsChangedPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: SkillsChangedPayload) => {
+      listener(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.skillsChanged, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.skillsChanged, handler)
+  },
+
   // Chat API
   listChatSessions: (): Promise<IpcResponse<ListChatSessionsResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.chatListSessions),
@@ -314,6 +371,13 @@ const api: WorkbenchApi = {
     ipcRenderer.invoke(IPC_CHANNELS.agentRebuildIndex),
   runAgentLint: (): Promise<IpcResponse<AgentJobResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.agentRunLint),
+  getAgentRuntimeStatus: (): Promise<IpcResponse<AgentRuntimeStatusListResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.agentGetRuntimeStatus),
+  onAgentRuntimeStatusChanged: (listener: (payload: AgentRuntimeStatusChangedPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: AgentRuntimeStatusChangedPayload) => listener(payload)
+    ipcRenderer.on(IPC_CHANNELS.agentRuntimeStatusChanged, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.agentRuntimeStatusChanged, handler)
+  },
   onAgentTaskStatusChanged: (listener: (payload: AgentTaskStatusChangedPayload) => void): (() => void) => {
     const handler = (_event: Electron.IpcRendererEvent, payload: AgentTaskStatusChangedPayload) => listener(payload)
     ipcRenderer.on(IPC_CHANNELS.agentTaskStatusChanged, handler)
@@ -335,26 +399,6 @@ const api: WorkbenchApi = {
     return () => ipcRenderer.removeListener(IPC_CHANNELS.agentQueryStreamEvent, handler)
   },
 
-  // Agent Skills API
-  listAgentSkills: (workspaceId?: string): Promise<IpcResponse<AgentSkillListResult>> =>
-    ipcRenderer.invoke(IPC_CHANNELS.agentSkillsList, { workspaceId }),
-  getAgentSkill: (id: string): Promise<IpcResponse<AgentSkillResult>> =>
-    ipcRenderer.invoke(IPC_CHANNELS.agentSkillsGet, { id }),
-  createAgentSkill: (input: CreateAgentSkillInput): Promise<IpcResponse<AgentSkillResult>> =>
-    ipcRenderer.invoke(IPC_CHANNELS.agentSkillsCreate, input),
-  updateAgentSkill: (input: UpdateAgentSkillInput): Promise<IpcResponse<AgentSkillResult>> =>
-    ipcRenderer.invoke(IPC_CHANNELS.agentSkillsUpdate, input),
-  deleteAgentSkill: (id: string): Promise<IpcResponse<AgentSkillDeleteResult>> =>
-    ipcRenderer.invoke(IPC_CHANNELS.agentSkillsDelete, { id }),
-  importAgentSkillZip: (input?: ImportAgentSkillZipInput): Promise<IpcResponse<AgentSkillImportZipResult>> =>
-    ipcRenderer.invoke(IPC_CHANNELS.agentSkillsImportZip, input),
-  readAgentSkillResource: (
-    idOrIdentifier: string,
-    path: string,
-    workspaceId?: string
-  ): Promise<IpcResponse<AgentSkillResourceReadResult>> =>
-    ipcRenderer.invoke(IPC_CHANNELS.agentSkillsReadResource, { idOrIdentifier, path, workspaceId }),
-
   // Runtime API
   getRuntimeStatus: (): Promise<IpcResponse<RuntimeStatusListResult>> =>
     ipcRenderer.invoke(IPC_CHANNELS.runtimeGetStatus),
@@ -372,6 +416,32 @@ const api: WorkbenchApi = {
     return () => {
       ipcRenderer.removeListener(IPC_CHANNELS.runtimeStatusChanged, handler)
     }
+  },
+  getRuntimeProvisionProgress: (): Promise<IpcResponse<RuntimeProvisionProgressResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.runtimeProvisionProgressGet),
+  onRuntimeProvisionProgressChanged: (listener: (payload: RuntimeProvisionProgressChangedPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: RuntimeProvisionProgressChangedPayload) => {
+      listener(payload)
+    }
+    ipcRenderer.on(IPC_CHANNELS.runtimeProvisionProgressChanged, handler)
+    return () => {
+      ipcRenderer.removeListener(IPC_CHANNELS.runtimeProvisionProgressChanged, handler)
+    }
+  },
+  getSandboxContainer: (): Promise<IpcResponse<SandboxContainerSnapshotResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.sandboxContainerGet),
+  previewSandboxContainerInstall: (packages: string[], allowNetwork: boolean): Promise<IpcResponse<SandboxContainerInstallPreviewResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.sandboxContainerPreviewInstall, { packages, allowNetwork }),
+  applySandboxContainerMutation: (input: SandboxContainerMutationInput): Promise<IpcResponse<SandboxContainerSnapshotResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.sandboxContainerMutate, input),
+  clearSandboxContainerStorage: (input: SandboxContainerClearInput): Promise<IpcResponse<SandboxContainerSnapshotResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.sandboxContainerClear, input),
+  resetSandboxContainer: (): Promise<IpcResponse<SandboxContainerSnapshotResult>> =>
+    ipcRenderer.invoke(IPC_CHANNELS.sandboxContainerReset),
+  onSandboxContainerChanged: (listener: (payload: SandboxContainerChangedPayload) => void): (() => void) => {
+    const handler = (_event: Electron.IpcRendererEvent, payload: SandboxContainerChangedPayload) => listener(payload)
+    ipcRenderer.on(IPC_CHANNELS.sandboxContainerChanged, handler)
+    return () => ipcRenderer.removeListener(IPC_CHANNELS.sandboxContainerChanged, handler)
   },
 
   // AI Edit API

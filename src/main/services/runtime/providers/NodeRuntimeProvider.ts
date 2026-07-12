@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
+import { sanitizedRuntimeEnvironment } from '../environment'
 import type {
   RuntimeHealthCheckResult,
-  RuntimeProvisionOptions,
   RuntimeProvisionResult,
   RuntimeDetectResult,
   RuntimeExecRequest,
@@ -30,6 +30,12 @@ function normalizeRequest(request: RuntimeExecRequest): { file: string; args: st
   }
 }
 
+function applySandbox(spec: { file: string; args: string[] }, request: RuntimeExecRequest): { file: string; args: string[] } {
+  return request.sandbox
+    ? { file: request.sandbox.command, args: [...request.sandbox.argsPrefix, spec.file, ...spec.args] }
+    : spec
+}
+
 export class NodeRuntimeProvider implements RuntimeProvider {
   readonly id = 'node'
   readonly displayName = 'Node.js'
@@ -44,7 +50,7 @@ export class NodeRuntimeProvider implements RuntimeProvider {
     }
   }
 
-  async provision(_options?: RuntimeProvisionOptions): Promise<RuntimeProvisionResult> {
+  async provision(): Promise<RuntimeProvisionResult> {
     return { success: true, runtimePath: process.execPath }
   }
 
@@ -60,10 +66,12 @@ export class NodeRuntimeProvider implements RuntimeProvider {
 
   async execute(request: RuntimeExecRequest): Promise<RuntimeExecResult> {
     const startedAt = Date.now()
-    const { file, args } = normalizeRequest(request)
+    const { file, args } = applySandbox(normalizeRequest(request), request)
     const { stdout, stderr } = await execFileAsync(file, args, {
       cwd: request.cwd,
-      env: request.env ? { ...process.env, ...request.env } : process.env,
+      env: request.env
+        ? { ...(request.envPolicy === 'sanitized' ? sanitizedRuntimeEnvironment() : process.env), ...request.env }
+        : request.envPolicy === 'sanitized' ? sanitizedRuntimeEnvironment() : process.env,
       timeout: request.timeoutMs,
       maxBuffer: 1024 * 1024 * 10,
       windowsHide: true,

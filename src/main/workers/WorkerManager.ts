@@ -9,11 +9,9 @@ import path from 'node:path'
 import fs from 'node:fs'
 import { utilityProcess } from 'electron'
 import type { UtilityProcess, App } from 'electron'
-import { bridgeDbRequests } from '../services/database/DatabaseBridge'
 import { loadProviderToken } from '../services/preferences/PreferenceService'
 import type {
   AgentWorkerRequest,
-  AgentWorkerResponse,
 } from '@/shared/worker-protocol'
 import { getLogger } from '../services/logging/LoggerService'
 
@@ -41,10 +39,6 @@ function shouldLogWorkerExit(code: number): boolean {
   if (isStopping) return false
   // UtilityProcess exits with the signal number (SIGINT=2, SIGTERM=15).
   return !SUPPRESSED_EXIT_CODES.has(code)
-}
-
-function getDbPath(app: App): string {
-  return path.join(app.getPath('userData'), 'doiy.db')
 }
 
 function safeLoadProviderToken(app: App): string | null {
@@ -102,8 +96,6 @@ function forkWorker(
     })
   })
 
-  bridgeDbRequests(child)
-
   return state
 }
 
@@ -113,17 +105,6 @@ function waitForReady(state: WorkerState): Promise<void> {
 }
 
 // ── Agent Worker ───────────────────────────────────────────────────────────────
-
-type AgentWorkerListener = (msg: AgentWorkerResponse) => void
-const agentListeners: AgentWorkerListener[] = []
-
-export function onAgentWorkerMessage(listener: AgentWorkerListener): () => void {
-  agentListeners.push(listener)
-  return () => {
-    const idx = agentListeners.indexOf(listener)
-    if (idx >= 0) agentListeners.splice(idx, 1)
-  }
-}
 
 export async function sendToAgentWorker(request: AgentWorkerRequest): Promise<void> {
   if (!agentWorker || !appRef) {
@@ -155,20 +136,14 @@ export async function syncAgentWorkerProviderToken(app: App): Promise<void> {
 export function initWorkers(app: App): void {
   isStopping = false
   appRef = app
-  const dbPath = getDbPath(app)
   const userDataPath = app.getPath('userData')
   const providerToken = safeLoadProviderToken(app)
 
   const agentScript = resolveWorkerScriptPath('agent-worker.js')
-  agentWorker = forkWorker(agentScript, app, (msg) => {
-    for (const listener of agentListeners) {
-      listener(msg as AgentWorkerResponse)
-    }
-  }, 'doiy-agent-worker')
+  agentWorker = forkWorker(agentScript, app, () => {}, 'doiy-agent-worker')
 
   agentWorker.process.postMessage({
     type: 'init',
-    dbPath,
     userDataPath,
     cwd: process.cwd(),
     providerToken,

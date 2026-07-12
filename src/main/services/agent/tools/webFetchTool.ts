@@ -1,5 +1,5 @@
-import { Type } from '@mariozechner/pi-ai'
-import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
+import { Type } from '@earendil-works/pi-ai'
+import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 
 export function createWebFetchTool(): AgentTool {
   return {
@@ -16,12 +16,42 @@ export function createWebFetchTool(): AgentTool {
       if (url.protocol !== 'https:' && url.protocol !== 'http:') {
         throw new Error('Only http/https URLs are allowed.')
       }
-      const response = await fetch(url.toString(), {
-        method: 'GET',
-        headers: { 'User-Agent': 'Doiy-Agent/1.0' },
-      })
+      let response: Response
+      try {
+        response = await fetch(url.toString(), {
+          method: 'GET',
+          headers: { 'User-Agent': 'Doiy-Agent/1.0' },
+        })
+      } catch (error) {
+        const result = {
+          ok: false,
+          recoverable: true,
+          code: 'WEB_FETCH_FAILED',
+          url: url.toString(),
+          message: error instanceof Error ? error.message : String(error),
+          guidance: 'Try another source, use search/discovery tools, or continue with available local/context knowledge instead of retrying the same blocked URL.',
+        }
+        return {
+          content: [{ type: 'text', text: JSON.stringify(result) }],
+          details: result,
+        }
+      }
       if (!response.ok) {
-        throw new Error(`HTTP ${response.status}`)
+        const result = {
+          ok: false,
+          recoverable: true,
+          code: 'WEB_FETCH_HTTP_ERROR',
+          url: url.toString(),
+          status: response.status,
+          statusText: response.statusText,
+          guidance: response.status === 403
+            ? 'This site refused automated access. Try another source or continue with available local/context knowledge; do not retry the same blocked URL.'
+            : 'The page could not be fetched successfully. Try another source or continue with available local/context knowledge.',
+        }
+        return {
+          content: [{ type: 'text', text: JSON.stringify(result) }],
+          details: result,
+        }
       }
       const text = await response.text()
       const maxChars = Math.min(20000, Math.max(500, Math.floor(params.maxChars ?? 5000)))

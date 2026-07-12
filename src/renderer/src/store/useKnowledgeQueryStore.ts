@@ -18,6 +18,8 @@ export type KnowledgeQueryMessage = {
   id: string;
   role: "user" | "assistant" | "system";
   text: string;
+  pipelineMode?: ChatPipelineMode;
+  wikiWriteback?: boolean;
   status: "streaming" | "done" | "error" | "cancelled";
   tools: KnowledgeQueryTool[];
   citations: AgentCitation[];
@@ -60,12 +62,16 @@ function makeMessage(
   role: KnowledgeQueryMessage["role"],
   text: string,
   status: KnowledgeQueryMessage["status"] = "done",
+  pipelineMode?: ChatPipelineMode,
+  wikiWriteback?: boolean,
 ): KnowledgeQueryMessage {
   const now = Date.now();
   return {
     id: `kb-msg-${makeId()}`,
     role,
     text,
+    pipelineMode,
+    wikiWriteback,
     status,
     tools: [],
     citations: [],
@@ -86,6 +92,38 @@ function upsertTool(tools: KnowledgeQueryTool[], tool: KnowledgeQueryTool): Know
     output: tool.output ?? current.output,
   };
   return next;
+}
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+}
+
+function formatPiValue(value: unknown): string {
+  if (typeof value === "string") return value;
+  if (value === null || value === undefined) return "";
+  try {
+    return JSON.stringify(value, null, 2);
+  } catch {
+    return String(value);
+  }
+}
+
+function readPiTextDelta(value: unknown): string {
+  const event = asRecord(value);
+  return typeof event?.delta === "string" ? event.delta : "";
+}
+
+function readPiToolOutput(value: unknown): string {
+  const record = asRecord(value);
+  const content = Array.isArray(record?.content) ? record.content : [];
+  const text = content
+    .map((part) => {
+      const item = asRecord(part);
+      return item?.type === "text" && typeof item.text === "string" ? item.text : "";
+    })
+    .filter(Boolean)
+    .join("\n");
+  return text || formatPiValue(value);
 }
 
 function updateAssistantMessage(
@@ -119,75 +157,58 @@ function applyStreamEvent(
   const assistantMessageId = resolveAssistantMessageId(event);
   if (!assistantMessageId) return;
 
-  if (event.kind === "agent.query.delta") {
-    const payload = event.payload as AgentStreamEventPayloadMap["agent.query.delta"];
-    set((state) => ({
-      messages: updateAssistantMessage(state.messages, assistantMessageId, (message) => ({
-        ...message,
-        status: "streaming",
-        text: payload.fullText ?? `${message.text}${payload.delta}`,
-        updatedAt: event.timestamp,
-      })),
-    }));
-    return;
-  }
+  if (event.kind === "agent.query.pi.event") {
+    const payload = event.payload as AgentStreamEventPayloadMap["agent.query.pi.event"];
+    const piEvent = payload.event;
+    if (piEvent.type === "message_update") {
+      const update = asRecord(piEvent.assistantMessageEvent);
+      if (update?.type !== "text_delta") return;
+      const delta = readPiTextDelta(update);
+      if (!delta) return;
+      set((state) => ({
+        messages: updateAssistantMessage(state.messages, assistantMessageId, (message) => ({
+          ...message,
+          status: "streaming",
+          text: `${message.text}${delta}`,
+          updatedAt: event.timestamp,
+        })),
+      }));
+      return;
+    }
 
-  if (event.kind === "agent.query.tool.start" || event.kind === "agent.query.tool.delta") {
-    const payload = event.payload as
-      | AgentStreamEventPayloadMap["agent.query.tool.start"]
-      | AgentStreamEventPayloadMap["agent.query.tool.delta"];
-    set((state) => ({
-      messages: updateAssistantMessage(state.messages, assistantMessageId, (message) => ({
-        ...message,
-        status: "streaming",
-        tools: upsertTool(message.tools, {
-          toolCallId: payload.toolCallId,
-          toolName: payload.toolName,
-          status: "running",
-          input: payload.inputPreview,
-        }),
-        updatedAt: event.timestamp,
-      })),
-    }));
-    return;
-  }
+    if (piEvent.type === "tool_execution_start" || piEvent.type === "tool_execution_update") {
+      set((state) => ({
+        messages: updateAssistantMessage(state.messages, assistantMessageId, (message) => ({
+          ...message,
+          status: "streaming",
+          tools: upsertTool(message.tools, {
+            toolCallId: piEvent.toolCallId,
+            toolName: piEvent.toolName,
+            status: "running",
+            input: formatPiValue(piEvent.args),
+          }),
+          updatedAt: event.timestamp,
+        })),
+      }));
+      return;
+    }
 
-  if (event.kind === "agent.query.tool.complete") {
-    const payload = event.payload as AgentStreamEventPayloadMap["agent.query.tool.complete"];
-    set((state) => ({
-      messages: updateAssistantMessage(state.messages, assistantMessageId, (message) => ({
-        ...message,
-        status: "streaming",
-        tools: upsertTool(message.tools, {
-          toolCallId: payload.toolCallId,
-          toolName: payload.toolName,
-          status: "done",
-          input: payload.inputPreview,
-          output: payload.outputPreview,
-        }),
-        updatedAt: event.timestamp,
-      })),
-    }));
-    return;
-  }
-
-  if (event.kind === "agent.query.tool.error") {
-    const payload = event.payload as AgentStreamEventPayloadMap["agent.query.tool.error"];
-    set((state) => ({
-      messages: updateAssistantMessage(state.messages, assistantMessageId, (message) => ({
-        ...message,
-        status: "streaming",
-        tools: upsertTool(message.tools, {
-          toolCallId: payload.toolCallId,
-          toolName: payload.toolName,
-          status: "error",
-          input: payload.inputPreview,
-          output: payload.error.message,
-        }),
-        updatedAt: event.timestamp,
-      })),
-    }));
-    return;
+    if (piEvent.type === "tool_execution_end") {
+      set((state) => ({
+        messages: updateAssistantMessage(state.messages, assistantMessageId, (message) => ({
+          ...message,
+          status: "streaming",
+          tools: upsertTool(message.tools, {
+            toolCallId: piEvent.toolCallId,
+            toolName: piEvent.toolName,
+            status: piEvent.isError ? "error" : "done",
+            output: readPiToolOutput(piEvent.result),
+          }),
+          updatedAt: event.timestamp,
+        })),
+      }));
+      return;
+    }
   }
 
   if (event.kind === "agent.query.meta") {
@@ -302,8 +323,10 @@ export const useKnowledgeQueryStore = create<KnowledgeQueryState & KnowledgeQuer
       if (!trimmed) return;
       if (executeCommand(trimmed, set)) return;
 
-      const userMessage = makeMessage("user", trimmed, "done");
-      const assistantMessage = makeMessage("assistant", "", "streaming");
+      const pipelineMode = options?.pipelineMode ?? "knowledge";
+      const wikiWriteback = pipelineMode === "wiki" ? options?.wikiWriteback !== false : undefined;
+      const userMessage = makeMessage("user", trimmed, "done", pipelineMode, wikiWriteback);
+      const assistantMessage = makeMessage("assistant", "", "streaming", pipelineMode, wikiWriteback);
       const clientViewId = `kb-${makeId()}`;
 
       pendingBindings.set(clientViewId, assistantMessage.id);
@@ -317,8 +340,8 @@ export const useKnowledgeQueryStore = create<KnowledgeQueryState & KnowledgeQuer
         question: trimmed,
         contextDocumentIds: options?.contextDocumentIds,
         mode: options?.mode,
-        pipelineMode: options?.pipelineMode,
-        wikiWriteback: options?.wikiWriteback,
+        pipelineMode,
+        wikiWriteback,
         clientViewId,
       });
 
@@ -345,5 +368,4 @@ export const useKnowledgeQueryStore = create<KnowledgeQueryState & KnowledgeQuer
 
 export const selectKnowledgeQueryMessages = (s: KnowledgeQueryState & KnowledgeQueryActions) => s.messages;
 export const selectKnowledgeQueryPanelExpanded = (s: KnowledgeQueryState & KnowledgeQueryActions) => s.panelExpanded;
-export const selectKnowledgeQueryIsStreaming = (s: KnowledgeQueryState & KnowledgeQueryActions) => s.isStreaming;
 export const selectKnowledgeQueryError = (s: KnowledgeQueryState & KnowledgeQueryActions) => s.error;

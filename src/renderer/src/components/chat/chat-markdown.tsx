@@ -73,12 +73,12 @@ export function createChatMarkdownComponents(options: ChatMarkdownComponentOptio
       )
     },
     pre: ({ children }) => (
-      <pre className="chat-code-block bg-(--kb-card) border border-(--kb-border) rounded-lg p-3 mb-3 overflow-x-auto">
+      <pre className="chat-code-block doiy-scrollbar bg-(--kb-card) border border-(--kb-border) rounded-lg p-3 mb-3 overflow-x-auto">
         {children}
       </pre>
     ),
     table: ({ children }) => (
-      <div className="overflow-x-auto mb-3">
+      <div className="doiy-scrollbar overflow-x-auto mb-3">
         <table className="min-w-full border-collapse border border-(--kb-border)">{children}</table>
       </div>
     ),

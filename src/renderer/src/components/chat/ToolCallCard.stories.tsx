@@ -183,10 +183,6 @@ function buildApprovalPart(stage: ApprovalStage): ChatMessageToolPart {
       toolCallId: approvalInput.toolCall.id,
       toolName: approvalInput.toolCall.name,
     },
-    approvalSubject: {
-      command: approvalInput.toolCall.arguments.command,
-      cwd: approvalInput.toolCall.arguments.cwd,
-    },
     display: {
       title: '等待工具授权',
       detail: rejected ? '已拒绝' : approved ? '已授权' : '等待授权',

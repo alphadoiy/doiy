@@ -31,6 +31,7 @@ function handleToolApprovalDecision(
     const success = getChatStreamService().respondToolApproval({
       approvalId: input.approvalId,
       approved,
+      remember: approved && input.remember === true,
       reason: input.reason,
       streamId: input.streamId,
       toolCallId: input.toolCallId,

@@ -6,36 +6,12 @@ import {
   selectAiEditPendingPlanReview,
 } from '../../../store'
 import type { AiEditPlan } from '@/shared/ipc'
-
-function intentLabel(intent: string): string {
-  const labels: Record<string, string> = {
-    polish: '润色',
-    summarize: '总结',
-    continue: '续写',
-    expand: '扩写',
-    shorten: '缩写',
-    translate: '翻译',
-    restructure: '结构调整',
-    custom: '自定义',
-  }
-  return labels[intent] ?? intent
-}
-
-function scopeLabel(scope: string): string {
-  const labels: Record<string, string> = {
-    selection: '选区',
-    paragraph: '段落',
-    section: '章节',
-    document: '全文',
-    append: '追加',
-  }
-  return labels[scope] ?? scope
-}
+import { getAiEditIntentLabel, getAiEditScopeLabel } from '@/shared/aiEditPresentation'
 
 function planToEditableText(plan: AiEditPlan): string {
   return [
     `目标：${plan.userGoal}`,
-    `范围：${scopeLabel(plan.scope.kind)} - ${plan.scope.displayText || plan.scope.anchor || plan.scope.reason}`,
+    `范围：${getAiEditScopeLabel(plan.scope.kind, plan.scope.kind)} - ${plan.scope.displayText || plan.scope.anchor || plan.scope.reason}`,
     `不会改：${plan.assumptions.join('；') || '未说明'}`,
     '步骤：',
     ...plan.steps.map((step, index) => `${index + 1}. ${step.displayText || step.title}｜${step.operation}｜${step.expectedChange}`),
@@ -78,7 +54,7 @@ export function AiPlanReviewCard() {
       animate={{ opacity: 1, y: 0, scale: 1 }}
       exit={{ opacity: 0, y: 6, scale: 0.98 }}
       transition={{ duration: 0.15, ease: [0.22, 1, 0.36, 1] }}
-      className="ai-panel ai-panel--shadow ai-clarify-card"
+      className="ai-panel ai-panel--review ai-panel--shadow ai-clarify-card"
     >
       <div className="flex items-start gap-2 mb-3">
         <ShieldAlert size={16} className="shrink-0 mt-0.5 text-[var(--on-surface)]" />
@@ -87,7 +63,7 @@ export function AiPlanReviewCard() {
             需要确认编辑计划
           </p>
           <p className="mt-0.5 text-[11px] text-[var(--on-surface-variant)]">
-            {intentLabel(plan.intent)} · {scopeLabel(plan.scope.kind)} · {plan.approvalReason || plan.scope.reason}
+            {getAiEditIntentLabel(plan.intent, plan.intent)} · {getAiEditScopeLabel(plan.scope.kind, plan.scope.kind)} · {plan.approvalReason || plan.scope.reason}
           </p>
         </div>
       </div>

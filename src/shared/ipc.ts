@@ -10,7 +10,7 @@ export type RuntimeCapability =
   | 'java.tika'
   | string
 
-export type RuntimeSource = 'system' | 'bundled' | 'conda' | 'venv' | 'custom'
+export type RuntimeSource = 'system' | 'bundled' | 'conda' | 'venv' | 'container' | 'custom'
 
 export interface RuntimeDetectResult {
   available: boolean
@@ -18,12 +18,6 @@ export interface RuntimeDetectResult {
   executablePath?: string
   source?: RuntimeSource
   error?: string
-}
-
-export interface RuntimeProvisionOptions {
-  strategy: 'bundled' | 'system' | 'venv'
-  packages?: string[]
-  venvPath?: string
 }
 
 export interface RuntimeProvisionResult {
@@ -50,7 +44,6 @@ export interface RuntimeStatusSnapshot {
 
 export interface RuntimeProvisionInput {
   runtimeId: string
-  options: RuntimeProvisionOptions
 }
 
 export type RuntimeStatusListResult = { runtimes: RuntimeStatusSnapshot[] }
@@ -61,6 +54,118 @@ export type RuntimeStatusChangedPayload = {
   runtimes: RuntimeStatusSnapshot[]
   updatedAt: number
 }
+
+export type RendererLogInput = {
+  level: 'debug' | 'info' | 'warn' | 'error'
+  module: string
+  message: string
+  data?: Record<string, unknown>
+  timestamp?: number
+}
+
+export type DiagnosticBundleInput = {
+  sinceMinutes?: number
+  streamId?: string
+  sessionId?: string
+  runId?: string
+  note?: string
+}
+
+export type DiagnosticBundleResult = {
+  path: string
+}
+
+export type RuntimeProvisionPhase =
+  | 'idle'
+  | 'scheduled'
+  | 'fingerprint'
+  | 'container-create'
+  | 'ensurepip'
+  | 'pip-install'
+  | 'publish-status'
+  | 'complete'
+  | 'failed'
+
+export type RuntimeProvisionProgressSnapshot = {
+  runtimeId: string
+  phase: RuntimeProvisionPhase
+  label: string
+  detail?: string
+  progress: number
+  startedAt?: number
+  updatedAt: number
+  finishedAt?: number
+  elapsedMs?: number
+  phaseElapsedMs?: number
+  error?: string
+}
+
+export type RuntimeProvisionProgressResult = {
+  progress: RuntimeProvisionProgressSnapshot
+}
+
+export type RuntimeProvisionProgressChangedPayload = {
+  progress: RuntimeProvisionProgressSnapshot
+}
+
+export type SandboxContainerStorageCategory =
+  | 'container'
+  | 'downloads'
+  | 'pip-cache'
+  | 'temp'
+
+export type SandboxContainerStorageItem = {
+  category: SandboxContainerStorageCategory
+  label: string
+  bytes: number
+  clearable: boolean
+}
+
+export type SandboxContainerPackage = {
+  name: string
+  version: string
+  summary?: string
+  source: 'base' | 'user' | 'dependency'
+  bytes: number
+  protected: boolean
+  requested: boolean
+  reverseDependencies: string[]
+}
+
+export type SandboxContainerOperation = {
+  kind: 'install' | 'uninstall' | 'clear' | 'reset'
+  label: string
+  startedAt: number
+}
+
+export type SandboxContainerSnapshot = {
+  healthy: boolean
+  runtimeVersion?: string
+  totalBytes: number
+  storage: SandboxContainerStorageItem[]
+  packages: SandboxContainerPackage[]
+  operation?: SandboxContainerOperation
+  error?: string
+  updatedAt: number
+}
+
+export type SandboxContainerInstallPreview = {
+  requested: string[]
+  source: 'offline' | 'network'
+  installs: Array<{ name: string; version: string; requested: boolean; downloadUrl?: string }>
+}
+
+export type SandboxContainerMutationInput =
+  | { kind: 'install'; packages: string[]; allowNetwork: boolean }
+  | { kind: 'uninstall'; packages: string[] }
+
+export type SandboxContainerClearInput = {
+  category: Extract<SandboxContainerStorageCategory, 'downloads' | 'pip-cache' | 'temp'>
+}
+
+export type SandboxContainerSnapshotResult = { snapshot: SandboxContainerSnapshot }
+export type SandboxContainerInstallPreviewResult = { preview: SandboxContainerInstallPreview }
+export type SandboxContainerChangedPayload = { snapshot: SandboxContainerSnapshot }
 
 export type IpcError = {
   code: string
@@ -95,12 +200,47 @@ export type WindowState = {
 export type WindowPinState = { isPinned: boolean }
 export type WindowControlResult = { action: WindowControlAction }
 
-export type SidebarItemId = 'knowledge' | 'notes' | 'chat' | 'skills' | 'settings'
+export type SidebarItemId = 'knowledge' | 'notes' | 'chat' | 'artifacts' | 'skills' | 'settings'
 
 export type MarkdownDocRef = {
   provider: 'wiki'
   slug: string
   title: string
+}
+
+export type ArtifactFileKind = 'pdf' | 'markdown' | 'html' | 'image' | 'spreadsheet' | 'presentation' | 'text' | 'archive' | 'other'
+
+export type ArtifactRef = {
+  id: string
+  title: string
+  path: string
+  kind: ArtifactFileKind
+  mimeType: string
+  fileSize: number
+  updatedAt: number
+  sourceToolCallId?: string
+  sourceToolName?: string
+}
+
+export type ArtifactReadInput = {
+  path: string
+}
+
+export type ArtifactDeleteInput = {
+  path: string
+}
+
+export type ArtifactListResult = {
+  artifacts: ArtifactRef[]
+}
+
+export type ArtifactReadResult = {
+  artifact: ArtifactRef
+  content: ArrayBuffer | string
+}
+
+export type ArtifactDeleteResult = {
+  artifact: ArtifactRef
 }
 
 export type Tab = {
@@ -111,6 +251,7 @@ export type Tab = {
   viewerDocId?: string
   viewerUrl?: string
   markdownDoc?: MarkdownDocRef
+  artifact?: ArtifactRef
   reloadToken?: number
 }
 
@@ -120,6 +261,7 @@ export type TabCreateInput = {
   viewerDocId?: string
   viewerUrl?: string
   markdownDoc?: MarkdownDocRef
+  artifact?: ArtifactRef
 }
 
 export type TabCreateResult = { tab: Tab }
@@ -170,11 +312,6 @@ export type DocumentWikiStatus = {
 }
 
 export type DocumentWikiStatusResult = { status: DocumentWikiStatus | null }
-export type DocumentWikiStatusChangedPayload = {
-  documentId: string
-  folderId: string | null
-  status: DocumentWikiStatus
-}
 export type DocumentPipelineThumbnailStatus = {
   status: 'pending' | 'generating' | 'ready' | 'failed'
   path: string | null
@@ -427,12 +564,6 @@ export type DocumentIndexStatus = {
 }
 
 export type DocumentIndexStatusResult = { status: DocumentIndexStatus | null }
-export type DocumentIndexStatusChangedPayload = {
-  documentId: string
-  folderId: string | null
-  status: DocumentIndexStatus
-}
-
 export type AgentTaskType =
   | 'query'
   | 'ingest'
@@ -469,7 +600,6 @@ export type AgentQueryRequest = {
   question: string
   contextDocumentIds?: string[]
   mode?: 'global' | 'focused'
-  selectedSkillIds?: string[]
 }
 
 export type AgentQueryResult = {
@@ -535,86 +665,12 @@ export type AgentJobListResult = { jobs: AgentJob[] }
 export type CancelAgentJobResult = { success: boolean; jobId: string }
 export type AgentQueryResponseResult = { result: AgentQueryResult }
 
-export type AgentSkillSource = 'builtin' | 'user' | 'zip'
-
-export type AgentSkillManifest = {
-  author?: string | { name: string; url?: string }
-  description: string
-  identifier?: string
-  license?: string
-  name: string
-  permissions?: string[]
-  repository?: string
-  sourceUrl?: string
-  version?: string
-  [key: string]: unknown
-}
-
-export type AgentSkillResourceMeta = {
-  path: string
-  size: number
-  fileType: string
-}
-
-export type AgentSkill = {
-  id: string
-  workspaceId: string
-  identifier: string
-  name: string
-  description: string
-  source: AgentSkillSource
-  storagePath: string
-  manifest: AgentSkillManifest
-  contentPath: string
-  resources: AgentSkillResourceMeta[]
-  sourceZipPath?: string | null
-  zipHash?: string | null
-  enabled: boolean
-  createdAt: number
-  updatedAt: number
-  accessedAt?: number | null
-}
-
-export type AgentSkillDetail = AgentSkill & {
-  content: string
-}
-
-export type CreateAgentSkillInput = {
-  workspaceId?: string
-  identifier?: string
-  name: string
-  description: string
-  content: string
-}
-
-export type UpdateAgentSkillInput = {
-  id: string
-  name?: string
-  description?: string
-  content?: string
-  enabled?: boolean
-}
-
-export type ImportAgentSkillZipInput = {
-  workspaceId?: string
-  zipPath?: string
-}
-
-export type AgentSkillListResult = { skills: AgentSkill[] }
-export type AgentSkillResult = { skill: AgentSkillDetail }
-export type AgentSkillDeleteResult = { deleted: boolean; skill?: AgentSkill }
-export type AgentSkillImportZipResult = { skill: AgentSkillDetail | null; status: 'created' | 'cancelled' }
-export type AgentSkillResourceReadResult = { content: string }
-
 export type AgentStreamLifecycleStage = 'start' | 'update' | 'complete'
-
-export type AgentStreamStatus = 'initializing' | 'streaming' | 'completed' | 'failed' | 'cancelled'
 
 export type StartAgentQueryStreamInput = {
   question: string
   contextDocumentIds?: string[]
   mode?: 'global' | 'focused'
-  selectedSkillIds?: string[]
   pipelineMode?: ChatPipelineMode
   wikiWriteback?: boolean
   idempotencyKey?: string
@@ -629,6 +685,87 @@ export type AgentQueryStreamStartResult = {
 export type CancelAgentQueryStreamResult = {
   success: boolean
   streamId: string
+}
+
+export type AgentRuntimeStatus =
+  | 'idle'
+  | 'starting'
+  | 'running'
+  | 'waiting_for_approval'
+  | 'waiting_for_clarification'
+  | 'cancelling'
+  | 'cancelled'
+  | 'succeeded'
+  | 'failed'
+  | 'interrupted'
+
+export type AgentRuntimeToolCallStatus =
+  | 'detected'
+  | 'input_streaming'
+  | 'running'
+  | 'succeeded'
+  | 'failed'
+
+export type AgentRuntimeToolCallSnapshot = {
+  toolCallId: string
+  toolName: string
+  status: AgentRuntimeToolCallStatus
+  startedAt: number
+  updatedAt: number
+  inputPreview?: string
+  outputPreview?: string
+  error?: IpcError
+}
+
+export type AgentRuntimeCurrentInstruction = {
+  type: string
+  startedAt: number
+  label?: string
+}
+
+export type AgentRuntimeUsageSnapshot = {
+  inputTokens: number
+  outputTokens: number
+  totalTokens: number
+  toolCallCount: number
+  stepCount: number
+  durationMs?: number
+}
+
+export type AgentRuntimeInterruptionSnapshot = {
+  reason: string
+  interruptedAt: number
+  canResume: boolean
+}
+
+export type AgentRuntimeStatusSnapshot = {
+  id: string
+  operationId: string
+  jobId?: string
+  runId?: string
+  taskType?: AgentTaskType
+  status: AgentRuntimeStatus
+  phase: string
+  currentInstruction?: AgentRuntimeCurrentInstruction
+  activeToolCalls: Record<string, AgentRuntimeToolCallSnapshot>
+  usage: AgentRuntimeUsageSnapshot
+  interruption?: AgentRuntimeInterruptionSnapshot
+  error?: IpcError
+  metadata?: Record<string, unknown>
+  createdAt: number
+  updatedAt: number
+  startedAt?: number
+  finishedAt?: number
+}
+
+export type AgentRuntimeStatusListResult = {
+  active: AgentRuntimeStatusSnapshot[]
+  recent: AgentRuntimeStatusSnapshot[]
+}
+
+export type AgentRuntimeStatusChangedPayload = {
+  snapshot: AgentRuntimeStatusSnapshot
+  updatedAt: number
 }
 
 export type AgentStreamEventBase = {
@@ -651,46 +788,11 @@ export type AgentStreamEventPayloadMap = {
     mode: 'global' | 'focused'
     contextDocumentIds?: string[]
   }
-  'agent.query.delta': {
-    delta: string
-    fullText?: string
-  }
-  'agent.query.tool.start': {
-    toolCallId: string
-    toolName: string
-    state: 'input-streaming' | 'input-available' | 'execution-started'
-    inputPreview?: string
-    startedAt?: number
-  }
-  'agent.query.tool.delta': {
-    toolCallId: string
-    toolName: string
-    state: 'input-streaming' | 'approval-preparing'
-    delta: string
-    inputPreview?: string
-    startedAt?: number
-  }
-  'agent.query.tool.complete': {
-    toolCallId: string
-    toolName: string
-    state: 'result'
-    inputPreview?: string
-    outputPreview?: string
-    result?: unknown
-    startedAt?: number
-    finishedAt?: number
-  }
-  'agent.query.tool.error': {
-    toolCallId: string
-    toolName: string
-    state: 'error'
-    inputPreview?: string
-    error: IpcError
-    startedAt?: number
-    finishedAt?: number
-  }
   'agent.query.meta': {
     citations: AgentCitation[]
+  }
+  'agent.query.pi.event': {
+    event: PiAgentStreamEvent
   }
   'agent.query.complete': {
     final?: AgentQueryResult
@@ -714,11 +816,13 @@ export type ChatSessionTitleSource = 'auto' | 'manual'
 
 export type ChatMessageTextPart = {
   type: 'text'
+  partId: string
   text: string
 }
 
 export type ChatMessageThinkingPart = {
   type: 'thinking'
+  partId: string
   text: string
 }
 
@@ -736,48 +840,35 @@ export type ChatToolApprovalStatus = 'pending' | 'approved' | 'rejected'
 
 export type ChatToolApproval = {
   approvalId: string
+  kind?: 'tool-call'
   toolCallId: string
   toolName: string
   riskLevel: 'safe' | 'review' | 'dangerous'
   reason: string
   status: ChatToolApprovalStatus
+  details?: unknown
 }
 
-export type ChatToolApprovalSubject = {
-  action?: string
-  command?: string
-  contentScope?: string
-  cwd?: string
-  fileName?: string
-  folderId?: string
-  intent?: string
-  noteId?: string
-  runInBackground?: string
-  timeoutMs?: string
-  title?: string
+export type PiToolApprovalRequest = {
+  approvalId: string
+  kind: 'tool-call'
+  reason: string
+  riskLevel: 'safe' | 'review' | 'dangerous'
+  toolCallId: string
+  toolName: string
+  args: unknown
+  details?: unknown
 }
-
-export type ChatMessageToolPhase =
-  | 'preparing_approval'
-  | 'preparing_tool'
-  | 'awaiting_approval'
-  | 'execution_pending'
-  | 'executing'
-  | 'completed'
-  | 'failed'
-  | 'rejected'
 
 export type ChatMessageToolPart = {
   type: 'tool'
   toolCallId: string
   toolName: string
   status: 'running' | 'done' | 'error'
-  phase?: ChatMessageToolPhase
   input?: string
   output?: string
   display?: ToolCallDisplay
   approval?: ChatToolApproval
-  approvalSubject?: ChatToolApprovalSubject
 }
 
 export type ChatMessageCitationPart = {
@@ -794,9 +885,25 @@ export type ChatMessageCitationPart = {
   quote?: string
 }
 
+export type ChatMessageArtifactPart = {
+  type: 'artifact'
+  artifact: ArtifactRef
+}
+
 export type ChatMessageErrorPart = {
   type: 'error'
   message: string
+}
+
+export type ChatMessageInputDocumentPart = {
+  type: 'input_document'
+  document: RichInputDocument
+}
+
+export type ChatMessagePipelinePart = {
+  type: 'pipeline'
+  mode: ChatPipelineMode
+  wikiWriteback?: boolean
 }
 
 export type ChatMessagePart =
@@ -804,7 +911,10 @@ export type ChatMessagePart =
   | ChatMessageThinkingPart
   | ChatMessageToolPart
   | ChatMessageCitationPart
+  | ChatMessageArtifactPart
   | ChatMessageErrorPart
+  | ChatMessageInputDocumentPart
+  | ChatMessagePipelinePart
 
 export type ChatSession = {
   id: string
@@ -867,6 +977,154 @@ export type ListChatMessagesResult = {
   messages: ChatMessage[]
 }
 
+export type SkillMention = {
+  slug: string
+  name: string
+  description?: string
+}
+
+export type RichInputSkillMentionNode = {
+  type: 'skill'
+  slug: string
+  name: string
+  description?: string
+}
+
+export type RichInputTextNode = {
+  type: 'text'
+  text: string
+}
+
+export type RichInputDocumentNode = RichInputTextNode | RichInputSkillMentionNode
+
+export type RichInputDocument = {
+  version: 1
+  nodes: RichInputDocumentNode[]
+}
+
+export type RichInputSubmitPayload = {
+  text: string
+  skills: SkillMention[]
+  document: RichInputDocument
+  thinkingEnabled?: boolean
+}
+
+export type SkillFileEntry = {
+  path: string
+  kind: 'file' | 'directory'
+  size?: number
+  updatedAt: number
+}
+
+export type SkillRuntimeManifestStatus =
+  | 'instruction-only'
+  | 'ready'
+  | 'needs-runtime'
+  | 'unsupported'
+
+export type SkillRuntimePermission = {
+  filesystem: Array<'skill' | 'workspace-read' | 'workspace-write' | 'artifacts' | 'temp'>
+  network: boolean | 'ask'
+  shell: boolean | 'ask'
+  secrets: string[]
+}
+
+export type SkillRuntimeAction = {
+  id: string
+  label: string
+  runtime: 'python' | 'node' | 'shell' | 'unknown'
+  entrypoint: string
+  argsHint?: string[]
+  outputs: string[]
+  source: 'author' | 'detected'
+}
+
+export type SkillResolvedRuntimeManifest = {
+  schemaVersion: 1
+  slug: string
+  generatedAt: number
+  generatorVersion: string
+  skillFingerprint: string
+  status: SkillRuntimeManifestStatus
+  runtimes: Array<'python' | 'node' | 'shell'>
+  python: {
+    imports: string[]
+    packages: string[]
+    missingPackages: string[]
+    requirementsFiles: string[]
+    optionalPackages: string[]
+    nativeHints: string[]
+  }
+  node: {
+    packageFiles: string[]
+    packages: string[]
+  }
+  actions: SkillRuntimeAction[]
+  permissions: SkillRuntimePermission
+  outputs: string[]
+  diagnostics: string[]
+}
+
+export type SkillSummary = {
+  slug: string
+  name: string
+  description: string
+  enabled: boolean
+  path: string
+  fileCount: number
+  createdAt: number
+  updatedAt: number
+  runtimeManifest?: SkillResolvedRuntimeManifest
+}
+
+export type SkillDetail = SkillSummary & {
+  skillMd: string
+  files: SkillFileEntry[]
+}
+
+export type SkillListResult = { skills: SkillSummary[] }
+export type SkillResult = { skill: SkillDetail }
+export type SkillImportResult = { skills: SkillDetail[] }
+
+export type SkillsChangedPayload = {
+  action: 'create' | 'update' | 'toggle' | 'delete' | 'import' | 'seed'
+  slugs: string[]
+  timestamp: number
+}
+
+export type CreateSkillInput = {
+  name: string
+  description?: string
+  content?: string
+  enabled?: boolean
+}
+
+export type UpdateSkillInput = {
+  slug: string
+  name?: string
+  description?: string
+  skillMd?: string
+  enabled?: boolean
+}
+
+export type SkillSlugInput = {
+  slug: string
+}
+
+export type ToggleSkillInput = {
+  slug: string
+  enabled: boolean
+}
+
+export type ImportSkillZipInput = {
+  filePaths?: string[]
+}
+
+export type ImportSkillFromGithubInput = {
+  url: string
+  ref?: string
+}
+
 export type ChatPipelineMode = 'default' | 'knowledge' | 'wiki'
 
 export type ChatPipelineModeConfig = {
@@ -879,9 +1137,11 @@ export type ChatPipelineModeConfig = {
 export type StartChatStreamInput = {
   sessionId?: string
   message: string
+  selectedSkills?: SkillMention[]
+  inputDocument?: RichInputDocument
+  thinkingEnabled?: boolean
   model?: string
   mode?: ChatPipelineMode
-  selectedSkillIds?: string[]
   wikiWriteback?: boolean
   clientViewId?: string
 }
@@ -891,6 +1151,7 @@ export type StartChatStreamResult = {
   session: ChatSession
   userMessage: ChatMessage
   assistantMessage: ChatMessage
+  debugLogPath?: string
 }
 
 export type CancelChatStreamInput = {
@@ -906,6 +1167,7 @@ export type ChatToolApprovalDecisionInput = {
   streamId: string
   approvalId: string
   toolCallId: string
+  remember?: boolean
   reason?: string
 }
 
@@ -930,35 +1192,48 @@ export type ChatStreamEventBase = {
   clientViewId?: string
 }
 
+export type PiAgentMessageSnapshot = {
+  role: string
+  content?: unknown
+  timestamp?: number
+  [key: string]: unknown
+}
+
+export type PiAssistantMessageStreamEvent = {
+  type: string
+  [key: string]: unknown
+}
+
+export type PiAgentStreamEvent =
+  | { type: 'agent_start' }
+  | { type: 'agent_end'; messages: PiAgentMessageSnapshot[] }
+  | { type: 'turn_start' }
+  | { type: 'turn_end'; message: PiAgentMessageSnapshot; toolResults: PiAgentMessageSnapshot[] }
+  | { type: 'message_start'; message: PiAgentMessageSnapshot }
+  | { type: 'message_update'; message: PiAgentMessageSnapshot; assistantMessageEvent: PiAssistantMessageStreamEvent }
+  | { type: 'message_end'; message: PiAgentMessageSnapshot }
+  | { type: 'tool_execution_start'; toolCallId: string; toolName: string; args: unknown }
+  | { type: 'tool_execution_update'; toolCallId: string; toolName: string; args: unknown; partialResult: unknown }
+  | { type: 'tool_execution_end'; toolCallId: string; toolName: string; result: unknown; isError: boolean }
+  | { type: 'tool_approval_required'; approval: ChatToolApproval; inputPreview?: string }
+  | { type: 'tool_approval_decided'; approval: ChatToolApproval; output?: string }
+
+export type ChatStreamMutation =
+  | { type: 'assistant-text-delta'; partId: string; partType: 'text' | 'thinking'; delta: string }
+  | { type: 'assistant-content-snapshot'; contentParts: ChatMessagePart[] }
+  | { type: 'tool-upsert'; toolPart: ChatMessageToolPart }
+  | { type: 'artifacts-append'; artifacts: ArtifactRef[] }
+  | { type: 'citations-replace'; citations: ChatMessageCitationPart[] }
+
 export type ChatStreamEventPayloadMap = {
   'chat.stream.started': {
     session: ChatSession
     userMessage: ChatMessage
     assistantMessage: ChatMessage
   }
-  'chat.stream.delta': {
-    partType: 'text' | 'thinking'
-    delta: string
-    fullText?: string
-  }
-  'chat.stream.tool': {
-    toolCallId: string
-    toolName: string
-    status: 'running' | 'done' | 'error'
-    phase?: ChatMessageToolPhase
-    input?: string
-    output?: string
-    display?: ToolCallDisplay
-    approval?: ChatToolApproval
-    approvalSubject?: ChatToolApprovalSubject
-  }
-  'chat.stream.approval': {
-    approval: ChatToolApproval
-    approvalSubject?: ChatToolApprovalSubject
-    display?: ToolCallDisplay
-    phase?: ChatMessageToolPhase
-    inputPreview?: string
-    status?: 'running' | 'done' | 'error'
+  'chat.pi.event': {
+    event: PiAgentStreamEvent
+    mutations: ChatStreamMutation[]
   }
   'chat.stream.meta': {
     model?: string
@@ -1143,6 +1418,9 @@ export interface WorkbenchApi {
   activateTab: (tabId: string) => Promise<IpcResponse<TabResult>>
   closeTab: (tabId: string) => Promise<IpcResponse<TabResult>>
   showTabContextMenu: (tabId: string, isHome: boolean) => Promise<IpcResponse<{ action: TabContextMenuAction }>>
+  listArtifacts: () => Promise<IpcResponse<ArtifactListResult>>
+  readArtifact: (input: ArtifactReadInput) => Promise<IpcResponse<ArtifactReadResult>>
+  deleteArtifact: (input: ArtifactDeleteInput) => Promise<IpcResponse<ArtifactDeleteResult>>
 
   listFolders: () => Promise<IpcResponse<FolderListResult>>
   createFolder: (name: string, parentId?: string | null) => Promise<IpcResponse<FolderResult>>
@@ -1208,6 +1486,19 @@ export interface WorkbenchApi {
   saveEmbeddingSettings: (input: UpdateEmbeddingSettingsInput) => Promise<IpcResponse<SaveEmbeddingSettingsResult>>
   onSettingsChanged: (listener: (payload: SettingsChangedPayload) => void) => (() => void)
 
+  recordRendererLog: (input: RendererLogInput) => void
+  createDiagnosticBundle: (input?: DiagnosticBundleInput) => Promise<IpcResponse<DiagnosticBundleResult>>
+
+  listSkills: () => Promise<IpcResponse<SkillListResult>>
+  getSkill: (input: SkillSlugInput) => Promise<IpcResponse<SkillResult>>
+  createSkill: (input: CreateSkillInput) => Promise<IpcResponse<SkillResult>>
+  updateSkill: (input: UpdateSkillInput) => Promise<IpcResponse<SkillResult>>
+  toggleSkill: (input: ToggleSkillInput) => Promise<IpcResponse<SkillResult>>
+  deleteSkill: (input: SkillSlugInput) => Promise<IpcResponse<{ success: boolean; slug: string }>>
+  importSkillZip: (input?: ImportSkillZipInput) => Promise<IpcResponse<SkillImportResult>>
+  importSkillFromGithub: (input: ImportSkillFromGithubInput) => Promise<IpcResponse<SkillImportResult>>
+  onSkillsChanged: (listener: (payload: SkillsChangedPayload) => void) => (() => void)
+
   listChatSessions: () => Promise<IpcResponse<ListChatSessionsResult>>
   createChatSession: (input?: CreateChatSessionInput) => Promise<IpcResponse<CreateChatSessionResult>>
   renameChatSession: (input: RenameChatSessionInput) => Promise<IpcResponse<RenameChatSessionResult>>
@@ -1228,28 +1519,26 @@ export interface WorkbenchApi {
   cancelAgentQueryStream: (streamId: string) => Promise<IpcResponse<CancelAgentQueryStreamResult>>
   rebuildAgentIndex: () => Promise<IpcResponse<AgentJobResult>>
   runAgentLint: () => Promise<IpcResponse<AgentJobResult>>
+  getAgentRuntimeStatus: () => Promise<IpcResponse<AgentRuntimeStatusListResult>>
+  onAgentRuntimeStatusChanged: (listener: (payload: AgentRuntimeStatusChangedPayload) => void) => (() => void)
   onAgentTaskStatusChanged: (listener: (payload: AgentTaskStatusChangedPayload) => void) => (() => void)
   onAgentTaskLogAppended: (listener: (payload: AgentTaskLogAppendedPayload) => void) => (() => void)
   onAgentScheduledTaskFired: (listener: (payload: AgentScheduledTaskFiredPayload) => void) => (() => void)
   onAgentQueryStreamEvent: (listener: (payload: AgentStreamEvent) => void) => (() => void)
-
-  listAgentSkills: (workspaceId?: string) => Promise<IpcResponse<AgentSkillListResult>>
-  getAgentSkill: (id: string) => Promise<IpcResponse<AgentSkillResult>>
-  createAgentSkill: (input: CreateAgentSkillInput) => Promise<IpcResponse<AgentSkillResult>>
-  updateAgentSkill: (input: UpdateAgentSkillInput) => Promise<IpcResponse<AgentSkillResult>>
-  deleteAgentSkill: (id: string) => Promise<IpcResponse<AgentSkillDeleteResult>>
-  importAgentSkillZip: (input?: ImportAgentSkillZipInput) => Promise<IpcResponse<AgentSkillImportZipResult>>
-  readAgentSkillResource: (
-    idOrIdentifier: string,
-    path: string,
-    workspaceId?: string
-  ) => Promise<IpcResponse<AgentSkillResourceReadResult>>
 
   getRuntimeStatus: () => Promise<IpcResponse<RuntimeStatusListResult>>
   detectRuntime: (runtimeId: string) => Promise<IpcResponse<RuntimeDetectSingleResult>>
   healthCheckRuntime: (runtimeId: string) => Promise<IpcResponse<RuntimeHealthSingleResult>>
   provisionRuntime: (input: RuntimeProvisionInput) => Promise<IpcResponse<RuntimeProvisionSingleResult>>
   onRuntimeStatusChanged: (listener: (payload: RuntimeStatusChangedPayload) => void) => (() => void)
+  getRuntimeProvisionProgress: () => Promise<IpcResponse<RuntimeProvisionProgressResult>>
+  onRuntimeProvisionProgressChanged: (listener: (payload: RuntimeProvisionProgressChangedPayload) => void) => (() => void)
+  getSandboxContainer: () => Promise<IpcResponse<SandboxContainerSnapshotResult>>
+  previewSandboxContainerInstall: (packages: string[], allowNetwork: boolean) => Promise<IpcResponse<SandboxContainerInstallPreviewResult>>
+  applySandboxContainerMutation: (input: SandboxContainerMutationInput) => Promise<IpcResponse<SandboxContainerSnapshotResult>>
+  clearSandboxContainerStorage: (input: SandboxContainerClearInput) => Promise<IpcResponse<SandboxContainerSnapshotResult>>
+  resetSandboxContainer: () => Promise<IpcResponse<SandboxContainerSnapshotResult>>
+  onSandboxContainerChanged: (listener: (payload: SandboxContainerChangedPayload) => void) => (() => void)
 
   // AI Edit API
   startAiEdit: (input: AiEditRequest) => Promise<IpcResponse<StartAiEditResult>>

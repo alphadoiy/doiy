@@ -50,12 +50,12 @@ export const AI_EDIT_SCOPE_LABELS: Record<string, string> = {
   append: '追加',
 }
 
-export function getAiEditIntentLabel(intent: string | null | undefined): string {
-  if (!intent) return '编辑'
-  return AI_EDIT_INTENT_LABELS[intent] ?? '编辑'
+export function getAiEditIntentLabel(intent: string | null | undefined, fallback = '编辑'): string {
+  if (!intent) return fallback
+  return AI_EDIT_INTENT_LABELS[intent] ?? fallback
 }
 
-export function getAiEditScopeLabel(scope: string | null | undefined): string {
-  if (!scope) return '内容'
-  return AI_EDIT_SCOPE_LABELS[scope] ?? '内容'
+export function getAiEditScopeLabel(scope: string | null | undefined, fallback = '内容'): string {
+  if (!scope) return fallback
+  return AI_EDIT_SCOPE_LABELS[scope] ?? fallback
 }

@@ -2,23 +2,30 @@ import type {
   RuntimeCapability,
   RuntimeDetectResult,
   RuntimeHealthCheckResult,
-  RuntimeProvisionOptions,
+  RuntimeProvisionProgressSnapshot,
   RuntimeProvisionResult,
 } from '@/shared/ipc'
+import type { RuntimeSandboxLaunch } from './sandbox/types'
 
 // Re-export shared types so internal consumers can import from a single location.
 export type {
   RuntimeCapability,
   RuntimeSource,
   RuntimeDetectResult,
-  RuntimeProvisionOptions,
   RuntimeProvisionResult,
   RuntimeHealthCheckResult,
   RuntimeStatusSnapshot,
   RuntimeStatusChangedPayload,
+  RuntimeProvisionProgressSnapshot,
+  RuntimeProvisionProgressChangedPayload,
 } from '@/shared/ipc'
 
 // ── Internal-only types (not exposed over IPC) ─────────────────────────────────
+
+export interface RuntimeProvisionOptions {
+  packages?: string[]
+  onProgress?: (progress: Partial<RuntimeProvisionProgressSnapshot>) => void
+}
 
 export interface RuntimeExecRequest {
   mode: 'script' | 'command' | 'module' | 'file'
@@ -26,6 +33,8 @@ export interface RuntimeExecRequest {
   args?: string[]
   cwd?: string
   env?: Record<string, string>
+  envPolicy?: 'inherit' | 'sanitized'
+  sandbox?: RuntimeSandboxLaunch
   timeoutMs?: number
   stdin?: string
 }

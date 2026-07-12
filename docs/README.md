@@ -20,10 +20,11 @@
 - [guides/](./guides/)
   - [开发指南](./guides/development.md)
 - [plans/](./plans/)
-  - [Agent 后端任务清单（2026-04-10）](./plans/agent-backend-task-checklist-2026-04-10.md)
+  - [当前计划](./plans/README.md)
 - [iterations/](./iterations/)
   - [2026-03](./iterations/2026-03/)
   - [2026-04](./iterations/2026-04/)
+  - [Chat / Knowledge / Wiki 查询链路收敛（2026-06-11）](./iterations/2026-06/chat-query-pipeline-unification-2026-06-11.md)
   - [架构清理与重复逻辑收敛（2026-05-07）](./iterations/2026-05/architecture-cleanup-2026-05-07.md)
   - [Embedding RAG 解析链路与可观测性（2026-04-16）](./iterations/2026-04/embedding-rag-parsing-and-observability-2026-04-16.md)
   - [Notes 批注边栏移除（2026-04-18）](./iterations/2026-04/notes-remove-annotations-sidebar-2026-04-18.md)
@@ -32,6 +33,8 @@
 
 - [archive/](./archive/)
   - 历史归档与已替代内容（优先追溯，不作为当前规范）
+  - [Agent 后端任务清单（2026-04-10，已归档）](./archive/superseded/agent-backend-task-checklist-2026-04-10.md)
+  - [Agent 工作区工具流式计划（2026-04-15，已归档）](./archive/superseded/agent-workspace-tools-streaming-plan-2026-04-15.md)
 
 ## 文档生命周期规则
 

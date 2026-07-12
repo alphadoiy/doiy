@@ -1,6 +1,6 @@
-import { Type } from '@mariozechner/pi-ai'
-import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
-import { listWikiPages } from '../../wiki'
+import { Type } from '@earendil-works/pi-ai'
+import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
+import { listWikiPages } from '../../wiki/WikiStorageService'
 
 type WikiListDetails = {
   pages: Array<{ slug: string; title: string }>

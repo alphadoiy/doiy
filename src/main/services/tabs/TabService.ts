@@ -29,6 +29,7 @@ export function createTab(input?: TabCreateInput): TabCreateResult {
     viewerDocId: input?.viewerDocId,
     viewerUrl: input?.viewerUrl,
     markdownDoc: input?.markdownDoc,
+    artifact: input?.artifact,
   }
 
   tabs.set(tabId, tab)

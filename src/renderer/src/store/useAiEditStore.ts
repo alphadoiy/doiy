@@ -1,7 +1,6 @@
 import { create } from 'zustand'
 import type { AiEditReviewOperation, AiEditPlan, AiEditPlanReviewRequest, AiEditStreamEvent, AiEditClarifyRequest, PlanStep } from '@/shared/ipc'
 import { hasSamePmBlockStructure, notesSchema, pmJsonToMarkdown, plainTextOrMarkdownToPmJson } from '@/shared/editor/config'
-import { areAiSuggestionsEqual } from '../components/notes/editor/aiSuggestions'
 import { getLogger } from '../lib/logger'
 
 const logger = getLogger('ai-edit.store')
@@ -32,6 +31,31 @@ function operationsSignature(operations: AiEditReviewOperation[]): string {
     operation.beforeMarkdown,
     operation.afterMarkdown,
   ]))
+}
+
+function areAiSuggestionsEqual(left: AiSuggestion[], right: AiSuggestion[]): boolean {
+  if (left === right) return true
+  if (left.length !== right.length) return false
+
+  for (let i = 0; i < left.length; i += 1) {
+    const a = left[i]
+    const b = right[i]
+    if (
+      a.id !== b.id ||
+      a.kind !== b.kind ||
+      a.from !== b.from ||
+      a.to !== b.to ||
+      a.originalFrom !== b.originalFrom ||
+      a.originalTo !== b.originalTo ||
+      a.insertedText !== b.insertedText ||
+      a.deletedText !== b.deletedText ||
+      JSON.stringify(a.deletedSlice ?? null) !== JSON.stringify(b.deletedSlice ?? null)
+    ) {
+      return false
+    }
+  }
+
+  return true
 }
 
 export interface AiSuggestion {

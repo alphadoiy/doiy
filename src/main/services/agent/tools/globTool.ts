@@ -1,7 +1,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
-import { Type } from '@mariozechner/pi-ai'
-import type { AgentTool, AgentToolResult } from '@mariozechner/pi-agent-core'
+import { Type } from '@earendil-works/pi-ai'
+import type { AgentTool, AgentToolResult } from '@earendil-works/pi-agent-core'
 import { normalizePath, toReadableFilePath, isPathWithinRoots } from './pathUtils'
 
 const MAX_SEARCH_FILES = 4000
@@ -38,6 +38,11 @@ function globPatternToRegExp(pattern: string): RegExp {
   return new RegExp(`^${source}$`)
 }
 
+function shouldIncludeHidden(pattern: string, root: string): boolean {
+  const patternParts = pattern.replaceAll('\\', '/').split('/').filter(Boolean)
+  return path.basename(root).startsWith('.') || patternParts.some((part) => part.startsWith('.'))
+}
+
 export function createGlobTool(roots: string[]): AgentTool {
   return {
     name: 'glob',
@@ -56,6 +61,7 @@ export function createGlobTool(roots: string[]): AgentTool {
       if (!pattern) throw new Error('pattern is required.')
 
       const maxResults = Math.min(500, Math.max(1, Math.floor(params.maxResults ?? 100)))
+      const includeHidden = shouldIncludeHidden(pattern, root)
       const matcher = globPatternToRegExp(pattern)
       const files: string[] = []
       const stack = [root]
@@ -66,7 +72,7 @@ export function createGlobTool(roots: string[]): AgentTool {
         if (!current) break
         const entries = fs.readdirSync(current, { withFileTypes: true })
         for (const entry of entries) {
-          if (entry.name.startsWith('.')) continue
+          if (!includeHidden && entry.name.startsWith('.')) continue
           const fullPath = path.join(current, entry.name)
           scanned += 1
           if (entry.isDirectory()) { stack.push(fullPath); continue }

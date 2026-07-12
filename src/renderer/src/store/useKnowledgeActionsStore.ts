@@ -6,6 +6,7 @@ import type {
   DocumentListResult,
   DocumentPipelineChangedPayload,
   DocumentsResult,
+  Folder,
   FolderListResult,
   WikiCleanupScheduleResult,
   WikiFileEntry,
@@ -226,7 +227,7 @@ export const useKnowledgeActionsStore = create<KnowledgeActions>((_set, get) => 
       }
 
       const { tree, flat } = res.data;
-      const folderMap = new Map<string, import("@/shared/ipc").Folder>();
+      const folderMap = new Map<string, Folder>();
       for (const folder of flat) {
         folderMap.set(folder.id, folder);
       }

@@ -3,6 +3,7 @@ import { Code2, FileText, Gauge, ListTree, RotateCcw, Type } from 'lucide-react'
 import {
   defaultScenario,
   fadeInScenario,
+  finalOnlyScenario,
   inlineCodeScenario,
   longScenario,
   type StreamScenario,
@@ -16,7 +17,7 @@ export default {
   title: 'Chat/RenderingIssues',
 }
 
-type RenderCaseId = 'stream-order' | 'long-markdown' | 'plain-fade' | 'inline-code'
+type RenderCaseId = 'stream-order' | 'long-markdown' | 'plain-fade' | 'inline-code' | 'final-only'
 
 type RenderCase = {
   id: RenderCaseId
@@ -54,6 +55,15 @@ const renderCases: RenderCase[] = [
     detail: '验证文本 delta、工具卡片和 completed 合并后的渲染顺序。',
     icon: <ListTree size={14} strokeWidth={2} />,
     scenario: defaultScenario,
+    historyCount: 0,
+    virtualMode: 'off',
+  },
+  {
+    id: 'final-only',
+    title: '仅终态消息',
+    detail: '验证没有 delta 时 completed 携带的最终 parts 可以稳定渲染。',
+    icon: <FileText size={14} strokeWidth={2} />,
+    scenario: finalOnlyScenario,
     historyCount: 0,
     virtualMode: 'off',
   },

@@ -3,29 +3,16 @@ import { createMarkdownRuntime, type MarkdownRuntime } from '../../markdown-runt
 import { measureSync } from '../../markdown-runtime/telemetry'
 import { getSink } from '../../chat/chat-markdown-telemetry'
 
-type StreamPartKind = 'text' | 'thinking'
-
-export type StreamPartKey = `${string}:${string}:${number}`
+export type StreamPartKey = `${string}:${string}:${string}`
 
 export type StreamingRenderCommand =
   | { type: 'append'; partKey: StreamPartKey; text: string }
   | { type: 'reset'; partKey: StreamPartKey; text?: string }
   | { type: 'complete'; partKey: StreamPartKey }
-  | { type: 'reconcile'; partKey: StreamPartKey; text: string }
   | { type: 'dispose'; partKey: StreamPartKey }
 
-function createStreamPartKey(sessionId: string, messageId: string, partIndex: number): StreamPartKey {
-  return `${sessionId}:${messageId}:${partIndex}`
-}
-
-function nextDeltaPartIndex(message: ChatMessage | undefined, partType: StreamPartKind): number {
-  if (!message) return 0
-
-  const lastIndex = message.parts.length - 1
-  const lastPart = message.parts[lastIndex]
-  if (lastPart?.type === partType) return lastIndex
-
-  return message.parts.length
+function createStreamPartKey(sessionId: string, messageId: string, partId: string): StreamPartKey {
+  return `${sessionId}:${messageId}:${partId}`
 }
 
 const DISPOSE_DELAY_MS = 3000
@@ -64,24 +51,6 @@ class StreamingRenderEngine {
     return this.registry.get(partKey)
   }
 
-  /**
-   * Resolve the part key for a streaming delta. Uses the provided message
-   * object directly instead of searching through an array, avoiding O(n)
-   * scans on every flush chunk.
-   */
-  resolveDeltaPartKey(options: {
-    sessionId: string
-    messageId: string
-    message: ChatMessage | undefined
-    partType: StreamPartKind
-  }): StreamPartKey {
-    return createStreamPartKey(
-      options.sessionId,
-      options.messageId,
-      nextDeltaPartIndex(options.message, options.partType),
-    )
-  }
-
   dispatch(command: StreamingRenderCommand): void {
     if (command.type === 'dispose') {
       this.registry.dispose(command.partKey)
@@ -99,9 +68,6 @@ class StreamingRenderEngine {
           break
         case 'complete':
           runtime.dispatch({ type: 'complete' })
-          break
-        case 'reconcile':
-          runtime.dispatch({ type: 'reconcile', text: command.text })
           break
       }
     })

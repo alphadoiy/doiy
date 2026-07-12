@@ -1,35 +1,6 @@
 /* ── Knowledge Base - Minimal CSS ── */
 /* Only styles that CANNOT be expressed with Tailwind utilities */
 
-/* ── Scrollbar Styling (no Tailwind utility) ── */
-
-.kb-tree::-webkit-scrollbar {
-  width: 4px;
-}
-
-.kb-tree::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 4px;
-}
-
-.kb-grid-area::-webkit-scrollbar {
-  width: 6px;
-}
-
-.kb-grid-area::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 3px;
-}
-
-.kb-agent-history::-webkit-scrollbar {
-  width: 6px;
-}
-
-.kb-agent-history::-webkit-scrollbar-thumb {
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: 3px;
-}
-
 /* ── Animations (no Tailwind utility for @keyframes) ── */
 
 /* Tree expand using CSS Grid for smooth height transitions */

@@ -24,7 +24,6 @@ interface WindowActions {
 
 // ── Selectors ────────────────────────────────────────────────────────────────
 
-export const selectIsPinned = (s: WindowState) => s.isPinned
 export const selectIsMac = (s: WindowState) => s.isMac
 export const selectIsElectronEnv = (s: WindowState) => s.isElectronEnv
 export const selectIsDark = (s: WindowState) => s.isDark

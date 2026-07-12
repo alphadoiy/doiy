@@ -1,20 +1,22 @@
-import SharedChatInput from "../chat/input/ChatInput";
+import AgentInputComposer from "../ui/AgentInputComposer";
+import type { RichInputSubmitPayload } from "@/shared/ipc";
 
 // ── Component ────────────────────────────────────────────────────────────────
 
 type ChatInputProps = {
-  onSubmit?: (text: string) => void;
+  onSubmit?: (payload: RichInputSubmitPayload) => void;
 };
 
 export default function ChatInput({ onSubmit }: ChatInputProps) {
-  const handleSubmit = (text: string) => {
-    onSubmit?.(text);
+  const handleSubmit = (payload: RichInputSubmitPayload) => {
+    onSubmit?.(payload);
   };
 
   return (
-    <SharedChatInput
+    <AgentInputComposer
       variant="home"
-      source="home"
+      placeholder="有问题尽管问 DOIY"
+      autoFocus
       onSubmit={handleSubmit}
     />
   );

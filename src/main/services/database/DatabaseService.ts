@@ -3,8 +3,10 @@ import fs from 'node:fs'
 import Database from 'better-sqlite3'
 import type { App } from 'electron'
 import { normalizeNoteContent } from '@/shared/editor/config'
+import { getLogger } from '../logging/LoggerService'
 
 const DB_FILE = 'doiy.db'
+const logger = getLogger('database')
 
 let db: Database.Database | null = null
 
@@ -121,70 +123,118 @@ function runMigrations(database: Database.Database): void {
   if (userVersion < 17) {
     migrateToV17(database)
   }
+
+  if (userVersion < 18) {
+    migrateToV18(database)
+  }
+}
+
+function migrateToV18(database: Database.Database): void {
+  ensureChatAgentMessageSchema(database)
+  ensureChatOperationSchema(database)
+  database.pragma('user_version = 18')
 }
 
 function migrateToV17(database: Database.Database): void {
-  database.exec(`
-    CREATE TABLE IF NOT EXISTS memory_items (
-      id TEXT PRIMARY KEY,
-      layer TEXT NOT NULL,
-      title TEXT NOT NULL,
-      body TEXT NOT NULL,
-      tags_json TEXT NOT NULL DEFAULT '[]',
-      source TEXT NOT NULL DEFAULT 'agent',
-      source_run_id TEXT,
-      confidence REAL NOT NULL DEFAULT 0.7,
-      status TEXT NOT NULL DEFAULT 'active',
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      accessed_at INTEGER
-    );
-
-    CREATE INDEX IF NOT EXISTS idx_memory_items_layer_status
-      ON memory_items(layer, status, updated_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_memory_items_source_run
-      ON memory_items(source_run_id);
-
-    CREATE VIRTUAL TABLE IF NOT EXISTS memory_items_fts
-      USING fts5(
-        id UNINDEXED,
-        title,
-        body,
-        tags,
-        tokenize = 'unicode61'
-      );
-  `)
+  ensureChatAgentMessageSchema(database)
+  ensureChatOperationSchema(database)
 
   database.pragma('user_version = 17')
 }
 
+function ensureChatAgentMessageSchema(database: Database.Database): void {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS chat_agent_messages (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      message_json TEXT NOT NULL,
+      created_at INTEGER NOT NULL,
+      FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
+    );
+  `)
+
+  if (!tableHasColumn(database, 'chat_agent_messages', 'run_id')) {
+    database.exec('ALTER TABLE chat_agent_messages ADD COLUMN run_id TEXT')
+  }
+  if (!tableHasColumn(database, 'chat_agent_messages', 'turn_id')) {
+    database.exec('ALTER TABLE chat_agent_messages ADD COLUMN turn_id TEXT')
+  }
+  if (!tableHasColumn(database, 'chat_agent_messages', 'status')) {
+    database.exec("ALTER TABLE chat_agent_messages ADD COLUMN status TEXT NOT NULL DEFAULT 'committed'")
+  }
+  if (!tableHasColumn(database, 'chat_agent_messages', 'seq')) {
+    database.exec('ALTER TABLE chat_agent_messages ADD COLUMN seq INTEGER NOT NULL DEFAULT 0')
+  }
+  if (!tableHasColumn(database, 'chat_agent_messages', 'committed_at')) {
+    database.exec('ALTER TABLE chat_agent_messages ADD COLUMN committed_at INTEGER')
+  }
+
+  database.exec(`
+    CREATE INDEX IF NOT EXISTS idx_chat_agent_messages_session_created
+      ON chat_agent_messages(session_id, created_at ASC);
+    CREATE INDEX IF NOT EXISTS idx_chat_agent_messages_session_status_seq
+      ON chat_agent_messages(session_id, status, seq ASC, created_at ASC);
+    CREATE INDEX IF NOT EXISTS idx_chat_agent_messages_run
+      ON chat_agent_messages(run_id);
+  `)
+}
+
+function ensureChatOperationSchema(database: Database.Database): void {
+  database.exec(`
+    CREATE TABLE IF NOT EXISTS chat_operations (
+      id TEXT PRIMARY KEY,
+      session_id TEXT NOT NULL,
+      stream_id TEXT,
+      message_id TEXT,
+      parent_id TEXT,
+      turn_id TEXT,
+      type TEXT NOT NULL,
+      status TEXT NOT NULL,
+      title TEXT,
+      context_json TEXT,
+      error_code TEXT,
+      error_message TEXT,
+      started_at INTEGER NOT NULL,
+      updated_at INTEGER NOT NULL,
+      finished_at INTEGER,
+      FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
+    );
+  `)
+
+  if (tableHasColumn(database, 'chat_operations', 'id') && !tableHasColumn(database, 'chat_operations', 'turn_id')) {
+    database.exec('ALTER TABLE chat_operations ADD COLUMN turn_id TEXT')
+  }
+
+  database.exec(`
+    CREATE INDEX IF NOT EXISTS idx_chat_operations_session_updated
+      ON chat_operations(session_id, updated_at DESC);
+    CREATE INDEX IF NOT EXISTS idx_chat_operations_stream
+      ON chat_operations(stream_id);
+    CREATE INDEX IF NOT EXISTS idx_chat_operations_message
+      ON chat_operations(message_id);
+    CREATE INDEX IF NOT EXISTS idx_chat_operations_parent
+      ON chat_operations(parent_id);
+    CREATE INDEX IF NOT EXISTS idx_chat_operations_turn
+      ON chat_operations(turn_id);
+    CREATE INDEX IF NOT EXISTS idx_chat_operations_status
+      ON chat_operations(status);
+  `)
+}
+
 function migrateToV16(database: Database.Database): void {
   database.exec(`
-    CREATE TABLE IF NOT EXISTS agent_skills (
+    CREATE TABLE IF NOT EXISTS chat_agent_messages (
       id TEXT PRIMARY KEY,
-      workspace_id TEXT NOT NULL,
-      identifier TEXT NOT NULL,
-      name TEXT NOT NULL,
-      description TEXT NOT NULL,
-      source TEXT NOT NULL,
-      storage_path TEXT NOT NULL,
-      manifest_json TEXT NOT NULL DEFAULT '{}',
-      content_path TEXT NOT NULL,
-      resources_json TEXT NOT NULL DEFAULT '[]',
-      source_zip_path TEXT,
-      zip_hash TEXT,
-      enabled INTEGER NOT NULL DEFAULT 1,
+      session_id TEXT NOT NULL,
+      role TEXT NOT NULL,
+      message_json TEXT NOT NULL,
       created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      accessed_at INTEGER
+      FOREIGN KEY (session_id) REFERENCES chat_sessions(id) ON DELETE CASCADE
     );
 
-    CREATE UNIQUE INDEX IF NOT EXISTS idx_agent_skills_workspace_identifier
-      ON agent_skills(workspace_id, identifier);
-    CREATE INDEX IF NOT EXISTS idx_agent_skills_workspace_updated
-      ON agent_skills(workspace_id, updated_at DESC);
-    CREATE INDEX IF NOT EXISTS idx_agent_skills_zip_hash
-      ON agent_skills(zip_hash);
+    CREATE INDEX IF NOT EXISTS idx_chat_agent_messages_session_created
+      ON chat_agent_messages(session_id, created_at ASC);
   `)
 
   database.pragma('user_version = 16')
@@ -624,7 +674,7 @@ function migrateToV4(database: Database.Database): void {
           updateStmt.run(normalized, item.id)
         }
       } catch (error) {
-        console.warn('[DatabaseService] Skip note content migration for row:', item.id, error)
+        logger.warn({ noteId: item.id, error }, 'skip note content migration')
       }
     }
   })
